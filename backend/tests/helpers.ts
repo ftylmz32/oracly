@@ -56,6 +56,7 @@ export async function testApp(
     lunaAccessStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     speechGrantStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     speechObjectStore?: import('../src/reading/staged-object-store.js').ReadingStagedObjectStore;
+    fortuneLedger?: import('../src/reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
   } = {},
 ) {
   const app = await buildServer({
@@ -86,6 +87,7 @@ export async function testApp(
     lunaAccessStore: options.lunaAccessStore,
     speechGrantStore: options.speechGrantStore,
     speechObjectStore: options.speechObjectStore,
+    fortuneLedger: options.fortuneLedger,
   });
   return app;
 }

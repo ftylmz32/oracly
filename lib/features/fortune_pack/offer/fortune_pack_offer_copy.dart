@@ -12,7 +12,7 @@ abstract final class FortunePackOfferCopy {
   static const priceWaiting = 'Mağaza fiyatı henüz yok';
   static const buy = 'Satın al';
   static const buyClosed = 'Satın alma kapalı';
-  static const sampleLink = 'Luna ile kahve falını keşfet';
+  static const sampleLink = 'Örnek yorumu incele';
   static const heldTitle = 'Yorumun kontrol ediliyor';
   static const heldNotice =
       'Yorumun sonucu henüz kesinleşmedi. Bu hak şu anda başka bir fal için kullanılamaz. İade edilmiş sayılmaz.';
@@ -30,6 +30,9 @@ abstract final class FortunePackOfferCopy {
       'Yorum hizmeti bugün geçici olarak kapalı. Satın alınan hak durur. Yeni ödeme başlatılmaz.';
   static const helpLink = 'Yardım';
   static const sampleTitle = 'Luna\'dan Sana Bir Not';
+  static const sampleReadingTitle = 'Örnek yorum';
+  static const sampleBanner =
+      'Temsili örnek yorum. Bu bir müşteri falı değildir. Kişisel veri içermez. Ödeme ve yapay zekâ çağrısı başlatmaz.';
 
   static const trust = <(String, String)>[
     (

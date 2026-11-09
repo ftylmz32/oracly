@@ -71,6 +71,7 @@ const app = await buildServer({
   readingProcessor,
   readingNotificationTokens: readingWiring.notificationTokens ?? undefined,
   readingSoulmatePortraits: readingWiring.soulmatePortraits,
+  fortuneLedger: readingWiring.fortuneLedger,
 });
 
 async function shutdown(signal: string): Promise<void> {

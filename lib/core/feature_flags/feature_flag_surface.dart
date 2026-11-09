@@ -10,4 +10,7 @@ enum FeatureFlagSurface {
 
   /// Starting a NEW Coffee V3 three-photo capture; stable = Coffee V2.
   coffeeV3Capture,
+
+  /// Ad SDK and consent. Stable means the SDK never starts.
+  adsV1,
 }

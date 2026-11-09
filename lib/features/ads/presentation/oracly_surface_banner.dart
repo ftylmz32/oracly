@@ -1,0 +1,99 @@
+/// Home and Keşfet test banner. A release build requests nothing.
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+import '../providers/ads_providers.dart';
+
+/// Google's published Android test banner. Same test publisher as rewarded tests.
+const oraclyAndroidTestBannerUnit = 'ca-app-pub-3940256099942544/6300978111';
+
+class OraclySurfaceBanner extends ConsumerStatefulWidget {
+  const OraclySurfaceBanner({super.key});
+
+  @override
+  ConsumerState<OraclySurfaceBanner> createState() => _OraclySurfaceBannerState();
+}
+
+class _OraclySurfaceBannerState extends ConsumerState<OraclySurfaceBanner> {
+  BannerAd? _ad;
+  var _loaded = false;
+  var _wanted = false;
+
+  @override
+  void dispose() {
+    _ad?.dispose();
+    super.dispose();
+  }
+
+  void _ensure() {
+    if (_ad != null) return;
+    final ad = BannerAd(
+      adUnitId: oraclyAndroidTestBannerUnit,
+      size: AdSize.banner,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (loaded) {
+          if (!mounted || _ad != loaded) {
+            loaded.dispose();
+            return;
+          }
+          setState(() => _loaded = true);
+        },
+        onAdFailedToLoad: (failed, _) {
+          failed.dispose();
+          if (!mounted || _ad != failed) return;
+          setState(() {
+            _ad = null;
+            _loaded = false;
+          });
+        },
+      ),
+    );
+    _ad = ad;
+    ad.load();
+  }
+
+  void _clear() {
+    _ad?.dispose();
+    _ad = null;
+    if (_loaded && mounted) setState(() => _loaded = false);
+    _loaded = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (kReleaseMode || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    final allowed = ref.watch(
+      adsGateProvider.select((gate) => gate.canRequestAds),
+    );
+    if (allowed != _wanted) {
+      _wanted = allowed;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_wanted) {
+          _ensure();
+        } else {
+          _clear();
+        }
+      });
+    }
+    final ad = _ad;
+    if (!_loaded || ad == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+      child: Center(
+        child: SizedBox(
+          width: ad.size.width.toDouble(),
+          height: ad.size.height.toDouble(),
+          child: AdWidget(ad: ad),
+        ),
+      ),
+    );
+  }
+}

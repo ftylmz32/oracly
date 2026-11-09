@@ -83,6 +83,7 @@ Future<void> _deferredStartup(
   // owner-bound cache hydration (Premium, push, anonymous owner bootstrap).
   try {
     await storage.tryPromote();
+    container.invalidate(settingsProvider);
   } catch (_) {}
   try {
     await AccountDeletionPendingState.resolveFromLocalStorage(storage);

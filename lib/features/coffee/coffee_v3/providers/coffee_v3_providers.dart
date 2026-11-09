@@ -60,13 +60,13 @@ final coffeeV3FlowControllerProvider =
     ChangeNotifierProvider<CoffeeV3FlowController>((ref) {
       final runner = ref.watch(readingFeatureRunnerProvider);
       final stagedImages = ref.watch(coffeeV2StagedImageGatewayProvider);
-      final submission = (runner != null && stagedImages != null)
-          ? CoffeeV3SubmissionController(
-              flow: runner.flow,
-              stagedImages: stagedImages,
-              store: ref.read(coffeeV3SubmissionStoreProvider),
-            )
-          : null;
+      // Local draft photos stay reachable without a live proxy. Create/stage
+      // still require runner + staged gateway and fail closed without them.
+      final submission = CoffeeV3SubmissionController(
+        flow: runner?.flow,
+        stagedImages: stagedImages,
+        store: ref.read(coffeeV3SubmissionStoreProvider),
+      );
       final controller = CoffeeV3FlowController(
         submission: submission,
         flow: runner?.flow,

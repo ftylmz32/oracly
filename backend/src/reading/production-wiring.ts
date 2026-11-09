@@ -39,6 +39,10 @@ import {
 } from './operation-repository.js';
 import { ReadingOperationService } from './operation-service.js';
 import {
+  createReadingCreditGate,
+  FirestoreReadingCreditLedger,
+} from './reading-credit-ledger.js';
+import {
   createReadingStagedImageRepository,
   type ReadingStagedImageRepository,
 } from './operation-staged-image-repository.js';
@@ -82,6 +86,8 @@ export type ProductionReadingWiring = {
   soulmateInputs: ReadingOperationInputService;
   soulmatePortraits: SoulmatePortraitStore;
   soulmateEntitlement: SoulmateEntitlementGuard;
+  /** Present only when paid credits are required and Firestore exists. */
+  fortuneLedger: FirestoreReadingCreditLedger | null;
 };
 
 let sharedFirestore: Firestore | null = null;
@@ -131,6 +137,15 @@ export function createProductionReadingWiring(
       : {}),
   });
   const repository = createReadingOperationRepository(config);
+  const firestore = firestoreClient(config);
+  const readingCredits = createReadingCreditGate(
+    config.paidReadingCreditsRequired,
+    firestore,
+    clock,
+  );
+  const fortuneLedger = readingCredits instanceof FirestoreReadingCreditLedger
+    ? readingCredits
+    : null;
   const operations = new ReadingOperationService(repository, clock, policy);
   const inputRepository = createReadingOperationInputRepository(config);
   const stagedImageRepository = createReadingStagedImageRepository(config);
@@ -143,7 +158,6 @@ export function createProductionReadingWiring(
     config,
     (event) => console.error(JSON.stringify(event)),
   );
-  const firestore = firestoreClient(config);
   const gemLedger = firestore
     ? new GemLedger(firestore, clock, provisionalGemCostPolicy())
     : null;
@@ -189,5 +203,6 @@ export function createProductionReadingWiring(
     soulmateInputs,
     soulmatePortraits,
     soulmateEntitlement,
+    fortuneLedger,
   };
 }

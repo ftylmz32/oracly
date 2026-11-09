@@ -235,6 +235,8 @@ export type AppConfig = {
    * This flag does not set a price and does not close the free routes.
    */
   paidReadingCreditsRequired: boolean;
+  /** Completed rewarded views required before a daily free reading. 0–6. */
+  freeReadingRewardAds: number;
   paidFortuneDailyBudgetUsdMicros: number | null;
   paidFortuneCallReserveUsdMicros: number | null;
   fortuneCohortCutoffAtMs: number | null;
@@ -537,6 +539,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     readingTrialEnabled: parseBool(env.ORACLY_READING_TRIAL_ENABLED, false),
     readingBillingQa,
     paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
+    freeReadingRewardAds: clampInt(env.ORACLY_FREE_READING_REWARD_ADS, 0, 0, 6),
     paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),
     paidFortuneCallReserveUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_CALL_RESERVE_USD),
     fortuneCohortCutoffAtMs: parseUtcCutoff(env.ORACLY_FORTUNE_COHORT_CUTOFF_AT),

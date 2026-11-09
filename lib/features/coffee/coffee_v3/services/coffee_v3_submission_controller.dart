@@ -86,8 +86,8 @@ enum CoffeeV3SubmissionOutcome {
 
 class CoffeeV3SubmissionController {
   CoffeeV3SubmissionController({
-    required this.flow,
-    required this.stagedImages,
+    this.flow,
+    this.stagedImages,
     required this.store,
     CoffeeV2ByteLoader? byteLoader,
     CoffeeV2Normalizer? normalizer,
@@ -104,8 +104,9 @@ class CoffeeV3SubmissionController {
                 '$coffeeV3SourceRequestPrefix${DateTime.now().microsecondsSinceEpoch}'),
         _record = CoffeeV3SubmissionRecord.empty();
 
-  final ReadingLiveFlow flow;
-  final ReadingStagedImageGateway stagedImages;
+  /// Null until the live reading proxy is configured. Draft photos still work.
+  final ReadingLiveFlow? flow;
+  final ReadingStagedImageGateway? stagedImages;
   final CoffeeV3SubmissionStore store;
   final CoffeeV2ByteLoader byteLoader;
   final CoffeeV2Normalizer normalizer;
@@ -240,7 +241,9 @@ class CoffeeV3SubmissionController {
       );
     }
 
-    final begun = await flow.begin(
+    final live = flow;
+    if (live == null) return CoffeeV3SubmissionOutcome.createRejected;
+    final begun = await live.begin(
       readingType: ReadingType.coffee,
       sourceRequestId: sourceRequestId,
       intention: intention,
@@ -272,7 +275,10 @@ class CoffeeV3SubmissionController {
 
   Future<CoffeeV3SubmissionOutcome> _stageSequentially() async {
     final operationId = _record.operationId;
-    if (operationId == null) return CoffeeV3SubmissionOutcome.notEligible;
+    final staging = stagedImages;
+    if (operationId == null || staging == null) {
+      return CoffeeV3SubmissionOutcome.notEligible;
+    }
     for (final slot in coffeeV3CanonicalSlotOrder) {
       final slotRecord = _record.slots[slot];
       if (slotRecord?.stageState == CoffeeV3StageState.staged) continue;
@@ -281,7 +287,7 @@ class CoffeeV3SubmissionController {
       // Sequential by construction: this slot's bytes are loaded, staged
       // and dropped before the next slot's bytes are ever read.
       final bytes = await byteLoader.loadBytes(asset.path);
-      final ok = await stagedImages.stage(
+      final ok = await staging.stage(
         operationId: operationId,
         bytes: bytes,
         mimeType: asset.mimeType,

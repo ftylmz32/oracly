@@ -14,6 +14,7 @@ import '../../../core/theme/reading_typography.dart';
 import '../../../features/home/copy/home_discovery_copy.dart';
 import '../../../features/home/reference/home_module_visual.dart';
 import '../../../features/premium/providers/premium_providers.dart';
+import '../../ads/presentation/oracly_surface_banner.dart';
 import '../copy/explore_copy.dart';
 import 'explore_module_card.dart';
 
@@ -98,6 +99,7 @@ class ExploreReferenceScreen extends ConsumerWidget {
               color: OraclyChrome.cream.withValues(alpha: 0.55),
             ),
           ),
+          const OraclySurfaceBanner(),
         ],
       ),
     );

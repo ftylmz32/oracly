@@ -3,7 +3,14 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import 'oracly_chrome.dart';
+
+/// Engraved titles. Turkish dotted i stays İ when the product language is Turkish.
+String oraclyEngravedUpper(String title) {
+  if (OraclyL10n.code != 'tr') return title.toUpperCase();
+  return title.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
+}
 
 class OraclyAppBarTitle extends StatelessWidget {
   const OraclyAppBarTitle({
@@ -49,7 +56,7 @@ class OraclyAppBarTitle extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            title.toUpperCase(),
+            oraclyEngravedUpper(title),
             textAlign: TextAlign.center,
             maxLines: 1,
             softWrap: false,

@@ -86,6 +86,13 @@ abstract final class ProductFeatureFlags {
     defaultValue: false,
   );
 
+  /// Ad SDK and consent. Off until a build explicitly enables test or approved ads.
+  static const adsV1 = FeatureFlagDefinition(
+    key: 'ads_v1',
+    type: FeatureFlagType.boolean,
+    defaultValue: false,
+  );
+
   static const catalog = <FeatureFlagDefinition>[
     tarot7Card,
     tarotNarrativeV2,
@@ -98,6 +105,7 @@ abstract final class ProductFeatureFlags {
     yildiznameAddressName,
     fortunePackOffers,
     coffeeV3ThreeView,
+    adsV1,
   ];
 
   static Map<String, bool> defaults() => {

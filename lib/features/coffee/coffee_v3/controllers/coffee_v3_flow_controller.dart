@@ -96,7 +96,8 @@ class CoffeeV3FlowController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  bool get available => submission != null && flow != null;
+  /// Draft photos need only the local store. Live create still needs [flow].
+  bool get available => submission != null;
   bool get booted => _recovered;
   bool get introDismissed => _introDismissed;
   bool get stagingInFlight => _stagingInFlight;

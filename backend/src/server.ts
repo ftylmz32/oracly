@@ -22,6 +22,7 @@ import { registerFortunePackRoutes } from './routes/fortune-pack-billing.js';
 import { registerFortunePackRecoveryRoute } from './routes/fortune-pack-recovery.js';
 import { registerFortunePackNotificationRoutes } from './routes/fortune-pack-notifications.js';
 import { registerPaidReadingOperationRoute } from './routes/paid-reading-operations.js';
+import { registerRitualQuotaRoute } from './routes/ritual-quota.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
 import { registerReviewAccessRoutes } from './routes/review-access.js';
@@ -120,6 +121,8 @@ export type BuildOptions = {
   sharedWindowStore?: SharedWindowStore;
   responseReplayRepository?: ResponseReplayRepository;
   contentReportRepository?: ContentReportRepository;
+  /** Enforced only when paid credits are required. Null keeps the paid route closed. */
+  fortuneLedger?: import('./reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
 };
 
 export async function buildServer(options: BuildOptions) {
@@ -275,10 +278,16 @@ export async function buildServer(options: BuildOptions) {
       return record;
     },
   });
-  // Ledger stays unwired. The paid route answers 503 until a gate is injected.
-  // Free coffee and palm routes are unchanged. Production credit stays off.
+  // Free coffee and palm routes stay open. The paid route uses the ledger
+  // only when paid credits are required and Firestore is configured.
   await registerFortunePackAccessRoute(app, config);
-  await registerFortunePackRoutes(app, config);
+  await registerRitualQuotaRoute(app, config, {
+    store: options.ritualQuotaStore,
+    clock: readingClock,
+  });
+  await registerFortunePackRoutes(app, config, {
+    ledger: options.fortuneLedger ?? null,
+  });
   await registerFortunePackRecoveryRoute(app, config, {
     operations: readingOperationRepository,
   });
@@ -289,6 +298,7 @@ export async function buildServer(options: BuildOptions) {
     clock: readingClock,
     policy: readingWaitPolicy,
     flow: options.readingFlow,
+    paidReadingLedger: options.fortuneLedger ?? null,
   });
   await registerGemAccelerationRoutes(app, config, {
     appCheck,

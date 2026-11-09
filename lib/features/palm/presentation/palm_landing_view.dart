@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../core/design_system/chamber_header_lead.dart';
 import '../../../core/design_system/oracly_chrome.dart';
 import '../../../core/theme/reading_typography.dart';
+import '../../fortune_pack/entry/daily_ritual_allowance.dart';
 import '../copy/palm_copy.dart';
 import '../models/palm_hand.dart';
 import 'palm_hand_choice.dart';
@@ -37,6 +38,8 @@ class PalmLandingView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChamberHeaderLead(text: PalmCopy.landingLine),
+        SizedBox(height: PalmTokens.gap),
+        const DailyRitualAllowanceLine(kind: 'palm'),
         SizedBox(height: PalmTokens.gap),
         Expanded(child: PalmHero(hand: hand)),
         SizedBox(height: PalmTokens.gap),

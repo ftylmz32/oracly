@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/experience/providers/continue_where_you_left_off_provider.dart';
 import '../../../core/experience/widgets/continue_where_you_left_off_button.dart';
 import '../../oracle_core/providers/oracle_core_providers.dart';
+import '../../ads/presentation/oracly_surface_banner.dart';
 import '../invite/home_invite_card.dart';
 import '../invite/home_invite_providers.dart';
 import '../reference/home_reference_scope.dart';
@@ -106,6 +107,7 @@ class HomeMasterBody extends ConsumerWidget {
                 child: HomeMasterPremium(),
               ),
             ),
+            const OraclySurfaceBanner(),
           ],
         );
 

@@ -2,36 +2,40 @@
 /// Purchase stays closed until a store price exists.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import 'daily_ritual_allowance.dart';
+import 'free_reading_rewarded_button.dart';
 import '../offer/fortune_pack_gold_button.dart';
 import '../offer/fortune_pack_luna_note_screen.dart';
 import '../offer/fortune_pack_offer.dart';
 import '../offer/fortune_pack_offer_screen.dart';
 
-class CoffeeFortuneChamber extends StatefulWidget {
+class CoffeeFortuneChamber extends ConsumerStatefulWidget {
   const CoffeeFortuneChamber({super.key, this.operationId});
 
   final String? operationId;
 
   @override
-  State<CoffeeFortuneChamber> createState() => _CoffeeFortuneChamberState();
+  ConsumerState<CoffeeFortuneChamber> createState() => _CoffeeFortuneChamberState();
 }
 
 enum _CoffeeFortuneStep { luna, packs, photos }
 
-/// Local QA may open the existing photo chamber.
-/// A release build does not, so this door cannot start a free fortune.
-bool coffeePhotoPreviewContinue({required bool debugPreview}) => debugPreview;
+/// The existing photo chamber stays on this route.
+/// Purchase buttons stay closed until a store price exists.
+bool coffeePhotoChamberReachable() => true;
 
-class _CoffeeFortuneChamberState extends State<CoffeeFortuneChamber> {
+class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
   late _CoffeeFortuneStep _step =
       widget.operationId == null ? _CoffeeFortuneStep.luna : _CoffeeFortuneStep.photos;
 
   @override
   Widget build(BuildContext context) {
+    final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
+    final coffeeSpent = allowance?.confirmed == true && allowance?.coffeeRemaining == 0;
     return switch (_step) {
       _CoffeeFortuneStep.luna => FortunePackLunaNoteScreen(
           onContinue: () => setState(() => _step = _CoffeeFortuneStep.packs),
@@ -39,12 +43,18 @@ class _CoffeeFortuneChamberState extends State<CoffeeFortuneChamber> {
       _CoffeeFortuneStep.packs => FortunePackOfferScreen(
           flagEnabled: true,
           offers: FortunePackOfferCatalog.preview(),
-          footer: coffeePhotoPreviewContinue(debugPreview: kDebugMode)
-              ? FortunePackGoldButton(
+          footer: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DailyRitualAllowanceLine(kind: 'coffee'),
+              const FreeReadingRewardedButton(),
+              if (coffeePhotoChamberReachable() && !coffeeSpent)
+                FortunePackGoldButton(
                   label: 'Fotoğrafa geç',
                   onTap: () => setState(() => _step = _CoffeeFortuneStep.photos),
-                )
-              : null,
+                ),
+            ],
+          ),
         ),
       _CoffeeFortuneStep.photos => CoffeeV2EntryGate(operationId: widget.operationId),
     };

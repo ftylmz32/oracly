@@ -14,6 +14,8 @@ export const ErrorCode = {
   /** Free coffee, palm, or dream day is full. Not a purchase prompt. */
   coffeeDailyQuota: 'coffee_daily_quota',
   palmDailyQuota: 'palm_daily_quota',
+  /** Free coffee/palm needs the configured rewarded views first. */
+  rewardedAdRequired: 'rewarded_ad_required',
   dreamDailyQuota: 'dream_daily_quota',
   /** Personal daily astrology already written today; the client keeps its copy. */
   astrologyDailyQuota: 'astrology_daily_quota',

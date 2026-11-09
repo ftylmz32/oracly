@@ -49,7 +49,7 @@ abstract final class OraclyNavigationService {
 
   /// Coffee chamber — always push; never hijack Keşfet.
   static void openCoffeeTab(BuildContext context) {
-    _pushNamed(context, OraclyRoutes.coffee);
+    _pushNamed(context, OraclyRoutes.coffee, root: true);
   }
 
   static void openCoffee(BuildContext context) {

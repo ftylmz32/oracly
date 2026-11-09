@@ -30,9 +30,13 @@ Future<bool> splashResolveOnboardingCompleted(LocalStorage storage) async {
 /// Fast routing read — durable local storage only, never gems/network.
 Future<bool> splashFastOnboarding(WidgetRef ref) async {
   try {
-    return await splashResolveOnboardingCompleted(
-      ref.read(localStorageProvider),
-    );
+    final storage = ref.read(localStorageProvider);
+    final wasEphemeral = storage.isEphemeral;
+    final completed = await splashResolveOnboardingCompleted(storage);
+    if (wasEphemeral && !storage.isEphemeral) {
+      ref.invalidate(settingsProvider);
+    }
+    return completed;
   } catch (_) {
     return false;
   }

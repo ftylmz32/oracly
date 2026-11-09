@@ -1,16 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/design_system/oracly_app_bar_title.dart';
 import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
+import 'package:oracly_new/features/fortune_pack/entry/daily_ritual_allowance.dart';
 import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_offer_copy.dart';
+import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_sample_copy.dart';
 
 void main() {
   testWidgets('coffee opens Luna, then packs with purchase closed', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const MaterialApp(home: CoffeeFortuneChamber()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dailyRitualAllowanceProvider.overrideWith(
+            (ref) async => const DailyRitualAllowance.unconfirmed(),
+          ),
+        ],
+        child: const MaterialApp(home: CoffeeFortuneChamber()),
+      ),
+    );
     await tester.pump();
 
-    expect(find.text(FortunePackOfferCopy.sampleTitle.toUpperCase()), findsOneWidget);
+    expect(
+      find.text(oraclyEngravedUpper(FortunePackOfferCopy.sampleTitle)),
+      findsOneWidget,
+    );
+    expect(find.text('LUNA\'DAN SANA BİR NOT'), findsOneWidget);
     expect(find.text(FortunePackLunaWords.first), findsOneWidget);
 
     await tester.tap(find.text('Fal haklarına geç'));
@@ -20,11 +37,17 @@ void main() {
     expect(find.text(FortunePackOfferCopy.buyClosed), findsNWidgets(3));
     expect(find.textContaining('Önizleme'), findsNWidgets(3));
     expect(find.text('Fotoğrafa geç'), findsOneWidget);
+
+    await tester.tap(find.text(FortunePackOfferCopy.sampleLink));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gözlem'), findsOneWidget);
+    expect(find.text(FortunePackSampleCopy.sections[3].title), findsOneWidget);
+    expect(find.text(FortunePackLunaWords.first), findsNothing);
   });
 
-  test('a release build does not open the free photo door', () {
-    expect(coffeePhotoPreviewContinue(debugPreview: false), isFalse);
-    expect(coffeePhotoPreviewContinue(debugPreview: true), isTrue);
+  test('the existing photo chamber stays reachable', () {
+    expect(coffeePhotoChamberReachable(), isTrue);
   });
 }
 

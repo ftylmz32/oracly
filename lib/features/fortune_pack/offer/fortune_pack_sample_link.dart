@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/reading_typography.dart';
 import '../../../shared/widgets/oracly_pressable.dart';
-import 'fortune_pack_luna_note_screen.dart';
 import 'fortune_pack_offer_copy.dart';
+import 'fortune_pack_sample_screen.dart';
 
 class FortunePackSampleLink extends StatelessWidget {
   const FortunePackSampleLink({super.key, this.atmosphere, this.label, this.onOpen});
@@ -30,7 +30,7 @@ class FortunePackSampleLink extends StatelessWidget {
           }
           Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => FortunePackLunaNoteScreen(atmosphere: atmosphere),
+              builder: (_) => FortunePackSampleScreen(atmosphere: atmosphere),
             ),
           );
         },
