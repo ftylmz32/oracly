@@ -15,7 +15,6 @@ import '../../ads/providers/ads_providers.dart';
 import '../../ads/services/ads_paid_event_log.dart';
 import 'daily_ritual_allowance.dart';
 import 'free_reading_reward_confirm.dart';
-
 const _androidTestRewarded = 'ca-app-pub-3940256099942544/5224354917';
 
 class FreeReadingRewardedButton extends ConsumerStatefulWidget {
