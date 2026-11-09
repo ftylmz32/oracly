@@ -7,7 +7,8 @@ import '../models/reading_commerce_view.dart';
 import 'reading_purchase_tracker.dart';
 
 class ReadingCommerceBuyer {
-  ReadingCommerceBuyer({InAppPurchase? iap}) : _iap = iap ?? InAppPurchase.instance;
+  ReadingCommerceBuyer({InAppPurchase? iap})
+    : _iap = iap ?? InAppPurchase.instance;
 
   final InAppPurchase _iap;
   final Map<String, PurchaseDetails> _open = {};
@@ -15,7 +16,13 @@ class ReadingCommerceBuyer {
   Stream<List<ReadingPurchaseUpdate>> get updates {
     return _iap.purchaseStream.map((purchases) {
       return [
-        for (final purchase in purchases) _update(purchase),
+        for (final purchase in purchases)
+          if ({
+            ReadingCommerceView.coffeeId,
+            ReadingCommerceView.palmId,
+            ReadingCommerceView.packId,
+          }.contains(purchase.productID))
+            _update(purchase),
       ];
     });
   }
@@ -34,7 +41,9 @@ class ReadingCommerceBuyer {
 
   Future<bool> buy(String productId) async {
     final response = await _iap.queryProductDetails({productId});
-    final matches = response.productDetails.where((item) => item.id == productId);
+    final matches = response.productDetails.where(
+      (item) => item.id == productId,
+    );
     if (matches.isEmpty) return false;
     return _iap.buyConsumable(
       purchaseParam: PurchaseParam(productDetails: matches.first),
@@ -58,7 +67,8 @@ class ReadingCommerceBuyer {
       purchaseId: purchaseId,
       status: switch (purchase.status) {
         PurchaseStatus.pending => ReadingPurchaseStatus.pending,
-        PurchaseStatus.purchased || PurchaseStatus.restored => ReadingPurchaseStatus.purchased,
+        PurchaseStatus.purchased ||
+        PurchaseStatus.restored => ReadingPurchaseStatus.purchased,
         PurchaseStatus.canceled => ReadingPurchaseStatus.canceled,
         PurchaseStatus.error => ReadingPurchaseStatus.failed,
       },

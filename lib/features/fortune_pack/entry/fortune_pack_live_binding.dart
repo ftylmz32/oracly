@@ -8,6 +8,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../offer/fortune_pack_offer.dart';
 import '../purchase/fortune_pack_purchase_flow.dart';
+import '../purchase/fortune_pack_recovery.dart';
 import '../purchase/fortune_pack_store_port.dart';
 import 'fortune_pack_access.dart';
 import 'fortune_pack_entry_binding.dart';
@@ -23,8 +24,15 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
     required this.queryProducts,
     http.Client? client,
     this.accessToken,
+    this.recovery,
   }) : _client = client ?? http.Client();
 
+  /// Enable only in the isolated test build after backend fulfillment is ready.
+  /// Production remains false until all three Play tests and recovery pass.
+  static const checkoutReady = bool.fromEnvironment(
+    'ORACLY_FORTUNE_PACK_CHECKOUT_READY',
+  );
+  final FortunePackRecovery? recovery;
   final String accessUrl;
   final String recoverUrl;
   final FortunePackServer server;
@@ -46,13 +54,15 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
         .get(Uri.parse(accessUrl), headers: headers)
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(response.body);
-    if (response.statusCode < 200 || response.statusCode >= 300 || body is! Map) {
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        body is! Map) {
       return FortunePackAccess.blocked;
     }
     return FortunePackAccess(
       status: (body['status'] ?? 'blocked').toString(),
       creditsRequired: body['creditsRequired'] == true,
-      listed: body['listed'] == true,
+      listed: checkoutReady && body['listed'] == true,
       available: body['available'] is int ? body['available'] as int : 0,
       reserved: body['reserved'] is int ? body['reserved'] as int : 0,
       held: body['held'] is int ? body['held'] as int : 0,
@@ -62,7 +72,9 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
   }
 
   @override
-  Future<FortunePackHeldCheck> recover(FortunePackHeldOperation operation) async {
+  Future<FortunePackHeldCheck> recover(
+    FortunePackHeldOperation operation,
+  ) async {
     try {
       final headers = await _headers();
       final response = await _client
@@ -108,11 +120,12 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
     required String platform,
   }) async {
     final access = await loadAccess();
-    if (!access.purchaseOpen) {
+    if (!checkoutReady || !access.purchaseOpen) {
       return const FortunePackPurchaseOutcome('product_unavailable');
     }
     return FortunePackPurchaseFlow(
       enabled: true,
+      waitForResult: recovery?.buy,
       store: store,
       server: server,
       currentUid: currentUid,

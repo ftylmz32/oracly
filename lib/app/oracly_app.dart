@@ -27,6 +27,7 @@ import '../core/navigation/oracly_page_transitions.dart';
 import '../core/navigation/oracly_route_generator.dart';
 import '../core/navigation/oracly_routes.dart';
 import '../features/ads/providers/ads_providers.dart';
+import '../features/fortune_pack/entry/fortune_pack_entry_provider.dart';
 import '../features/reading_commerce/services/reading_purchase_binding.dart';
 import '../features/share_reopen/widgets/share_link_host.dart';
 import '../screens/splash/splash_screen.dart';
@@ -39,6 +40,7 @@ class OraclyApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(readingPurchaseMonitorProvider);
+    ref.watch(fortunePackEntryBindingProvider);
     ref.watch(adsLaunchConsentProvider);
     final locale = ref.watch(appLocaleProvider);
     OraclyL10n.bind(locale.languageCode);

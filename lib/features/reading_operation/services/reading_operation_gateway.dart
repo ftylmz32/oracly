@@ -54,6 +54,26 @@ class ReadingOperationGateway {
     );
   }
 
+  Future<ReadingOperationChannelResult> createPaid({
+    required ReadingType readingType,
+    required String sourceRequestId,
+    String language = 'tr',
+    String? intention,
+    String? coffeeInputContract,
+    String? coffeeCaptureContract,
+  }) => _exchange(
+    'POST',
+    '/v1/reading-operations/paid',
+    _codec.createBody(
+      readingType: readingType,
+      sourceRequestId: sourceRequestId,
+      language: language,
+      intention: intention,
+      coffeeInputContract: coffeeInputContract,
+      coffeeCaptureContract: coffeeCaptureContract,
+    ),
+  );
+
   Future<ReadingOperationChannelResult> fetch(String operationId) {
     return _exchange('GET', '/v1/reading-operations/$operationId', null);
   }

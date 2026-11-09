@@ -8,7 +8,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.prod.json ./
 COPY src ./src
+COPY scripts/check-production-no-qa.mjs ./scripts/check-production-no-qa.mjs
 RUN npm run build:prod \
+  && node scripts/check-production-no-qa.mjs \
   && npm prune --omit=dev
 
 # ---- runtime ----

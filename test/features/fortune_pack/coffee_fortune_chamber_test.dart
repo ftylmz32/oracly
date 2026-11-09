@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/design_system/oracly_app_bar_title.dart';
 import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/fortune_pack/entry/daily_ritual_allowance.dart';
+import 'package:oracly_new/features/fortune_pack/entry/fortune_pack_entry_binding.dart';
+import 'package:oracly_new/features/fortune_pack/entry/fortune_pack_entry_provider.dart';
 import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_offer_copy.dart';
 import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_sample_copy.dart';
 
@@ -14,6 +16,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          fortunePackEntryBindingProvider.overrideWithValue(const ClosedFortunePackEntryBinding()),
           dailyRitualAllowanceProvider.overrideWith(
             (ref) async => const DailyRitualAllowance.unconfirmed(),
           ),
@@ -35,7 +38,7 @@ void main() {
 
     expect(find.text('FAL HAKLARI'), findsOneWidget);
     expect(find.text(FortunePackOfferCopy.buyClosed), findsNWidgets(3));
-    expect(find.textContaining('Önizleme'), findsNWidgets(3));
+    expect(find.textContaining('Önizleme'), findsNothing);
     expect(find.text('Fotoğrafa geç'), findsOneWidget);
 
     await tester.tap(find.text(FortunePackOfferCopy.sampleLink));

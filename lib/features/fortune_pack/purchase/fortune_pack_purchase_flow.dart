@@ -24,8 +24,14 @@ class FortunePackPurchaseFlow {
     required this.store,
     required this.server,
     required this.currentUid,
+    this.waitForResult,
   });
 
+  final Future<FortunePackPurchaseOutcome> Function(
+    ProductDetails product,
+    Future<bool> Function() start,
+  )?
+  waitForResult;
   final bool enabled;
   final FortunePackStorePort store;
   final FortunePackServer server;
@@ -63,7 +69,9 @@ class FortunePackPurchaseFlow {
       androidTag: issued.androidTag!,
       appleAccountToken: issued.appleAccountToken!,
     );
-    if (param == null) return const FortunePackPurchaseOutcome('account_unbound');
+    if (param == null) {
+      return const FortunePackPurchaseOutcome('account_unbound');
+    }
     if (platform == 'ios' &&
         !fortuneIosPurchaseMayStart(
           storeKit2Enabled: store.signsAppleAccountToken,
@@ -71,13 +79,26 @@ class FortunePackPurchaseFlow {
         )) {
       return const FortunePackPurchaseOutcome('storekit1_blocked');
     }
-    final pending = store.purchaseStream.first;
+    Future<bool> start() => store.buyConsumable(
+      purchaseParam: param,
+      autoConsume: platform != 'android',
+    );
+    if (currentUid()?.trim() != uid) {
+      return const FortunePackPurchaseOutcome('account_changed');
+    }
+    if (waitForResult != null) return waitForResult!(product, start);
+    final pending = store.purchaseStream
+        .where((batch) => batch.any((p) => p.productID == product.id))
+        .first;
     final started = await store.buyConsumable(
       purchaseParam: param,
       autoConsume: platform == 'android' ? false : true,
     );
     if (!started) return const FortunePackPurchaseOutcome('failed');
-    final purchases = await pending;
+    final purchases = await pending.timeout(
+      const Duration(minutes: 2),
+      onTimeout: () => <PurchaseDetails>[],
+    );
     final match = purchases.where((item) => item.productID == product.id);
     if (match.isEmpty) return const FortunePackPurchaseOutcome('failed');
     return settle(match.first, uidAtStart: uid, platform: platform);
@@ -97,8 +118,8 @@ class FortunePackPurchaseFlow {
       case PurchaseStatus.canceled:
         return const FortunePackPurchaseOutcome('canceled');
       case PurchaseStatus.error:
-      case PurchaseStatus.restored:
         return const FortunePackPurchaseOutcome('failed');
+      case PurchaseStatus.restored:
       case PurchaseStatus.purchased:
         return _verify(purchase, uidAtStart: uidAtStart, platform: platform);
     }
@@ -120,7 +141,10 @@ class FortunePackPurchaseFlow {
         transactionId: purchase.purchaseID,
       );
     } catch (_) {
-      return const FortunePackPurchaseOutcome('recoverable', reason: 'response_lost');
+      return const FortunePackPurchaseOutcome(
+        'recoverable',
+        reason: 'response_lost',
+      );
     }
     if (!first.credited) {
       return FortunePackPurchaseOutcome(first.status, reason: first.reason);
@@ -135,7 +159,9 @@ class FortunePackPurchaseFlow {
         reason: 'store_finish_pending',
       );
     }
-    await store.finishTransaction(purchase);
+    if (purchase.pendingCompletePurchase) {
+      await store.finishTransaction(purchase);
+    }
     if (platform == 'ios') {
       await server.verify(
         platform: platform,
