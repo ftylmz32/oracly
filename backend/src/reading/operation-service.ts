@@ -30,6 +30,14 @@ import {
 } from './wait-policy.js';
 import { ReadingAdmissionDenied } from './reading-admission.js';
 import { sanitizeCoffeeIntention } from './coffee-intention.js';
+import {
+  disabledReadingCreditGate,
+  type ReadingCreditGate,
+} from './reading-credit-gate.js';
+import {
+  isPersonalFortuneReading,
+  ReadingCreditRequiredError,
+} from './reading-credit-policy.js';
 
 export type ServiceErrorCode =
   | 'not_found'
@@ -37,7 +45,8 @@ export type ServiceErrorCode =
   | 'conflict'
   | 'invalid'
   | 'rate_limited'
-  | 'unavailable';
+  | 'unavailable'
+  | 'credit_required';
 
 export class ReadingOperationError extends Error {
   constructor(readonly code: ServiceErrorCode, cause?: unknown) {
@@ -52,6 +61,7 @@ export class ReadingOperationService {
     private readonly clock: ServerClock,
     private readonly policy: WaitPolicy,
     private readonly newOperationId: () => string = randomOperationId,
+    private readonly credits: ReadingCreditGate = disabledReadingCreditGate,
   ) {}
 
   async create(input: {
@@ -68,6 +78,10 @@ export class ReadingOperationService {
     instant?: boolean;
     /** When set, a different returned id means an older operation won idempotency. */
     operationId?: string;
+    /** Server decision. Never read from the client body. */
+    fortuneAccess?: 'legacy';
+    /** Keeps a paid create from adopting a free operation with the same source id. */
+    idempotencyScope?: 'paid';
   }): Promise<ReadingOperationRecord> {
     const markedCoffee = input.readingType === 'coffee' && input.coffeeInputContract != null;
     const coffeeIntention = markedCoffee && input.coffeeIntention != null
@@ -89,11 +103,43 @@ export class ReadingOperationService {
     if (input.operationId != null && !isOperationId(input.operationId)) {
       throw new ReadingOperationError('invalid');
     }
+    const sourceRequestId = input.idempotencyScope === 'paid'
+      ? `paid:${input.sourceRequestId}`
+      : input.sourceRequestId;
+    const idempotencyKey = idempotencyKeyFor({
+      ownerUserId: input.ownerUserId,
+      readingType: input.readingType,
+      sourceRequestId,
+    });
+    let operationId = input.operationId ?? this.newOperationId();
+    let reservedForCreate = false;
+    if (
+      this.credits.enabled &&
+      isPersonalFortuneReading(input.readingType) &&
+      input.fortuneAccess !== 'legacy'
+    ) {
+      const readingType = input.readingType;
+      try {
+        const reserved = await this.credits.reserveForCreate({
+          ownerUserId: input.ownerUserId,
+          readingType,
+          idempotencyKey,
+          proposedOperationId: operationId,
+        });
+        operationId = reserved.operationId;
+        reservedForCreate = true;
+      } catch (error) {
+        if (error instanceof ReadingCreditRequiredError) {
+          throw new ReadingOperationError('credit_required', error);
+        }
+        throw new ReadingOperationError('unavailable', error);
+      }
+    }
     const nowMs = toEpochMs(this.clock.now());
     const readyAtMs = nowMs + (input.instant ? 0 : resolveWaitMs(input.readingType, this.policy));
     const record: ReadingOperationRecord = {
       schemaVersion: SCHEMA_VERSION,
-      operationId: input.operationId ?? this.newOperationId(),
+      operationId,
       ownerUserId: input.ownerUserId,
       readingType: input.readingType,
       language: input.language ?? 'tr',
@@ -115,10 +161,17 @@ export class ReadingOperationService {
     try {
       const stored = await this.repository.createIfAbsent(
         record,
-        idempotencyKeyFor(input),
+        idempotencyKey,
       );
       if (stored.record.ownerUserId !== input.ownerUserId) {
         throw new ReadingOperationError('forbidden');
+      }
+      if (reservedForCreate && stored.record.operationId !== operationId) {
+        await this.credits.releaseReservation({
+          ownerUserId: input.ownerUserId,
+          operationId,
+          idempotencyKey,
+        });
       }
       if (
         input.readingType === 'coffee' &&
@@ -132,6 +185,16 @@ export class ReadingOperationService {
       return stored.record;
     } catch (error) {
       if (error instanceof ReadingOperationError) throw error;
+      if (reservedForCreate) {
+        const stored = await this.repository.getById(operationId).catch(() => null);
+        if (!stored) {
+          await this.credits.releaseReservation({
+            ownerUserId: input.ownerUserId,
+            operationId,
+            idempotencyKey,
+          }).catch(() => undefined);
+        }
+      }
       if (error instanceof ReadingAdmissionDenied) {
         throw new ReadingOperationError('rate_limited', error);
       }

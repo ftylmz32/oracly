@@ -25,12 +25,20 @@ class TarotModuleNavigator extends ConsumerStatefulWidget {
 class _TarotModuleNavigatorState extends ConsumerState<TarotModuleNavigator> {
   final _navigatorKey = GlobalKey<NavigatorState>();
 
+  bool _leavingModule = false;
+
   Future<void> _onSystemBack() async {
+    if (_leavingModule) return;
     final inner = _navigatorKey.currentState;
-    if (inner != null && await inner.maybePop()) return;
-    if (!mounted) return;
+    if (inner != null && inner.canPop()) {
+      await inner.maybePop();
+      return;
+    }
+    if (!mounted || _leavingModule) return;
     final outer = Navigator.of(context);
-    if (outer.canPop()) await outer.maybePop();
+    if (!outer.canPop()) return;
+    _leavingModule = true;
+    outer.pop();
   }
 
   @override

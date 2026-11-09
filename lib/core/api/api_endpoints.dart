@@ -54,6 +54,10 @@ abstract final class ApiEndpoints {
   static String get premiumSubscribe => '$_prefix/premium/subscribe';
   static String get premiumStatus => '$_prefix/premium/status';
   static String get billingVerify => '$_prefix/billing/verify';
+  static String get fortunePackAccess => '$_prefix/billing/fortune-packs/access';
+  static String get fortunePackVerify => '$_prefix/billing/fortune-packs/verify';
+  static String get fortunePackAccountTag => '$_prefix/billing/fortune-packs/account-tag';
+  static String get fortunePackRecover => '$_prefix/billing/fortune-packs/recover';
 
   // Settings
   static String get settings => '$_prefix/settings/me';

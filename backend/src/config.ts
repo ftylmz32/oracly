@@ -3,6 +3,7 @@ import {
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
 import { readingBillingQaActive } from './reading/reading-billing-qa.js';
+import type { IosFortuneRule } from './reading/fortune-cohort.js';
 
 export type AppEnv = 'development' | 'staging' | 'production';
 
@@ -228,6 +229,32 @@ export type AppConfig = {
    * the QA Cloud Run service all match. Production keeps the spend gate.
    */
   readingBillingQa: boolean;
+  /**
+   * Personal coffee/palm credits. Off unless ORACLY_PAID_READING_CREDITS
+   * is exactly true. A locked environment does not force this on.
+   * This flag does not set a price and does not close the free routes.
+   */
+  paidReadingCreditsRequired: boolean;
+  paidFortuneDailyBudgetUsdMicros: number | null;
+  paidFortuneCallReserveUsdMicros: number | null;
+  fortuneCohortCutoffAtMs: number | null;
+  fortuneIosAccess: IosFortuneRule | 'invalid';
+  fortunePackIds: {
+    singleAndroid: string | null;
+    singleIos: string | null;
+    tripleAndroid: string | null;
+    tripleIos: string | null;
+    tenAndroid: string | null;
+    tenIos: string | null;
+  };
+  fortunePacksListed: boolean;
+  playRtdnAudience: string | null;
+  playRtdnPushServiceAccount: string | null;
+  billingAckQueue: string | null;
+  billingAckTargetUrl: string | null;
+  billingAckAudience: string | null;
+  billingAckServiceAccount: string | null;
+  billingAckLocation: string;
 };
 
 const DEFAULT_ALLOWED = ['gpt-4o', 'gpt-4o-mini'];
@@ -509,6 +536,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     readingCommerceEnabled: parseBool(env.ORACLY_READING_COMMERCE_ENABLED, false),
     readingTrialEnabled: parseBool(env.ORACLY_READING_TRIAL_ENABLED, false),
     readingBillingQa,
+    paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
+    paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),
+    paidFortuneCallReserveUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_CALL_RESERVE_USD),
+    fortuneCohortCutoffAtMs: parseUtcCutoff(env.ORACLY_FORTUNE_COHORT_CUTOFF_AT),
+    fortuneIosAccess: parseIosFortuneAccess(env.ORACLY_FORTUNE_IOS_ACCESS),
+    fortunePackIds: {
+      singleAndroid: nonEmpty(env.ORACLY_FORTUNE_PACK_SINGLE_ANDROID),
+      singleIos: nonEmpty(env.ORACLY_FORTUNE_PACK_SINGLE_IOS),
+      tripleAndroid: nonEmpty(env.ORACLY_FORTUNE_PACK_THREE_ANDROID),
+      tripleIos: nonEmpty(env.ORACLY_FORTUNE_PACK_THREE_IOS),
+      tenAndroid: nonEmpty(env.ORACLY_FORTUNE_PACK_TEN_ANDROID),
+      tenIos: nonEmpty(env.ORACLY_FORTUNE_PACK_TEN_IOS),
+    },
+    fortunePacksListed: parseBool(env.ORACLY_FORTUNE_PACKS_LISTED, false),
+    playRtdnAudience: nonEmpty(env.ORACLY_PLAY_RTDN_AUDIENCE),
+    playRtdnPushServiceAccount: nonEmpty(env.ORACLY_PLAY_RTDN_PUSH_SERVICE_ACCOUNT),
+    billingAckQueue: nonEmpty(env.ORACLY_BILLING_ACK_QUEUE),
+    billingAckTargetUrl: nonEmpty(env.ORACLY_BILLING_ACK_TARGET_URL),
+    billingAckAudience: nonEmpty(env.ORACLY_BILLING_ACK_AUDIENCE),
+    billingAckServiceAccount: nonEmpty(env.ORACLY_BILLING_ACK_SERVICE_ACCOUNT),
+    billingAckLocation: nonEmpty(env.ORACLY_BILLING_ACK_LOCATION) ?? 'europe-west1',
   };
 }
 
@@ -546,6 +594,20 @@ function parseUsdMicros(value: string | undefined): number | null {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000) return null;
   return Math.round(parsed * 1_000_000);
+}
+
+function parseUtcCutoff(value: string | undefined): number | null {
+  const text = value?.trim() ?? '';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(text)) return null;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function parseIosFortuneAccess(value: string | undefined): IosFortuneRule | 'invalid' {
+  const text = value?.trim() ?? '';
+  if (!text || text === 'cohort_by_account_age') return 'cohort_by_account_age';
+  if (text === 'free_until_ios_paid_client') return 'free_until_ios_paid_client';
+  return 'invalid';
 }
 
 function parseBool(value: string | undefined, fallback: boolean): boolean {

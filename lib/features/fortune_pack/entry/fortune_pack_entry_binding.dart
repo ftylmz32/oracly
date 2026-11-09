@@ -1,0 +1,56 @@
+import 'package:in_app_purchase/in_app_purchase.dart';
+
+import '../purchase/fortune_pack_purchase_flow.dart';
+import 'fortune_pack_access.dart';
+import 'fortune_pack_held.dart';
+
+class FortunePackStoreListing {
+  const FortunePackStoreListing({this.products = const [], this.notFoundIds = const []});
+
+  final List<ProductDetails> products;
+  final List<String> notFoundIds;
+}
+
+/// Loads access and buys a pack. A missing binding must not start a reading.
+abstract class FortunePackEntryBinding {
+  String get accountId => '';
+
+  Future<FortunePackAccess> loadAccess();
+
+  Future<FortunePackHeldCheck> recover(FortunePackHeldOperation operation) async {
+    return const FortunePackHeldCheck('unavailable');
+  }
+
+  Future<FortunePackStoreListing> loadStore();
+
+  Future<FortunePackPurchaseOutcome> buy({
+    required ProductDetails product,
+    required String platform,
+  });
+}
+
+class ClosedFortunePackEntryBinding implements FortunePackEntryBinding {
+  const ClosedFortunePackEntryBinding();
+
+  @override
+  String get accountId => '';
+
+  @override
+  Future<FortunePackHeldCheck> recover(FortunePackHeldOperation operation) async {
+    return const FortunePackHeldCheck('unavailable');
+  }
+
+  @override
+  Future<FortunePackAccess> loadAccess() async => FortunePackAccess.blocked;
+
+  @override
+  Future<FortunePackStoreListing> loadStore() async => const FortunePackStoreListing();
+
+  @override
+  Future<FortunePackPurchaseOutcome> buy({
+    required ProductDetails product,
+    required String platform,
+  }) async {
+    return const FortunePackPurchaseOutcome('product_unavailable');
+  }
+}

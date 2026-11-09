@@ -72,6 +72,14 @@ abstract final class ProductFeatureFlags {
   /// reachable and an already-created V3 operation always recovers. Dark by
   /// default. A new key on purpose: a value ever set for the retired
   /// four-view key can never switch this flow on.
+  /// Store fortune packs. Dark until a verified product exists.
+  /// Showing the chamber does not authorize a purchase.
+  static const fortunePackOffers = FeatureFlagDefinition(
+    key: 'fortune_pack_offers',
+    type: FeatureFlagType.boolean,
+    defaultValue: false,
+  );
+
   static const coffeeV3ThreeView = FeatureFlagDefinition(
     key: 'coffee_v3_three_view',
     type: FeatureFlagType.boolean,
@@ -88,6 +96,7 @@ abstract final class ProductFeatureFlags {
     newDailyEngine,
     yildiznameNarrativeV1,
     yildiznameAddressName,
+    fortunePackOffers,
     coffeeV3ThreeView,
   ];
 

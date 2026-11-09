@@ -17,6 +17,11 @@ import { registerReadingStagedImageRoutes } from './routes/reading-staged-image-
 import { registerHealth } from './routes/health.js';
 import { registerBillingRoutes } from './routes/billing.js';
 import { registerReadingCommerceRoutes } from './routes/reading-commerce.js';
+import { registerFortunePackAccessRoute } from './routes/fortune-pack-access.js';
+import { registerFortunePackRoutes } from './routes/fortune-pack-billing.js';
+import { registerFortunePackRecoveryRoute } from './routes/fortune-pack-recovery.js';
+import { registerFortunePackNotificationRoutes } from './routes/fortune-pack-notifications.js';
+import { registerPaidReadingOperationRoute } from './routes/paid-reading-operations.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
 import { registerReviewAccessRoutes } from './routes/review-access.js';
@@ -269,6 +274,21 @@ export async function buildServer(options: BuildOptions) {
       if (!record || record.ownerUserId !== ownerUserId) return null;
       return record;
     },
+  });
+  // Ledger stays unwired. The paid route answers 503 until a gate is injected.
+  // Free coffee and palm routes are unchanged. Production credit stays off.
+  await registerFortunePackAccessRoute(app, config);
+  await registerFortunePackRoutes(app, config);
+  await registerFortunePackRecoveryRoute(app, config, {
+    operations: readingOperationRepository,
+  });
+  await registerFortunePackNotificationRoutes(app, config);
+  await registerPaidReadingOperationRoute(app, config, {
+    appCheck,
+    repository: readingOperationRepository,
+    clock: readingClock,
+    policy: readingWaitPolicy,
+    flow: options.readingFlow,
   });
   await registerGemAccelerationRoutes(app, config, {
     appCheck,

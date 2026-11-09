@@ -23,7 +23,14 @@ export type BillingVerifyResult = {
    * (grace period, pending, error, etc.).
    */
   expiryAtMs?: number;
+  /**
+   * Internal. True when Play still needs acknowledgement.
+   * Not forwarded to the client.
+   */
+  acknowledgementPending?: boolean;
 };
+
+export type BillingAcknowledgement = 'acknowledged' | 'pending' | 'queued';
 
 export type BillingVerifyRequest = {
   platform: 'android' | 'ios';
@@ -35,6 +42,11 @@ export type BillingVerifyRequest = {
 export type StoreVerifier = {
   readonly configured: boolean;
   verify(request: BillingVerifyRequest): Promise<BillingVerifyResult>;
+  /**
+   * Server-side Play acknowledgement after a durable grant.
+   * Absent verifiers leave acknowledgement unchanged.
+   */
+  acknowledge?(request: BillingVerifyRequest): Promise<boolean>;
 };
 
 export type BillingProviders = {

@@ -38,6 +38,8 @@ export const ErrorCode = {
   internalError: 'internal_error',
   /** Canonical acceleration cost exceeds authoritative balance. */
   insufficientGems: 'insufficient_gems',
+  /** Paid coffee or palm was asked for without a reserved credit. */
+  readingCreditRequired: 'reading_credit_required',
   /** Daily AI spend ceiling. The provider was not called. */
   spendGuard: 'spend_guard',
   /** New Coffee V3 / Palm create has no server-owned reading credit. */
