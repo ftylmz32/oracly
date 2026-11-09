@@ -2,11 +2,12 @@
 library;
 
 import '../config/app_config.dart';
+import 'local_api_base.dart';
 
 abstract final class ApiEndpoints {
   ApiEndpoints._();
 
-  static String get _base => AppConfig.instance.apiBaseUrl;
+  static String get _base => resolveOraclyApiBase();
   static String get _version => AppConfig.instance.apiVersion;
   static String get _prefix => '$_base/$_version';
 

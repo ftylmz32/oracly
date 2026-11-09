@@ -2,7 +2,8 @@
  * Local QA only. Memory store + fake OpenAI fetch. Never production.
  * Start: npx tsx src/local-qa-entry.ts
  */
-import { StaticAppCheckVerifier } from './auth/app-check.js';
+import { BypassAppCheckVerifier } from './auth/app-check.js';
+import { createFortunePackQaVerifier } from './billing/fortune-pack-qa-verifier.js';
 import { loadConfig } from './config.js';
 import { systemClock } from './reading/clock.js';
 import { MemoryDocumentStore } from './reading/memory-document-store.js';
@@ -10,7 +11,10 @@ import { FirestoreReadingOperationRepository } from './reading/operation-reposit
 import { ReadingOperationService } from './reading/operation-service.js';
 import { ReadingFlow } from './reading/reading-flow.js';
 import { FirestoreReadingCreditLedger } from './reading/reading-credit-ledger.js';
-import { provisionalWaitPolicy } from './reading/wait-policy.js';
+import {
+  provisionalWaitPolicy,
+  SOULMATE_NO_COMMERCIAL_WAIT_MS,
+} from './reading/wait-policy.js';
 import { buildServer } from './server.js';
 import type { OpenAiFetch } from './types.js';
 
@@ -39,7 +43,11 @@ const config = loadConfig({
 
 const store = new MemoryDocumentStore();
 const clock = systemClock();
-const policy = provisionalWaitPolicy({ coffee: 0, palm: 0, soulmate: 0 });
+const policy = provisionalWaitPolicy({
+  coffee: SOULMATE_NO_COMMERCIAL_WAIT_MS,
+  palm: SOULMATE_NO_COMMERCIAL_WAIT_MS,
+  soulmate: SOULMATE_NO_COMMERCIAL_WAIT_MS,
+});
 const repository = new FirestoreReadingOperationRepository(store);
 const ledger = new FirestoreReadingCreditLedger(store, clock);
 const operations = new ReadingOperationService(
@@ -87,13 +95,14 @@ const app = await buildServer({
   config,
   logger: true,
   fetchImpl: fakeAi,
-  appCheck: new StaticAppCheckVerifier('qa'),
+  appCheck: new BypassAppCheckVerifier(),
   readingOperationRepository: repository,
   readingClock: clock,
   readingWaitPolicy: policy,
   readingFlow,
   ritualQuotaStore: store,
   fortuneLedger: ledger,
+  fortunePackVerifier: createFortunePackQaVerifier(),
   gemStore: store,
 });
 

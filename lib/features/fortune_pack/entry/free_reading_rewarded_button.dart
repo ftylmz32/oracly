@@ -3,21 +3,19 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:http/http.dart' as http;
 
 import '../../../app/providers/app_providers.dart';
-import '../../../core/api/api_endpoints.dart';
 import '../../../core/theme/reading_typography.dart';
 import '../../../shared/widgets/oracly_pressable.dart';
 import '../../ads/providers/ads_providers.dart';
+import '../../ads/services/ads_paid_event_log.dart';
 import 'daily_ritual_allowance.dart';
+import 'free_reading_reward_confirm.dart';
 
 const _androidTestRewarded = 'ca-app-pub-3940256099942544/5224354917';
 
@@ -43,20 +41,38 @@ class _FreeReadingRewardedButtonState
 
   Future<void> _loadAndShow() async {
     if (_busy || kReleaseMode) return;
-    if (!ref.read(adsGateProvider).canRequestAds) {
-      setState(() => _note = 'Reklam şu an açılamıyor.');
-      return;
-    }
     setState(() {
       _busy = true;
-      _note = 'Reklam yükleniyor…';
+      _note = 'Reklam hazırlanıyor…';
     });
+    final gate = ref.read(adsGateProvider);
+    if (!gate.canRequestAds) {
+      final status = await gate.prepare(userInitiated: true);
+      if (!mounted) return;
+      if (!ref.read(adsGateProvider).canRequestAds) {
+        setState(() {
+          _busy = false;
+          _note = 'Reklam şu an açılamıyor (${status.name}).';
+        });
+        return;
+      }
+    }
+    setState(() => _note = 'Reklam yükleniyor…');
     await RewardedAd.load(
       adUnitId: _androidTestRewarded,
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) async {
           _ad = ad;
+          ad.onPaidEvent = (paid, micros, precision, currency) {
+            AdsPaidEventLog.record(
+              placement: 'free_reading_rewarded',
+              adUnitId: _androidTestRewarded,
+              valueMicros: micros,
+              precision: precision,
+              currencyCode: currency,
+            );
+          };
           ad.fullScreenContentCallback = FullScreenContentCallback(
             onAdDismissedFullScreenContent: (dismissed) {
               dismissed.dispose();
@@ -74,7 +90,7 @@ class _FreeReadingRewardedButtonState
               }
             },
           );
-          await ad.show(onUserEarnedReward: (_, __) {
+          await ad.show(onUserEarnedReward: (ad, reward) {
             unawaited(_confirm());
           });
         },
@@ -90,32 +106,17 @@ class _FreeReadingRewardedButtonState
   }
 
   Future<void> _confirm() async {
-    try {
-      final token =
-          (await ref.read(tokenManagerProvider).getAccessToken())?.trim() ?? '';
-      final headers = <String, String>{'content-type': 'application/json'};
-      if (token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
-      final id =
-          'qa-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 20)}';
-      final response = await http
-          .post(
-            Uri.parse(ApiEndpoints.ritualRewardedComplete),
-            headers: headers,
-            body: jsonEncode({'correlationId': id}),
-          )
-          .timeout(const Duration(seconds: 6));
-      if (!mounted) return;
-      if (response.statusCode == 200) {
-        ref.invalidate(dailyRitualAllowanceProvider);
-        setState(() => _note = 'Ödül sunucuda doğrulandı.');
-      } else {
-        setState(() => _note = 'Ödül doğrulanamadı. Hak yazılmadı.');
-      }
-    } catch (_) {
-      if (mounted) setState(() => _note = 'Bağlantı yok. Hak yazılmadı.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final ok = await confirmFreeReadingReward(
+      accessToken: () => ref.read(tokenManagerProvider).getAccessToken(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _note = ok
+          ? 'Ödül sunucuda doğrulandı.'
+          : 'Ödül doğrulanamadı. Hak yazılmadı.';
+    });
+    if (ok) ref.invalidate(dailyRitualAllowanceProvider);
   }
 
   @override
@@ -128,11 +129,10 @@ class _FreeReadingRewardedButtonState
         allowance.rewardsReady) {
       return const SizedBox.shrink();
     }
-    final canAsk = ref.watch(adsGateProvider.select((g) => g.canRequestAds));
     return Column(
       children: [
         OraclyPressable(
-          onTap: (!canAsk || _busy) ? null : _loadAndShow,
+          onTap: _busy ? null : _loadAndShow,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Center(
@@ -144,11 +144,7 @@ class _FreeReadingRewardedButtonState
           ),
         ),
         if (_note != null)
-          Text(
-            _note!,
-            style: ReadingTypography.footnote(),
-            textAlign: TextAlign.center,
-          ),
+          Text(_note!, style: ReadingTypography.footnote(), textAlign: TextAlign.center),
       ],
     );
   }

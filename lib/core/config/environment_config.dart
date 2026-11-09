@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app_environment.dart';
+import 'oracly_runtime_config.dart';
+import 'oracly_runtime_keys.dart';
 
 /// Resolves API hosts and feature flags from environment variables.
 class EnvironmentConfig {
@@ -34,8 +36,9 @@ class EnvironmentConfig {
         source = const {};
       }
     }
+    final dartEnv = OraclyRuntimeConfig.readRaw(OraclyRuntimeKeys.appEnv);
     final environment = AppEnvironment.fromString(
-      source['APP_ENV'] ?? (kReleaseMode ? 'production' : null),
+      source['APP_ENV'] ?? dartEnv ?? (kReleaseMode ? 'production' : null),
     );
     final baseUrl = _resolveBaseUrl(environment, source);
 
@@ -63,7 +66,7 @@ class EnvironmentConfig {
     Map<String, String> source,
   ) {
     final override = source['API_BASE_URL'];
-    final raw = (override != null && override.isNotEmpty)
+    var raw = (override != null && override.isNotEmpty)
         ? override
         : switch (env) {
             AppEnvironment.development => source['DEV_API_BASE_URL'] ?? '',
@@ -73,7 +76,24 @@ class EnvironmentConfig {
             AppEnvironment.production =>
               source['PROD_API_BASE_URL'] ?? _productionFallback,
           };
+    if (raw.trim().isEmpty && env.isDevelopment && !kReleaseMode) {
+      raw = _baseFromAiProxy(
+            OraclyRuntimeConfig.readRaw(OraclyRuntimeKeys.aiProxyUrl),
+          ) ??
+          '';
+    }
     return _lockReleaseApiBase(raw, env);
+  }
+
+  /// Same host as ORACLY_AI_PROXY_URL so ritual-quota and fortune packs
+  /// hit the local QA backend without a second dart-define.
+  static String? _baseFromAiProxy(String? proxyUrl) {
+    final raw = proxyUrl?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    final port = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.scheme}://${uri.host}$port';
   }
 
   /// Release / production must not inherit localhost, LAN, or plain HTTP.

@@ -123,6 +123,8 @@ export type BuildOptions = {
   contentReportRepository?: ContentReportRepository;
   /** Enforced only when paid credits are required. Null keeps the paid route closed. */
   fortuneLedger?: import('./reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
+  /** Local QA / tests may inject a fake store verifier. Production omits this. */
+  fortunePackVerifier?: import('./billing/fortune-pack-store.js').FortunePackVerifier;
 };
 
 export async function buildServer(options: BuildOptions) {
@@ -280,13 +282,16 @@ export async function buildServer(options: BuildOptions) {
   });
   // Free coffee and palm routes stay open. The paid route uses the ledger
   // only when paid credits are required and Firestore is configured.
-  await registerFortunePackAccessRoute(app, config);
+  await registerFortunePackAccessRoute(app, config, {
+    ledger: options.fortuneLedger ?? null,
+  });
   await registerRitualQuotaRoute(app, config, {
     store: options.ritualQuotaStore,
     clock: readingClock,
   });
   await registerFortunePackRoutes(app, config, {
     ledger: options.fortuneLedger ?? null,
+    verifier: options.fortunePackVerifier,
   });
   await registerFortunePackRecoveryRoute(app, config, {
     operations: readingOperationRepository,

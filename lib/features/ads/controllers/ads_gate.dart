@@ -151,9 +151,12 @@ class AdsGate extends ChangeNotifier {
       return AdsGateStatus.membershipUnknown;
     }
     if (_premium.entitlement != PremiumEntitlementState.inactive) {
-      final storeMissing =
-          !kReleaseMode &&
-          _premium.entitlement == PremiumEntitlementState.unavailable;
+      // Debug/profile: Play/App Store often missing on emulators. Treat
+      // unavailable/error as non-Premium so Google test ads can load.
+      // Release still requires a verified inactive entitlement.
+      final storeMissing = !kReleaseMode &&
+          (_premium.entitlement == PremiumEntitlementState.unavailable ||
+              _premium.entitlement == PremiumEntitlementState.error);
       if (!storeMissing) return AdsGateStatus.membershipUnknown;
     }
     return null;

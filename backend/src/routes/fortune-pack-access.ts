@@ -19,13 +19,13 @@ export async function registerFortunePackAccessRoute(
     spend?: FortuneSpendBudget;
   } = {},
 ): Promise<void> {
-  const authHook = config.authRequired ? requireAuth(createAuthenticationService(config)) : null;
+  const authHook = requireAuth(createAuthenticationService(config));
   app.get(
     '/v1/billing/fortune-packs/access',
-    { preHandler: authHook ? [authHook] : [] },
+    { preHandler: [authHook] },
     async (request, reply) => {
       const identityKey = request.identityKey?.trim() ?? '';
-      if (authHook && !identityKey) {
+      if (!identityKey) {
         return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       }
       if (!config.paidReadingCreditsRequired) {
@@ -41,7 +41,11 @@ export async function registerFortunePackAccessRoute(
       }
       const summary = await ledger.accountSummary(identityKey);
       const heldOperations = await ledger.listHeldOperations(identityKey);
-      const budgetOpen = options.spend?.enforced ? await options.spend.acceptsNewCall() : false;
+      // Missing spend budget is not a closed budget — only an enforced
+      // spend gate may refuse new paid calls.
+      const budgetOpen = options.spend?.enforced
+        ? await options.spend.acceptsNewCall()
+        : true;
       if (!budgetOpen) {
         return reply.code(200).send({
           status: 'blocked',

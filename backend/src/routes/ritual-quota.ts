@@ -24,12 +24,14 @@ export async function registerRitualQuotaRoute(
   config: AppConfig,
   options: { store?: FirestoreLike; clock: ServerClock },
 ): Promise<void> {
-  const authHook = config.authRequired ? requireAuth(createAuthenticationService(config)) : null;
-  app.get('/v1/ritual-quota', { preHandler: authHook ? [authHook] : [] }, async (request, reply) => {
+  // Always authenticate — same pattern as AI routes. Dev bypass still
+  // stamps an identity; skipping the hook left every local balance unconfirmed.
+  const authHook = requireAuth(createAuthenticationService(config));
+  app.get('/v1/ritual-quota', { preHandler: [authHook] }, async (request, reply) => {
     const identity = request.identityKey?.trim() ?? '';
     const day = turkeyDayKey(options.clock.now());
-    if (authHook && !identity) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
-    if (!options.store || !identity) {
+    if (!identity) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+    if (!options.store) {
       return reply.code(200).send(unconfirmed(day, config.freeReadingRewardAds));
     }
     const coffee = await readKind(options.store, identity, day, 'coffee');
@@ -49,11 +51,11 @@ export async function registerRitualQuotaRoute(
   // Local/dev completion only. Production ads still require AdMob SSV wiring.
   app.post(
     '/v1/ritual-quota/rewarded/complete',
-    { preHandler: authHook ? [authHook] : [] },
+    { preHandler: [authHook] },
     async (request, reply) => {
       const identity = request.identityKey?.trim() ?? '';
-      if (authHook && !identity) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
-      if (!options.store || !identity) {
+      if (!identity) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+      if (!options.store) {
         return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
       }
       if (config.appEnv === 'production' || config.appEnv === 'staging') {

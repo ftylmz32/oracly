@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../providers/ads_providers.dart';
+import '../services/ads_paid_event_log.dart';
 
 /// Google's published Android test banner. Same test publisher as rewarded tests.
 const oraclyAndroidTestBannerUnit = 'ca-app-pub-3940256099942544/6300978111';
@@ -50,6 +51,15 @@ class _OraclySurfaceBannerState extends ConsumerState<OraclySurfaceBanner> {
             _ad = null;
             _loaded = false;
           });
+        },
+        onPaidEvent: (paid, micros, precision, currency) {
+          AdsPaidEventLog.record(
+            placement: 'surface_banner',
+            adUnitId: oraclyAndroidTestBannerUnit,
+            valueMicros: micros,
+            precision: precision,
+            currencyCode: currency,
+          );
         },
       ),
     );

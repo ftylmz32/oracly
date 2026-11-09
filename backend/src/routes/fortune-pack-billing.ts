@@ -62,14 +62,14 @@ export async function registerFortunePackRoutes(
     playPackageName: config.playPackageName,
     appleBundleId: config.appleBundleId,
   });
-  const authHook = config.authRequired ? requireAuth(createAuthenticationService(config)) : null;
+  const authHook = requireAuth(createAuthenticationService(config));
   const rateLimit = createIpLimit(config.billingRateLimitMax, config.billingRateLimitWindowMs, options.sharedWindowStore);
 
   app.post<{ Body: VerifyBody }>(
     '/v1/billing/fortune-packs/verify',
     {
       schema: { body: verifyBodySchema },
-      preHandler: authHook ? [authHook, rateLimit] : [rateLimit],
+      preHandler: [authHook, rateLimit],
       attachValidation: true,
     },
     async (request, reply) => {
@@ -77,7 +77,7 @@ export async function registerFortunePackRoutes(
         return reply.code(200).send({ status: 'rejected', reason: 'invalid_request' });
       }
       const identityKey = request.identityKey?.trim() ?? '';
-      if (authHook && !identityKey) {
+      if (!identityKey) {
         return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       }
       if (!config.paidReadingCreditsRequired) {
@@ -114,7 +114,7 @@ export async function registerFortunePackRoutes(
 
   app.post(
     '/v1/billing/fortune-packs/account-tag',
-    { preHandler: authHook ? [authHook, rateLimit] : [rateLimit] },
+    { preHandler: [authHook, rateLimit] },
     async (request, reply) => {
       if (!config.paidReadingCreditsRequired) {
         return reply.code(200).send({ status: 'rejected', reason: 'fortune_packs_disabled' });
