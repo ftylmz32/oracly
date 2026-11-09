@@ -1,5 +1,4 @@
 /// User-chosen rewarded ad for the daily free coffee/palm allowance.
-/// No reward is kept until the server confirms the completion.
 library;
 
 import 'dart:async';
@@ -149,3 +148,4 @@ class _FreeReadingRewardedButtonState
     );
   }
 }
+
