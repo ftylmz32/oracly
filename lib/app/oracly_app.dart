@@ -19,6 +19,7 @@ import '../core/auth/presentation/account_deletion_gate_screen.dart';
 import '../core/config/app_config.dart';
 import '../core/data/datasources/local_storage.dart';
 import '../core/l10n/l10n.dart';
+import '../core/l10n/oracly_locale_rebuild.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_theme.dart';
 import '../core/navigation/deferred_gate_route_host.dart';
@@ -83,32 +84,38 @@ class OraclyApp extends ConsumerWidget {
           if (gateOverride != null) {
             return OraclyPageTransitions.fade(page: gateOverride);
           }
-          return OraclyPageTransitions.fade(
-            page: const OraclyAppShell(),
-          );
+          return OraclyPageTransitions.fade(page: const OraclyAppShell());
         },
         builder: (context, child) {
           final media = MediaQuery.of(context);
           final isLight = Theme.of(context).brightness == Brightness.light;
           return OraclyLocaleScope(
             code: locale.languageCode,
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: (isLight
-                      ? SystemUiOverlayStyle.dark
-                      : SystemUiOverlayStyle.light)
-                  .copyWith(
-                statusBarColor: AppColors.transparent,
-                statusBarIconBrightness:
-                    isLight ? Brightness.dark : Brightness.light,
-                statusBarBrightness:
-                    isLight ? Brightness.light : Brightness.dark,
-              ),
-              child: AccountSwitchRefreshHost(
-                child: MediaQuery(
-                  data: media.copyWith(
-                    textScaler: OraclyA11y.clampAppTextScaler(media.textScaler),
+            child: OraclyLocaleRebuild(
+              code: locale.languageCode,
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value:
+                    (isLight
+                            ? SystemUiOverlayStyle.dark
+                            : SystemUiOverlayStyle.light)
+                        .copyWith(
+                          statusBarColor: AppColors.transparent,
+                          statusBarIconBrightness: isLight
+                              ? Brightness.dark
+                              : Brightness.light,
+                          statusBarBrightness: isLight
+                              ? Brightness.light
+                              : Brightness.dark,
+                        ),
+                child: AccountSwitchRefreshHost(
+                  child: MediaQuery(
+                    data: media.copyWith(
+                      textScaler: OraclyA11y.clampAppTextScaler(
+                        media.textScaler,
+                      ),
+                    ),
+                    child: child ?? const SizedBox.shrink(),
                   ),
-                  child: child ?? const SizedBox.shrink(),
                 ),
               ),
             ),
@@ -131,9 +138,7 @@ Future<ProviderContainer> bootstrapProviders() async {
   await FirebaseAppCheckBootstrap.tryActivate();
   final storage = await LocalStorage.open();
   final container = ProviderContainer(
-    overrides: [
-      localStorageProvider.overrideWithValue(storage),
-    ],
+    overrides: [localStorageProvider.overrideWithValue(storage)],
   );
   await AccountDeletionPendingState.resolveFromLocalStorage(storage);
   if (AccountDeletionPendingState.allowsOwnerBoundExperience) {

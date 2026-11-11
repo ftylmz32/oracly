@@ -1,0 +1,54 @@
+/// The free-reading line must state the real renewal time: the server counts
+/// days in UTC, i.e. 03:00 in Türkiye (UTC+3 all year) — not midnight.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/l10n/l10n.dart';
+import 'package:oracly_new/features/fortune_pack/entry/daily_ritual_allowance.dart';
+
+Widget _line(String kind) => ProviderScope(
+  overrides: [
+    dailyRitualAllowanceProvider.overrideWith(
+      (ref) async => const DailyRitualAllowance(
+        confirmed: true,
+        coffeeRemaining: 1,
+        palmRemaining: 2,
+        rewardAds: 0,
+        rewardCompleted: 0,
+      ),
+    ),
+  ],
+  child: MaterialApp(
+    home: Scaffold(body: DailyRitualAllowanceLine(kind: kind)),
+  ),
+);
+
+void main() {
+  tearDown(() => OraclyL10n.bind('tr'));
+
+  testWidgets('Turkish line says 03.00 Türkiye time, never midnight', (
+    tester,
+  ) async {
+    OraclyL10n.bind('tr');
+    await tester.pumpWidget(_line('palm'));
+    await tester.pump();
+    final text = tester.widget<Text>(find.byType(Text)).data!;
+    expect(text, contains('Bugünkü ücretsiz el: 2'));
+    expect(text, contains('03.00'));
+    expect(text.toLowerCase(), isNot(contains('gece yarısı')));
+  });
+
+  testWidgets('English line says 03:00 Turkey time / 00:00 UTC', (
+    tester,
+  ) async {
+    OraclyL10n.bind('en');
+    await tester.pumpWidget(_line('coffee'));
+    await tester.pump();
+    final text = tester.widget<Text>(find.byType(Text)).data!;
+    expect(text, contains('Free coffee reading today: 1'));
+    expect(text, contains('03:00 Turkey time (00:00 UTC)'));
+    expect(text.toLowerCase(), isNot(contains('midnight')));
+  });
+}

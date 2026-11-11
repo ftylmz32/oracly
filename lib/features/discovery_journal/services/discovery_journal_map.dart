@@ -31,11 +31,7 @@ abstract final class DiscoveryJournalMap {
       title: TarotHistoryPrivacy.spreadTitle(reading.spreadType),
       preview: preview,
       // Themes from clipped fields only — never full AI body at scale.
-      themes: _themes([
-        preview,
-        reading.intention ?? '',
-        reading.cardName,
-      ]),
+      themes: _themes([preview, reading.intention ?? '', reading.cardName]),
       isSaved: reading.isFavorite,
     );
   }
@@ -78,14 +74,20 @@ abstract final class DiscoveryJournalMap {
     );
   }
 
+  /// Internal session titles the app writes itself (legacy brand); never
+  /// user content, so they are not shown as a journal preview or theme.
+  static const internalConversationTitles = {'OR Companion'};
+
   static DiscoveryJournalEntry conversation(ConversationRecord record) {
+    final title = record.title.trim();
+    final userTitle = internalConversationTitles.contains(title) ? '' : title;
     return DiscoveryJournalEntry(
       id: record.id,
       kind: DiscoveryJournalKind.companion,
       date: record.updatedAt,
       title: DiscoveryJournalCopy.companionTitle,
-      preview: _clip(record.title, ''),
-      themes: _themes([record.title]),
+      preview: _clip(userTitle, ''),
+      themes: _themes([userTitle]),
     );
   }
 

@@ -23,11 +23,11 @@ class DailyRitualAllowance {
   });
 
   const DailyRitualAllowance.unconfirmed()
-      : confirmed = false,
-        coffeeRemaining = null,
-        palmRemaining = null,
-        rewardAds = 0,
-        rewardCompleted = 0;
+    : confirmed = false,
+      coffeeRemaining = null,
+      palmRemaining = null,
+      rewardAds = 0,
+      rewardCompleted = 0;
 
   final bool confirmed;
   final int? coffeeRemaining;
@@ -38,8 +38,9 @@ class DailyRitualAllowance {
   bool get rewardsReady => rewardAds <= 0 || rewardCompleted >= rewardAds;
 }
 
-final dailyRitualAllowanceProvider =
-    FutureProvider<DailyRitualAllowance>((ref) async {
+final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
+  ref,
+) async {
   try {
     final token =
         (await ref.read(tokenManagerProvider).getAccessToken())?.trim() ?? '';
@@ -60,8 +61,9 @@ final dailyRitualAllowanceProvider =
       coffeeRemaining: _remaining(body['coffee']),
       palmRemaining: _remaining(body['palm']),
       rewardAds: body['rewardAds'] is int ? body['rewardAds'] as int : 0,
-      rewardCompleted:
-          body['rewardCompleted'] is int ? body['rewardCompleted'] as int : 0,
+      rewardCompleted: body['rewardCompleted'] is int
+          ? body['rewardCompleted'] as int
+          : 0,
     );
   } catch (_) {
     return const DailyRitualAllowance.unconfirmed();
@@ -69,7 +71,8 @@ final dailyRitualAllowanceProvider =
 });
 
 int? _remaining(Object? value) {
-  if (value is Map && value['remaining'] is int) return value['remaining'] as int;
+  if (value is Map && value['remaining'] is int)
+    return value['remaining'] as int;
   return null;
 }
 
@@ -95,17 +98,21 @@ class DailyRitualAllowanceLine extends ConsumerWidget {
           ? 'Bugünkü ücretsiz hak sunucuda tutulur. Sayı doğrulanmadan gösterilmez.'
           : 'Today’s free allowance is kept on the server. No number is shown until it is confirmed.';
     }
-    final remaining =
-        kind == 'palm' ? allowance.palmRemaining : allowance.coffeeRemaining;
+    final remaining = kind == 'palm'
+        ? allowance.palmRemaining
+        : allowance.coffeeRemaining;
     final label = kind == 'palm'
         ? (turkish
-            ? 'Bugünkü ücretsiz el: $remaining'
-            : 'Free palm readings today: $remaining')
+              ? 'Bugünkü ücretsiz el: $remaining'
+              : 'Free palm readings today: $remaining')
         : (turkish
-            ? 'Bugünkü ücretsiz kahve: $remaining'
-            : 'Free coffee reading today: $remaining');
-    final renews =
-        turkish ? 'Gece yarısı, Türkiye saati.' : 'Renews at midnight, Turkey time.';
+              ? 'Bugünkü ücretsiz kahve: $remaining'
+              : 'Free coffee reading today: $remaining');
+    // The server counts days in UTC (ritual-daily-quota / serverDayKey);
+    // Türkiye is UTC+3 all year, so the allowance renews at 03:00 there.
+    final renews = turkish
+        ? 'Türkiye saatiyle 03.00’te yenilenir.'
+        : 'Renews at 03:00 Turkey time (00:00 UTC).';
     if (allowance.rewardAds <= 0) return '$label. $renews';
     final left = (allowance.rewardAds - allowance.rewardCompleted).clamp(0, 6);
     final ads = turkish
