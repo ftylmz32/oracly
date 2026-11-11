@@ -1,0 +1,23 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/oracly_integrate_20261109/artifacts/critical-fix-20261110/candidate-src[39m
+
+ [32m✓[39m tests/emulator/account-deletion-commerce.emulator.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 7283[2mms[22m[39m
+   [33m[2m✓[22m[39m v12 account deletion — commerce records on a real Firestore (emulator)[2m > [22mdeletes A completely, keeps every B / non-owner document unchanged (data + updateTime), blocks replay, is idempotent [33m 4789[2mms[22m[39m
+   [33m[2m✓[22m[39m v12 account deletion — commerce records on a real Firestore (emulator)[2m > [22mB keeps working after A is deleted: purchase, reserve, consume [33m 2492[2mms[22m[39m
+ [32m✓[39m tests/emulator/deep-tarot-migration.emulator.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 3141[2mms[22m[39m
+   [33m[2m✓[22m[39m v10 migration protections on a real Firestore (emulator)[2m > [22m1. with the global migration record, legacy Gem spending is blocked (Deep Tarot, settle, acceleration) [33m 559[2mms[22m[39m
+   [33m[2m✓[22m[39m v10 migration protections on a real Firestore (emulator)[2m > [22m2. a missing or invalid mode after migration does not reopen Gem use [33m 432[2mms[22m[39m
+   [33m[2m✓[22m[39m v10 migration protections on a real Firestore (emulator)[2m > [22m4. re-running an interrupted migration never creates a second pass [33m 608[2mms[22m[39m
+   [33m[2m✓[22m[39m v10 migration protections on a real Firestore (emulator)[2m > [22m7. an unsafe rollback after a pass was spent is refused (no change at all) [33m 309[2mms[22m[39m
+   [33m[2m✓[22m[39m v10 migration protections on a real Firestore (emulator)[2m > [22m7b. a rollback before any pass is used is allowed and restores the old Gem price [33m 444[2mms[22m[39m
+ [32m✓[39m tests/emulator/deep-tarot-rollback.emulator.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 2131[2mms[22m[39m
+   [33m[2m✓[22m[39m v11 rollback safety on a real Firestore (emulator)[2m > [22m1. before migration: legacy Gem price unchanged, no migration record [33m 455[2mms[22m[39m
+   [33m[2m✓[22m[39m v11 rollback safety on a real Firestore (emulator)[2m > [22m3 + 5. a USED pass → rollback refused and NO record changes [33m 450[2mms[22m[39m
+   [33m[2m✓[22m[39m v11 rollback safety on a real Firestore (emulator)[2m > [22m4 + 5. an IN-FLIGHT (reserved) pass → rollback refused and NO record changes [33m 377[2mms[22m[39m
+   [33m[2m✓[22m[39m v11 rollback safety on a real Firestore (emulator)[2m > [22m6. a half-finished migration re-run creates no second pass [33m 558[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m17 passed[39m[22m[90m (17)[39m
+[2m   Start at [22m 17:06:49
+[2m   Duration [22m 16.00s[2m (transform 741ms, setup 0ms, collect 2.94s, tests 12.55s, environment 0ms, prepare 156ms)[22m
+

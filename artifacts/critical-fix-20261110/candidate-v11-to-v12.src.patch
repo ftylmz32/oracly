@@ -1,0 +1,1484 @@
+--- a/src/account/account-deletion.ts
++++ b/src/account/account-deletion.ts
+@@ -1,273 +1,291 @@
+-import { createHash } from 'node:crypto';
+-import { Firestore, FieldValue, Timestamp } from '@google-cloud/firestore';
+-import { Storage } from '@google-cloud/storage';
+-import type { AppConfig } from '../config.js';
+-import { ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId } from './deletion-barrier.js';
+-import { isOwnedSpeechObject, speechOwnerPrefix } from '../reading/speech-retention.js';
+-
+-export type DeletionReceipt = {
+-  receiptId: string;
+-  status: 'accepted';
+-  completedAt: string;
+-  deletedDocuments: number;
+-  deletedObjects: number;
+-  anonymizedPurchaseBindings: number;
+-};
+-
+-export interface AccountDeletionRepository {
+-  deleteForIdentity(identityKey: string): Promise<DeletionReceipt>;
+-}
+-
+-/** What one owner-data sweep removed. */
+-export type DeletionSweep = {
+-  deletedDocuments: number;
+-  deletedObjects: number;
+-  anonymizedPurchaseBindings: number;
+-};
+-
+-export type ReconcileResult =
+-  | ({ status: 'reconciled' } & DeletionSweep)
+-  | { status: 'skipped'; reason: 'no_receipt' | 'not_accepted' };
+-
+-export const DELETE_COLLECTIONS = [
+-  'userProfiles', 'orMemory', 'lunaMemory', 'personalization',
+-  'readingOperations', 'readingOperationKeys', 'readingOperationResults', 'readingOperationActive',
+-  'gemBalances', 'gemTransactions', 'gemTransactionKeys',
+-  'readingOperationStagedImages', 'readingOperationInputs', 'readingNotificationTokens',
+-  'readingNotificationTokenOwners',
+-  'readingProviderStages',
+-  'aiContentReports',
+-  // SMD1 — Soulmate portrait metadata; the GCS object itself is deleted
+-  // below (mirrors the staged-image GCS cleanup right above it).
+-  'readingSoulmatePortraits',
+-  // Legacy Coffee / Palm direct-AI one-reading pins (request key + phases;
+-  // no reading content). Written only behind the deletion barrier check.
+-  'readingLegacyDirectAi',
+-] as const;
+-
+-/** Free-quota records owned by an `identity` field: the attempts keep the
+- * delivered response `body`; the day counters keep the charge rows. Their
+- * writers check the deletion barrier, so nothing reappears after the sweep. */
+-export const IDENTITY_COLLECTIONS = [
+-  'ritualDailyQuota', 'ritualDailyQuotaAttempts',
+-  'freeTextQuota', 'freeTextQuotaAttempts',
+-] as const;
+-
+-/** Aşama 4C — OR/Luna reply audio records, owned by an `identity` field:
+- * `speechGrants` keep the reply text; `speechPreviewDay` the daily preview
+- * cap. Their writers check the deletion barrier (`luna-speech-gate.ts`,
+- * `luna-speech-settle.ts`). The clips live under `speech-clips/<owner>/`. */
+-export const SPEECH_COLLECTIONS = ['speechGrants', 'speechPreviewDay'] as const;
+-
+-/** Production deletion is retry-safe: every delete is idempotent and the receipt
+- * becomes `accepted` only after content cleanup and purchase-binding
+- * anonymization finish. WAVE 3.2 — the SAME receipt document is first written
+- * as a `deleting` barrier (no TTL) before any destructive operation, so a
+- * worker still in flight for this identity can never re-create owner-scoped
+- * state during or after the sweep (see `deletion-barrier.ts`). */
+-export class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
+-  constructor(
+-    private readonly firestore: Firestore,
+-    private readonly storage: Storage | null,
+-    private readonly bucket: string | null,
+-  ) {}
+-
+-  async deleteForIdentity(identityKey: string): Promise<DeletionReceipt> {
+-    const receiptId = accountDeletionReceiptId(identityKey);
+-    const receiptRef = this.firestore.collection(ACCOUNT_DELETION_RECEIPTS).doc(receiptId);
+-    const existing = await receiptRef.get();
+-    if (existing.exists && existing.data()?.status === 'accepted') {
+-      // Aşama 4K — an `accepted` receipt does not prove the data is gone: an
+-      // older revision may have accepted without sweeping every collection,
+-      // and a late writer may have added a record afterwards. Re-run the same
+-      // idempotent, owner-scoped sweep (the barrier is already in place) and
+-      // answer with the original receipt. A failure propagates.
+-      await this.reconcileAccepted(receiptRef, identityKey);
+-      return existing.data() as DeletionReceipt;
+-    }
+-    // Barrier first: committed before the first destructive operation and
+-    // never removed by the sweep. A retry after a partial run finds the
+-    // `deleting` barrier already in place and simply resumes the sweep.
+-    if (!existing.exists) {
+-      await receiptRef.set({
+-        receiptId,
+-        status: 'deleting',
+-        deletionStartedAt: new Date().toISOString(),
+-      });
+-    }
+-
+-    const { deletedDocuments, deletedObjects, anonymizedPurchaseBindings } =
+-      await this.sweepOwnedData(identityKey);
+-
+-    const receipt: DeletionReceipt = {
+-      receiptId,
+-      status: 'accepted',
+-      completedAt: new Date().toISOString(),
+-      deletedDocuments,
+-      deletedObjects,
+-      anonymizedPurchaseBindings,
+-    };
+-    await receiptRef.set({
+-      ...receipt,
+-      expiresAt: Timestamp.fromMillis(Date.parse(receipt.completedAt) + 30 * 86_400_000),
+-    });
+-    return receipt;
+-  }
+-
+-  /** Aşama 4K — for the one-off reconciliation tool: re-sweeps the data of
+-   * an identity whose deletion was already ACCEPTED (exact match: the receipt
+-   * id is derived from the identity key). Never creates a receipt, never
+-   * touches an identity without an accepted one. */
+-  async reconcileDeletedIdentity(identityKey: string): Promise<ReconcileResult> {
+-    const receiptRef = this.firestore.collection(ACCOUNT_DELETION_RECEIPTS)
+-      .doc(accountDeletionReceiptId(identityKey));
+-    const existing = await receiptRef.get();
+-    if (!existing.exists) return { status: 'skipped', reason: 'no_receipt' };
+-    if (existing.data()?.status !== 'accepted') return { status: 'skipped', reason: 'not_accepted' };
+-    return { status: 'reconciled', ...(await this.reconcileAccepted(receiptRef, identityKey)) };
+-  }
+-
+-  /** Re-sweep under an accepted receipt; records what it removed on the
+-   * receipt (its TTL `expiresAt` is left unchanged). */
+-  private async reconcileAccepted(
+-    receiptRef: ReturnType<ReturnType<Firestore['collection']>['doc']>,
+-    identityKey: string,
+-  ): Promise<DeletionSweep> {
+-    const swept = await this.sweepOwnedData(identityKey);
+-    const removed = swept.deletedDocuments + swept.deletedObjects + swept.anonymizedPurchaseBindings;
+-    if (removed > 0) {
+-      const current = (await receiptRef.get()).data() ?? {};
+-      const prior = (key: string) => (typeof current[key] === 'number' ? (current[key] as number) : 0);
+-      await receiptRef.update({
+-        reconciledAt: new Date().toISOString(),
+-        reconciledDocuments: prior('reconciledDocuments') + swept.deletedDocuments,
+-        reconciledObjects: prior('reconciledObjects') + swept.deletedObjects,
+-        reconciledPurchaseBindings: prior('reconciledPurchaseBindings') + swept.anonymizedPurchaseBindings,
+-      });
+-    }
+-    return swept;
+-  }
+-
+-  /** The owner-scoped, idempotent sweep (unchanged from the deletion path):
+-   * objects first, then documents, then purchase-binding anonymization. Any
+-   * failure propagates, so nothing is ever reported as cleaned when it is not. */
+-  private async sweepOwnedData(identityKey: string): Promise<DeletionSweep> {
+-    let deletedDocuments = 0;
+-    let deletedObjects = 0;
+-    const staged = await this.firestore.collection('readingOperationStagedImages')
+-      .where('ownerUserId', '==', identityKey).get();
+-    // SMD1 — durably-generated Soulmate portraits, same GCS bucket, own
+-    // path prefix (soulmate-portraits/) and metadata collection.
+-    const portraits = await this.firestore.collection('readingSoulmatePortraits')
+-      .where('ownerUserId', '==', identityKey).get();
+-    if (this.storage && this.bucket) {
+-      for (const doc of staged.docs) {
+-        const path = doc.data().objectPath;
+-        if (typeof path === 'string' && path.startsWith('reading-staging/')) {
+-          await this.storage.bucket(this.bucket).file(path).delete({ ignoreNotFound: true });
+-          deletedObjects++;
+-        }
+-      }
+-      for (const doc of portraits.docs) {
+-        const path = doc.data().objectPath;
+-        if (typeof path === 'string' && path.startsWith('soulmate-portraits/')) {
+-          await this.storage.bucket(this.bucket).file(path).delete({ ignoreNotFound: true });
+-          deletedObjects++;
+-        }
+-      }
+-    } else if (!staged.empty || !portraits.empty) {
+-      throw new Error('account_deletion_object_store_unavailable');
+-    }
+-
+-    // Aşama 4C — every clip and probe under this owner's own prefix, including
+-    // orphans no record points at. Listed only AFTER the barrier committed:
+-    // a render finishing later sees the barrier in its finish transaction and
+-    // deletes its own clip. Objects go first and documents after, so a failed
+-    // object delete leaves the records (and the `deleting` receipt) in place
+-    // and the retry lists the prefix again.
+-    deletedObjects += await this.deleteSpeechObjects(identityKey);
+-
+-    const sweeps = [
+-      ...DELETE_COLLECTIONS.map((collection) => ({ collection, field: 'ownerUserId' })),
+-      ...IDENTITY_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
+-      ...SPEECH_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
+-    ];
+-    for (const { collection, field } of sweeps) {
+-      const snapshot = await this.firestore.collection(collection)
+-        .where(field, '==', identityKey).get();
+-      for (let offset = 0; offset < snapshot.docs.length; offset += 400) {
+-        const batch = this.firestore.batch();
+-        for (const doc of snapshot.docs.slice(offset, offset + 400)) batch.delete(doc.ref);
+-        await batch.commit();
+-      }
+-      deletedDocuments += snapshot.docs.length;
+-    }
+-
+-    const bindings = await this.firestore.collection('purchaseBindings')
+-      .where('identityKey', '==', identityKey).get();
+-    for (const binding of bindings.docs) {
+-      await this.firestore.runTransaction(async tx => {
+-        const current = await tx.get(binding.ref);
+-        if (!current.exists || current.data()?.identityKey !== identityKey) return;
+-        tx.update(binding.ref, {
+-          identityKey: null,
+-          rebindEligible: true,
+-          previousOwnerHash: digest(identityKey),
+-          ownerHistoryHashes: FieldValue.arrayUnion(digest(identityKey)),
+-          ownershipRemovedAt: FieldValue.serverTimestamp(),
+-          updatedAt: FieldValue.serverTimestamp(),
+-        });
+-      });
+-    }
+-    return { deletedDocuments, deletedObjects, anonymizedPurchaseBindings: bindings.size };
+-  }
+-
+-  /** Deletes `speech-clips/<owner>/` objects of exactly this identity.
+-   * Idempotent (missing objects are fine); any other failure propagates so
+-   * the receipt is never accepted. Without object storage it fails closed
+-   * when speech records exist, as for staged images above. */
+-  private async deleteSpeechObjects(identityKey: string): Promise<number> {
+-    if (!this.storage || !this.bucket) {
+-      for (const collection of SPEECH_COLLECTIONS) {
+-        const owned = await this.firestore.collection(collection)
+-          .where('identity', '==', identityKey).get();
+-        if (!owned.empty) throw new Error('account_deletion_object_store_unavailable');
+-      }
+-      return 0;
+-    }
+-    const prefix = speechOwnerPrefix(identityKey);
+-    const bucket = this.storage.bucket(this.bucket);
+-    const [files] = await bucket.getFiles({ prefix });
+-    let deleted = 0;
+-    for (const file of files) {
+-      // Defense in depth: never trust the listing beyond the exact shape.
+-      if (!file.name.startsWith(prefix) || !isOwnedSpeechObject(file.name, identityKey)) continue;
+-      await bucket.file(file.name).delete({ ignoreNotFound: true });
+-      deleted++;
+-    }
+-    return deleted;
+-  }
+-}
+-
+-export class FailClosedAccountDeletionRepository implements AccountDeletionRepository {
+-  async deleteForIdentity(): Promise<DeletionReceipt> {
+-    throw new Error('account_deletion_storage_unavailable');
+-  }
+-}
+-
+-export function createAccountDeletionRepository(config: AppConfig): AccountDeletionRepository {
+-  if (!config.firebaseProjectId) return new FailClosedAccountDeletionRepository();
+-  try {
+-    return new FirestoreAccountDeletionRepository(
+-      new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId }),
+-      config.readingStagingBucket ? new Storage({ projectId: config.firebaseProjectId }) : null,
+-      config.readingStagingBucket,
+-    );
+-  } catch {
+-    return new FailClosedAccountDeletionRepository();
+-  }
+-}
+-
+-function digest(value: string): string {
+-  return createHash('sha256').update(value).digest('hex');
+-}
++import { createHash } from 'node:crypto';
++import { Firestore, FieldValue, Timestamp } from '@google-cloud/firestore';
++import { Storage } from '@google-cloud/storage';
++import type { AppConfig } from '../config.js';
++import { ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId } from './deletion-barrier.js';
++import { isOwnedSpeechObject, speechOwnerPrefix } from '../reading/speech-retention.js';
++import { sweepOwnerCommerceRecords, type CommerceSweepStore } from './owner-commerce-sweep.js';
++
++export type DeletionReceipt = {
++  receiptId: string;
++  status: 'accepted';
++  completedAt: string;
++  deletedDocuments: number;
++  deletedObjects: number;
++  anonymizedPurchaseBindings: number;
++  /** v12 — store-transaction / reviewer-claim records that lost their owner link. */
++  anonymizedCommerceRecords?: number;
++};
++
++export interface AccountDeletionRepository {
++  deleteForIdentity(identityKey: string): Promise<DeletionReceipt>;
++}
++
++/** What one owner-data sweep removed. */
++export type DeletionSweep = {
++  deletedDocuments: number;
++  deletedObjects: number;
++  anonymizedPurchaseBindings: number;
++  anonymizedCommerceRecords?: number;
++};
++
++export type ReconcileResult =
++  | ({ status: 'reconciled' } & DeletionSweep)
++  | { status: 'skipped'; reason: 'no_receipt' | 'not_accepted' };
++
++export const DELETE_COLLECTIONS = [
++  'userProfiles', 'orMemory', 'lunaMemory', 'personalization',
++  'readingOperations', 'readingOperationKeys', 'readingOperationResults', 'readingOperationActive',
++  'gemBalances', 'gemTransactions', 'gemTransactionKeys',
++  'readingOperationStagedImages', 'readingOperationInputs', 'readingNotificationTokens',
++  'readingNotificationTokenOwners',
++  'readingProviderStages',
++  'aiContentReports',
++  // SMD1 — Soulmate portrait metadata; the GCS object itself is deleted
++  // below (mirrors the staged-image GCS cleanup right above it).
++  'readingSoulmatePortraits',
++  // Legacy Coffee / Palm direct-AI one-reading pins (request key + phases;
++  // no reading content). Written only behind the deletion barrier check.
++  'readingLegacyDirectAi',
++] as const;
++
++/** Free-quota records owned by an `identity` field: the attempts keep the
++ * delivered response `body`; the day counters keep the charge rows. Their
++ * writers check the deletion barrier, so nothing reappears after the sweep. */
++export const IDENTITY_COLLECTIONS = [
++  'ritualDailyQuota', 'ritualDailyQuotaAttempts',
++  'freeTextQuota', 'freeTextQuotaAttempts',
++] as const;
++
++/** Aşama 4C — OR/Luna reply audio records, owned by an `identity` field:
++ * `speechGrants` keep the reply text; `speechPreviewDay` the daily preview
++ * cap. Their writers check the deletion barrier (`luna-speech-gate.ts`,
++ * `luna-speech-settle.ts`). The clips live under `speech-clips/<owner>/`. */
++export const SPEECH_COLLECTIONS = ['speechGrants', 'speechPreviewDay'] as const;
++
++/** Production deletion is retry-safe: every delete is idempotent and the receipt
++ * becomes `accepted` only after content cleanup and purchase-binding
++ * anonymization finish. WAVE 3.2 — the SAME receipt document is first written
++ * as a `deleting` barrier (no TTL) before any destructive operation, so a
++ * worker still in flight for this identity can never re-create owner-scoped
++ * state during or after the sweep (see `deletion-barrier.ts`). */
++export class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
++  constructor(
++    private readonly firestore: Firestore,
++    private readonly storage: Storage | null,
++    private readonly bucket: string | null,
++  ) {}
++
++  async deleteForIdentity(identityKey: string): Promise<DeletionReceipt> {
++    const receiptId = accountDeletionReceiptId(identityKey);
++    const receiptRef = this.firestore.collection(ACCOUNT_DELETION_RECEIPTS).doc(receiptId);
++    const existing = await receiptRef.get();
++    if (existing.exists && existing.data()?.status === 'accepted') {
++      // Aşama 4K — an `accepted` receipt does not prove the data is gone: an
++      // older revision may have accepted without sweeping every collection,
++      // and a late writer may have added a record afterwards. Re-run the same
++      // idempotent, owner-scoped sweep (the barrier is already in place) and
++      // answer with the original receipt. A failure propagates.
++      await this.reconcileAccepted(receiptRef, identityKey);
++      return existing.data() as DeletionReceipt;
++    }
++    // Barrier first: committed before the first destructive operation and
++    // never removed by the sweep. A retry after a partial run finds the
++    // `deleting` barrier already in place and simply resumes the sweep.
++    if (!existing.exists) {
++      await receiptRef.set({
++        receiptId,
++        status: 'deleting',
++        deletionStartedAt: new Date().toISOString(),
++      });
++    }
++
++    const { deletedDocuments, deletedObjects, anonymizedPurchaseBindings, anonymizedCommerceRecords } =
++      await this.sweepOwnedData(identityKey);
++
++    const receipt: DeletionReceipt = {
++      receiptId,
++      status: 'accepted',
++      completedAt: new Date().toISOString(),
++      deletedDocuments,
++      deletedObjects,
++      anonymizedPurchaseBindings,
++      anonymizedCommerceRecords,
++    };
++    await receiptRef.set({
++      ...receipt,
++      expiresAt: Timestamp.fromMillis(Date.parse(receipt.completedAt) + 30 * 86_400_000),
++    });
++    return receipt;
++  }
++
++  /** Aşama 4K — for the one-off reconciliation tool: re-sweeps the data of
++   * an identity whose deletion was already ACCEPTED (exact match: the receipt
++   * id is derived from the identity key). Never creates a receipt, never
++   * touches an identity without an accepted one. */
++  async reconcileDeletedIdentity(identityKey: string): Promise<ReconcileResult> {
++    const receiptRef = this.firestore.collection(ACCOUNT_DELETION_RECEIPTS)
++      .doc(accountDeletionReceiptId(identityKey));
++    const existing = await receiptRef.get();
++    if (!existing.exists) return { status: 'skipped', reason: 'no_receipt' };
++    if (existing.data()?.status !== 'accepted') return { status: 'skipped', reason: 'not_accepted' };
++    return { status: 'reconciled', ...(await this.reconcileAccepted(receiptRef, identityKey)) };
++  }
++
++  /** Re-sweep under an accepted receipt; records what it removed on the
++   * receipt (its TTL `expiresAt` is left unchanged). */
++  private async reconcileAccepted(
++    receiptRef: ReturnType<ReturnType<Firestore['collection']>['doc']>,
++    identityKey: string,
++  ): Promise<DeletionSweep> {
++    const swept = await this.sweepOwnedData(identityKey);
++    const removed = swept.deletedDocuments + swept.deletedObjects + swept.anonymizedPurchaseBindings
++      + (swept.anonymizedCommerceRecords ?? 0);
++    if (removed > 0) {
++      const current = (await receiptRef.get()).data() ?? {};
++      const prior = (key: string) => (typeof current[key] === 'number' ? (current[key] as number) : 0);
++      await receiptRef.update({
++        reconciledAt: new Date().toISOString(),
++        reconciledDocuments: prior('reconciledDocuments') + swept.deletedDocuments,
++        reconciledObjects: prior('reconciledObjects') + swept.deletedObjects,
++        reconciledPurchaseBindings: prior('reconciledPurchaseBindings') + swept.anonymizedPurchaseBindings,
++        reconciledCommerceRecords: prior('reconciledCommerceRecords') + (swept.anonymizedCommerceRecords ?? 0),
++      });
++    }
++    return swept;
++  }
++
++  /** The owner-scoped, idempotent sweep (unchanged from the deletion path):
++   * objects first, then documents, then purchase-binding anonymization. Any
++   * failure propagates, so nothing is ever reported as cleaned when it is not. */
++  private async sweepOwnedData(identityKey: string): Promise<DeletionSweep> {
++    let deletedDocuments = 0;
++    let deletedObjects = 0;
++    const staged = await this.firestore.collection('readingOperationStagedImages')
++      .where('ownerUserId', '==', identityKey).get();
++    // SMD1 — durably-generated Soulmate portraits, same GCS bucket, own
++    // path prefix (soulmate-portraits/) and metadata collection.
++    const portraits = await this.firestore.collection('readingSoulmatePortraits')
++      .where('ownerUserId', '==', identityKey).get();
++    if (this.storage && this.bucket) {
++      for (const doc of staged.docs) {
++        const path = doc.data().objectPath;
++        if (typeof path === 'string' && path.startsWith('reading-staging/')) {
++          await this.storage.bucket(this.bucket).file(path).delete({ ignoreNotFound: true });
++          deletedObjects++;
++        }
++      }
++      for (const doc of portraits.docs) {
++        const path = doc.data().objectPath;
++        if (typeof path === 'string' && path.startsWith('soulmate-portraits/')) {
++          await this.storage.bucket(this.bucket).file(path).delete({ ignoreNotFound: true });
++          deletedObjects++;
++        }
++      }
++    } else if (!staged.empty || !portraits.empty) {
++      throw new Error('account_deletion_object_store_unavailable');
++    }
++
++    // Aşama 4C — every clip and probe under this owner's own prefix, including
++    // orphans no record points at. Listed only AFTER the barrier committed:
++    // a render finishing later sees the barrier in its finish transaction and
++    // deletes its own clip. Objects go first and documents after, so a failed
++    // object delete leaves the records (and the `deleting` receipt) in place
++    // and the retry lists the prefix again.
++    deletedObjects += await this.deleteSpeechObjects(identityKey);
++
++    const sweeps = [
++      ...DELETE_COLLECTIONS.map((collection) => ({ collection, field: 'ownerUserId' })),
++      ...IDENTITY_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
++      ...SPEECH_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
++    ];
++    for (const { collection, field } of sweeps) {
++      const snapshot = await this.firestore.collection(collection)
++        .where(field, '==', identityKey).get();
++      for (let offset = 0; offset < snapshot.docs.length; offset += 400) {
++        const batch = this.firestore.batch();
++        for (const doc of snapshot.docs.slice(offset, offset + 400)) batch.delete(doc.ref);
++        await batch.commit();
++      }
++      deletedDocuments += snapshot.docs.length;
++    }
++
++    // v12 — fortune-pack credits, older reading entitlements, Tarot holds,
++    // Deep Tarot passes, reviewer access and per-owner counters.
++    const commerce = await sweepOwnerCommerceRecords(
++      this.firestore as unknown as CommerceSweepStore, identityKey);
++    deletedDocuments += commerce.deletedDocuments;
++
++    const bindings = await this.firestore.collection('purchaseBindings')
++      .where('identityKey', '==', identityKey).get();
++    for (const binding of bindings.docs) {
++      await this.firestore.runTransaction(async tx => {
++        const current = await tx.get(binding.ref);
++        if (!current.exists || current.data()?.identityKey !== identityKey) return;
++        tx.update(binding.ref, {
++          identityKey: null,
++          rebindEligible: true,
++          previousOwnerHash: digest(identityKey),
++          ownerHistoryHashes: FieldValue.arrayUnion(digest(identityKey)),
++          ownershipRemovedAt: FieldValue.serverTimestamp(),
++          updatedAt: FieldValue.serverTimestamp(),
++        });
++      });
++    }
++    return {
++      deletedDocuments,
++      deletedObjects,
++      anonymizedPurchaseBindings: bindings.size,
++      anonymizedCommerceRecords: commerce.anonymizedRecords,
++    };
++  }
++
++  /** Deletes `speech-clips/<owner>/` objects of exactly this identity.
++   * Idempotent (missing objects are fine); any other failure propagates so
++   * the receipt is never accepted. Without object storage it fails closed
++   * when speech records exist, as for staged images above. */
++  private async deleteSpeechObjects(identityKey: string): Promise<number> {
++    if (!this.storage || !this.bucket) {
++      for (const collection of SPEECH_COLLECTIONS) {
++        const owned = await this.firestore.collection(collection)
++          .where('identity', '==', identityKey).get();
++        if (!owned.empty) throw new Error('account_deletion_object_store_unavailable');
++      }
++      return 0;
++    }
++    const prefix = speechOwnerPrefix(identityKey);
++    const bucket = this.storage.bucket(this.bucket);
++    const [files] = await bucket.getFiles({ prefix });
++    let deleted = 0;
++    for (const file of files) {
++      // Defense in depth: never trust the listing beyond the exact shape.
++      if (!file.name.startsWith(prefix) || !isOwnedSpeechObject(file.name, identityKey)) continue;
++      await bucket.file(file.name).delete({ ignoreNotFound: true });
++      deleted++;
++    }
++    return deleted;
++  }
++}
++
++export class FailClosedAccountDeletionRepository implements AccountDeletionRepository {
++  async deleteForIdentity(): Promise<DeletionReceipt> {
++    throw new Error('account_deletion_storage_unavailable');
++  }
++}
++
++export function createAccountDeletionRepository(config: AppConfig): AccountDeletionRepository {
++  if (!config.firebaseProjectId) return new FailClosedAccountDeletionRepository();
++  try {
++    return new FirestoreAccountDeletionRepository(
++      new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId }),
++      config.readingStagingBucket ? new Storage({ projectId: config.firebaseProjectId }) : null,
++      config.readingStagingBucket,
++    );
++  } catch {
++    return new FailClosedAccountDeletionRepository();
++  }
++}
++
++function digest(value: string): string {
++  return createHash('sha256').update(value).digest('hex');
++}
+--- a/src/account/deletion-reconcile-cli.ts
++++ b/src/account/deletion-reconcile-cli.ts
+@@ -1,111 +1,117 @@
+-/**
+- * Aşama 4K/4L — deletion reconciliation CLI (compiled into the image so it
+- * can run as a job under an environment-scoped service account).
+- *
+- * Target safety (4L): QA and production Firestore live in the SAME project,
+- * so the project alone proves nothing. Every run — dry run included — needs
+- * the database, bucket and project given EXPLICITLY in the environment AND
+- * repeated as flags; nothing falls back to `(default)`. The Firestore and
+- * Storage clients are built from that verified target only.
+- *
+- *   FIREBASE_PROJECT_ID=<p> FIRESTORE_DATABASE_ID=<db> READING_STAGING_BUCKET=<b> \
+- *     node dist/account/deletion-reconcile-cli.js --project=<p> --database=<db> --bucket=<b>
+- *   ... --apply   (+ ORACLY_DELETION_RECONCILE_APPROVED=yes, --max-identities=N)
+- *
+- * Output: counts only — never an identity, document id or content.
+- */
+-import { pathToFileURL } from 'node:url';
+-import { Firestore } from '@google-cloud/firestore';
+-import { Storage } from '@google-cloud/storage';
+-import {
+-  DELETE_COLLECTIONS,
+-  FirestoreAccountDeletionRepository,
+-  IDENTITY_COLLECTIONS,
+-  SPEECH_COLLECTIONS,
+-} from './account-deletion.js';
+-import { ACCOUNT_DELETION_RECEIPTS } from './deletion-barrier.js';
+-import {
+-  applyDeletionReconcile,
+-  planDeletionReconcile,
+-  type OwnedRecord,
+-  type ReceiptState,
+-} from './deletion-reconcile-plan.js';
+-
+-export type ReconcileTarget = {
+-  project: string;
+-  database: string;
+-  bucket: string;
+-  apply: boolean;
+-  maxIdentities: number;
+-};
+-
+-function flag(argv: readonly string[], name: string): string | undefined {
+-  const hit = argv.find((arg) => arg.startsWith(`--${name}=`));
+-  return hit ? hit.slice(name.length + 3).trim() : undefined;
+-}
+-
+-function explicit(env: NodeJS.ProcessEnv, key: string): string {
+-  const value = (env[key] ?? '').trim();
+-  if (!value) throw new Error(`deletion_reconcile_${key.toLowerCase()}_not_explicit`);
+-  return value;
+-}
+-
+-/** Throws unless env and flags name exactly the same project, database and
+- * bucket; apply additionally needs the approval variable. */
+-export function resolveReconcileTarget(argv: readonly string[], env: NodeJS.ProcessEnv): ReconcileTarget {
+-  const project = explicit(env, 'FIREBASE_PROJECT_ID');
+-  const database = explicit(env, 'FIRESTORE_DATABASE_ID');
+-  const bucket = explicit(env, 'READING_STAGING_BUCKET');
+-  if (flag(argv, 'project') !== project) throw new Error('deletion_reconcile_project_mismatch');
+-  if (flag(argv, 'database') !== database) throw new Error('deletion_reconcile_database_mismatch');
+-  if (flag(argv, 'bucket') !== bucket) throw new Error('deletion_reconcile_bucket_mismatch');
+-  const apply = argv.includes('--apply');
+-  if (apply && env.ORACLY_DELETION_RECONCILE_APPROVED !== 'yes') throw new Error('deletion_reconcile_not_approved');
+-  const maxIdentities = Number(flag(argv, 'max-identities') ?? '25');
+-  if (!Number.isInteger(maxIdentities) || maxIdentities < 0) throw new Error('deletion_reconcile_bad_cap');
+-  return { project, database, bucket, apply, maxIdentities };
+-}
+-
+-export async function runDeletionReconcile(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
+-  const target = resolveReconcileTarget(argv, env);
+-  const firestore = new Firestore({ projectId: target.project, databaseId: target.database });
+-  const receipts = new Map<string, ReceiptState>();
+-  for (const doc of (await firestore.collection(ACCOUNT_DELETION_RECEIPTS).select('status').get()).docs) {
+-    const status = doc.get('status');
+-    receipts.set(doc.id, status === 'accepted' ? 'accepted' : status === 'deleting' ? 'deleting' : 'other');
+-  }
+-  const records: OwnedRecord[] = [];
+-  const scan = async (collection: string, field: string) => {
+-    for (const doc of (await firestore.collection(collection).select(field).get()).docs) {
+-      const owner = doc.get(field);
+-      if (typeof owner === 'string') records.push({ collection, owner });
+-    }
+-  };
+-  for (const c of DELETE_COLLECTIONS) await scan(c, 'ownerUserId');
+-  for (const c of [...IDENTITY_COLLECTIONS, ...SPEECH_COLLECTIONS]) await scan(c, 'identity');
+-
+-  const plan = planDeletionReconcile({ records, receipts });
+-  console.log(JSON.stringify({
+-    mode: target.apply ? 'apply' : 'dry-run',
+-    database: target.database,
+-    bucket: target.bucket,
+-    receipts: { total: receipts.size, accepted: [...receipts.values()].filter((s) => s === 'accepted').length },
+-    ownersScanned: plan.ownersScanned,
+-    identitiesToReconcile: plan.identities.length,
+-    leftoverRecordsByCollection: plan.leftoverByCollection,
+-    ownersWithDeletingReceipt: plan.ownersWithDeletingReceipt,
+-  }));
+-  if (!target.apply) return;
+-  const repository = new FirestoreAccountDeletionRepository(
+-    firestore, new Storage({ projectId: target.project }), target.bucket,
+-  );
+-  const result = await applyDeletionReconcile(plan, repository, { maxIdentities: target.maxIdentities });
+-  console.log(JSON.stringify({ applied: result }));
+-}
+-
+-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+-  runDeletionReconcile(process.argv.slice(2), process.env).catch((error) => {
+-    console.error(error instanceof Error ? error.message : 'deletion_reconcile_failed');
+-    process.exitCode = 1;
+-  });
+-}
++/**
++ * Aşama 4K/4L — deletion reconciliation CLI (compiled into the image so it
++ * can run as a job under an environment-scoped service account).
++ *
++ * Target safety (4L): QA and production Firestore live in the SAME project,
++ * so the project alone proves nothing. Every run — dry run included — needs
++ * the database, bucket and project given EXPLICITLY in the environment AND
++ * repeated as flags; nothing falls back to `(default)`. The Firestore and
++ * Storage clients are built from that verified target only.
++ *
++ *   FIREBASE_PROJECT_ID=<p> FIRESTORE_DATABASE_ID=<db> READING_STAGING_BUCKET=<b> \
++ *     node dist/account/deletion-reconcile-cli.js --project=<p> --database=<db> --bucket=<b>
++ *   ... --apply   (+ ORACLY_DELETION_RECONCILE_APPROVED=yes, --max-identities=N)
++ *
++ * Output: counts only — never an identity, document id or content.
++ */
++import { COMMERCE_DELETE_BY_OWNER } from './owner-commerce-sweep.js';
++import { pathToFileURL } from 'node:url';
++import { Firestore } from '@google-cloud/firestore';
++import { Storage } from '@google-cloud/storage';
++import {
++  DELETE_COLLECTIONS,
++  FirestoreAccountDeletionRepository,
++  IDENTITY_COLLECTIONS,
++  SPEECH_COLLECTIONS,
++} from './account-deletion.js';
++import { ACCOUNT_DELETION_RECEIPTS } from './deletion-barrier.js';
++import {
++  applyDeletionReconcile,
++  planDeletionReconcile,
++  type OwnedRecord,
++  type ReceiptState,
++} from './deletion-reconcile-plan.js';
++
++export type ReconcileTarget = {
++  project: string;
++  database: string;
++  bucket: string;
++  apply: boolean;
++  maxIdentities: number;
++};
++
++function flag(argv: readonly string[], name: string): string | undefined {
++  const hit = argv.find((arg) => arg.startsWith(`--${name}=`));
++  return hit ? hit.slice(name.length + 3).trim() : undefined;
++}
++
++function explicit(env: NodeJS.ProcessEnv, key: string): string {
++  const value = (env[key] ?? '').trim();
++  if (!value) throw new Error(`deletion_reconcile_${key.toLowerCase()}_not_explicit`);
++  return value;
++}
++
++/** Throws unless env and flags name exactly the same project, database and
++ * bucket; apply additionally needs the approval variable. */
++export function resolveReconcileTarget(argv: readonly string[], env: NodeJS.ProcessEnv): ReconcileTarget {
++  const project = explicit(env, 'FIREBASE_PROJECT_ID');
++  const database = explicit(env, 'FIRESTORE_DATABASE_ID');
++  const bucket = explicit(env, 'READING_STAGING_BUCKET');
++  if (flag(argv, 'project') !== project) throw new Error('deletion_reconcile_project_mismatch');
++  if (flag(argv, 'database') !== database) throw new Error('deletion_reconcile_database_mismatch');
++  if (flag(argv, 'bucket') !== bucket) throw new Error('deletion_reconcile_bucket_mismatch');
++  const apply = argv.includes('--apply');
++  if (apply && env.ORACLY_DELETION_RECONCILE_APPROVED !== 'yes') throw new Error('deletion_reconcile_not_approved');
++  const maxIdentities = Number(flag(argv, 'max-identities') ?? '25');
++  if (!Number.isInteger(maxIdentities) || maxIdentities < 0) throw new Error('deletion_reconcile_bad_cap');
++  return { project, database, bucket, apply, maxIdentities };
++}
++
++export async function runDeletionReconcile(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
++  const target = resolveReconcileTarget(argv, env);
++  const firestore = new Firestore({ projectId: target.project, databaseId: target.database });
++  const receipts = new Map<string, ReceiptState>();
++  for (const doc of (await firestore.collection(ACCOUNT_DELETION_RECEIPTS).select('status').get()).docs) {
++    const status = doc.get('status');
++    receipts.set(doc.id, status === 'accepted' ? 'accepted' : status === 'deleting' ? 'deleting' : 'other');
++  }
++  const records: OwnedRecord[] = [];
++  const scan = async (collection: string, field: string) => {
++    for (const doc of (await firestore.collection(collection).select(field).get()).docs) {
++      const owner = doc.get(field);
++      if (typeof owner === 'string') records.push({ collection, owner });
++    }
++  };
++  for (const c of DELETE_COLLECTIONS) await scan(c, 'ownerUserId');
++  for (const c of [...IDENTITY_COLLECTIONS, ...SPEECH_COLLECTIONS]) await scan(c, 'identity');
++  // v12 — commerce / access records of already-deleted identities.
++  for (const { collection, field } of COMMERCE_DELETE_BY_OWNER) await scan(collection, field);
++  await scan('readingCreditPurchases', 'ownerUserId');
++  await scan('readingEntitlementPurchases', 'ownerUserId');
++  await scan('reviewAccessCodeClaims', 'identityKey');
++
++  const plan = planDeletionReconcile({ records, receipts });
++  console.log(JSON.stringify({
++    mode: target.apply ? 'apply' : 'dry-run',
++    database: target.database,
++    bucket: target.bucket,
++    receipts: { total: receipts.size, accepted: [...receipts.values()].filter((s) => s === 'accepted').length },
++    ownersScanned: plan.ownersScanned,
++    identitiesToReconcile: plan.identities.length,
++    leftoverRecordsByCollection: plan.leftoverByCollection,
++    ownersWithDeletingReceipt: plan.ownersWithDeletingReceipt,
++  }));
++  if (!target.apply) return;
++  const repository = new FirestoreAccountDeletionRepository(
++    firestore, new Storage({ projectId: target.project }), target.bucket,
++  );
++  const result = await applyDeletionReconcile(plan, repository, { maxIdentities: target.maxIdentities });
++  console.log(JSON.stringify({ applied: result }));
++}
++
++if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
++  runDeletionReconcile(process.argv.slice(2), process.env).catch((error) => {
++    console.error(error instanceof Error ? error.message : 'deletion_reconcile_failed');
++    process.exitCode = 1;
++  });
++}
+--- /dev/null
++++ b/src/account/owner-commerce-sweep.ts
+@@ -0,0 +1,217 @@
++/**
++ * v12 — account deletion for the commerce / access records the original sweep
++ * never reached: fortune-pack credits, the older reading-entitlement ledger,
++ * Tarot Gem holds, Deep Tarot passes, reviewer access and small per-owner
++ * counters.
++ *
++ * Owner safety: every record is reached either by a document id DERIVED from
++ * the identity or by an exact owner-field query, and every write re-reads the
++ * record inside its transaction and re-checks the owner. Another account's
++ * records are never touched.
++ *
++ * Retention: store-transaction records are NOT deleted. They lose the owner
++ * link and keep only what blocks a second grant of the same store transaction
++ * and supports refund / fraud handling (platform, product, store transaction
++ * id). Records without any owner link (store notifications, global counters)
++ * are outside this sweep.
++ *
++ * Every step is idempotent; any failure propagates so the deletion receipt is
++ * never accepted while owner data remains (the caller retries from the start).
++ */
++import { createHash } from 'node:crypto';
++import type {
++  FirestoreCollectionLike,
++  FirestoreDocSnapshotLike,
++  FirestoreLike,
++  FirestoreTransactionLike,
++} from '../billing/entitlement-repository.js';
++import { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
++import { readingDocId } from '../reading/reading-entitlement-ids.js';
++import { passDocId } from '../reading/deep-tarot-passes.js';
++import { reviewDocId } from '../review/review-access-repository.js';
++
++type QueryDoc = { ref: { path: string }; data(): Record<string, unknown> | undefined };
++type QueryResult = { docs: QueryDoc[] };
++
++/** The slice of `@google-cloud/firestore` this sweep uses (real client fits). */
++type SweepCollection = FirestoreCollectionLike & {
++  where(field: string, op: '==', value: unknown): { get(): Promise<QueryResult> };
++};
++export type CommerceSweepStore = {
++  collection(name: string): SweepCollection;
++  runTransaction: FirestoreLike['runTransaction'];
++};
++
++export type CommerceSweepResult = { deletedDocuments: number; anonymizedRecords: number };
++
++/** Owner-field collections whose owner documents are deleted outright. */
++export const COMMERCE_DELETE_BY_OWNER = [
++  // Fortune-pack credits (leftovers the indexed purge could not reach) and
++  // their per-credit history.
++  { collection: 'readingCredits', field: 'ownerUserId' },
++  { collection: 'readingCreditBinds', field: 'ownerUserId' },
++  { collection: 'readingCreditByOperation', field: 'ownerUserId' },
++  { collection: 'readingCreditEvents', field: 'ownerUserId' },
++  { collection: 'readingCreditGrants', field: 'ownerUserId' },
++  { collection: 'readingCreditRecoveries', field: 'ownerUserId' },
++  { collection: 'readingCreditPools', field: 'ownerUserId' },
++  { collection: 'readingCreditOwnerIndexes', field: 'ownerUserId' },
++  { collection: 'readingCreditAccountTags', field: 'ownerUserId' },
++  // Older reading-entitlement ledger: holds and operation pointers.
++  { collection: 'readingEntitlementHolds', field: 'ownerUserId' },
++  { collection: 'readingEntitlementByOperation', field: 'ownerUserId' },
++  // Tarot Gem holds keep the delivered reading body.
++  { collection: 'tarotHolds', field: 'ownerUserId' },
++  // One free Tarot-context Luna message per identity.
++  { collection: 'lunaFreeText', field: 'identity' },
++  // Reviewer access grant (review access is off in production).
++  { collection: 'reviewEntitlements', field: 'identityKey' },
++] as const;
++
++/** Per-owner documents whose id is derived from the identity (no owner field). */
++export function derivedOwnerDocs(identityKey: string): Array<{ collection: string; id: string }> {
++  const sha = (v: string) => createHash('sha256').update(v).digest('hex');
++  const rid = readingDocId(identityKey);
++  return [
++    { collection: 'readingEntitlementBalances', id: rid },
++    { collection: 'readingEntitlementTrials', id: rid },
++    { collection: 'readingEntitlementOpen', id: rid },
++    { collection: 'readingEntitlementLots', id: rid },
++    { collection: 'readingAdmission', id: sha(`reading_admission\0${identityKey}`) },
++    { collection: 'tarotHoldIndex', id: sha(`${identityKey}\0index`) },
++    { collection: 'deepTarotPasses', id: passDocId(identityKey) },
++    { collection: 'reviewAccessAttempts', id: reviewDocId(identityKey) },
++  ];
++}
++
++export async function sweepOwnerCommerceRecords(
++  store: CommerceSweepStore,
++  identityKey: string,
++  nowMs: () => number = Date.now,
++): Promise<CommerceSweepResult> {
++  const owner = identityKey.trim();
++  if (!owner) throw new Error('commerce_sweep_owner_required');
++  let deletedDocuments = 0;
++  let anonymizedRecords = 0;
++
++  // 1. Fortune packs: the ledger's own indexed purge (credits, binds, op
++  //    pointers, pool, index, Apple account tag; purchases → tombstones).
++  //    Plain reads first: an account without fortune history opens no
++  //    transaction at all.
++  const fortuneRoots = [
++    store.collection('readingCreditOwnerIndexes').doc(digest(`fortune-owner\0${owner}`)),
++    store.collection('readingCreditPools').doc(digest(`pool\0${owner}`)),
++    store.collection('readingCreditAccountTags').doc(digest(`apple-account\0${owner}`)),
++  ];
++  let hasFortune = false;
++  for (const ref of fortuneRoots) if ((await ref.get()).exists) hasFortune = true;
++  if (hasFortune) {
++    const ledger = new FirestoreReadingCreditLedger(store, { now: () => new Date(nowMs()) });
++    const purged = await ledger.purgeOwnerFortuneRecords(owner);
++    deletedDocuments += purged.credits;
++    anonymizedRecords += purged.purchases;
++  }
++
++  // 2. Owner-field collections (also catches anything the index missed).
++  for (const { collection, field } of COMMERCE_DELETE_BY_OWNER) {
++    deletedDocuments += await deleteWhereOwner(store, collection, field, owner);
++  }
++
++  // 3. Fortune purchases still carrying this owner (not in its index) become
++  //    the same ownerless tombstone the purge writes.
++  for (const doc of (await store.collection('readingCreditPurchases').where('ownerUserId', '==', owner).get()).docs) {
++    anonymizedRecords += await store.runTransaction(async (tx) => {
++      const snap = await tx.get(doc.ref as never);
++      const data = snap.data();
++      if (!snap.exists || data?.ownerUserId !== owner) return 0;
++      tx.set(doc.ref as never, {
++        schemaVersion: 1,
++        revokedBeforeGrant: true,
++        platform: data.platform === 'ios' ? 'ios' : 'android',
++        productId: typeof data.productId === 'string' ? data.productId : null,
++        creditIds: [],
++        purgedAtMs: nowMs(),
++        updatedAtMs: nowMs(),
++      });
++      return 1;
++    });
++  }
++
++  // 4. Older reading-entitlement purchases: drop the owner, keep the store
++  //    transaction id and product (refund / replay integrity). A later replay
++  //    of the same purchase is rejected as owned by another account.
++  for (const doc of (await store.collection('readingEntitlementPurchases').where('ownerUserId', '==', owner).get()).docs) {
++    anonymizedRecords += await store.runTransaction(async (tx) => {
++      const snap = await tx.get(doc.ref as never);
++      if (!snap.exists || snap.data()?.ownerUserId !== owner) return 0;
++      tx.update(doc.ref as never, {
++        ownerUserId: null,
++        previousOwnerHash: digest(owner),
++        ownerRemovedAtMs: nowMs(),
++      });
++      return 1;
++    });
++  }
++
++  // 5. Derived-id documents.
++  for (const { collection, id } of derivedOwnerDocs(owner)) {
++    const ref = store.collection(collection).doc(id);
++    if (!(await ref.get()).exists) continue;
++    deletedDocuments += await store.runTransaction(async (tx) => {
++      const snap = await tx.get(ref);
++      if (!snap.exists) return 0;
++      tx.delete(ref);
++      return 1;
++    });
++  }
++
++  // 6. Deep Tarot pass history of this identity's pass document.
++  deletedDocuments += await deleteWhereOwner(store, 'deepTarotPassEvents', 'ledgerDocId', passDocId(owner));
++
++  // 7. Reviewer audit rows of this identity (pseudonymous id).
++  deletedDocuments += await deleteWhereOwner(store, 'reviewAccessAudit', 'identityDocId', reviewDocId(owner));
++
++  // 8. Reviewer code claims stay spent but lose the identity: the code can
++  //    still never be claimed by anyone else.
++  for (const doc of (await store.collection('reviewAccessCodeClaims').where('identityKey', '==', owner).get()).docs) {
++    anonymizedRecords += await store.runTransaction(async (tx) => {
++      const snap = await tx.get(doc.ref as never);
++      if (!snap.exists || snap.data()?.identityKey !== owner) return 0;
++      tx.update(doc.ref as never, { identityKey: `deleted:${digest(owner)}`, ownerRemovedAtMs: nowMs() });
++      return 1;
++    });
++  }
++
++  return { deletedDocuments, anonymizedRecords };
++}
++
++async function deleteWhereOwner(
++  store: CommerceSweepStore,
++  collection: string,
++  field: string,
++  value: string,
++): Promise<number> {
++  const docs = (await store.collection(collection).where(field, '==', value).get()).docs;
++  let deleted = 0;
++  for (let offset = 0; offset < docs.length; offset += 400) {
++    deleted += await store.runTransaction(async (tx: FirestoreTransactionLike) => {
++      // Firestore: every read before the first write.
++      const chunk = docs.slice(offset, offset + 400);
++      const snaps: FirestoreDocSnapshotLike[] = [];
++      for (const doc of chunk) snaps.push(await tx.get(doc.ref as never));
++      let n = 0;
++      chunk.forEach((doc, i) => {
++        const snap = snaps[i];
++        if (!snap.exists || snap.data()?.[field] !== value) return; // owner re-check
++        tx.delete(doc.ref as never);
++        n += 1;
++      });
++      return n;
++    });
++  }
++  return deleted;
++}
++
++function digest(value: string): string {
++  return createHash('sha256').update(value).digest('hex');
++}
+--- /dev/null
++++ b/tests/account-deletion-commerce-v12.test.ts
+@@ -0,0 +1,187 @@
++/**
++ * v12 — account deletion reaches fortune-pack credits, the older reading
++ * entitlement ledger, Tarot holds, Deep Tarot passes, reviewer access and
++ * per-owner counters; store-transaction records lose the owner but keep
++ * replay protection; another account is never touched.
++ * Real FirestoreAccountDeletionRepository + real credit ledger over the
++ * in-memory store (same transport as the other deletion tests).
++ */
++import { createHash } from 'node:crypto';
++import type { Firestore } from '@google-cloud/firestore';
++import { describe, expect, it } from 'vitest';
++import { FirestoreAccountDeletionRepository } from '../src/account/account-deletion.js';
++import { ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId } from '../src/account/deletion-barrier.js';
++import { derivedOwnerDocs } from '../src/account/owner-commerce-sweep.js';
++import { identityKeyFromSubject } from '../src/auth/identity.js';
++import { passDocId } from '../src/reading/deep-tarot-passes.js';
++import { MemoryDocumentStore } from '../src/reading/memory-document-store.js';
++import { FirestoreReadingCreditLedger, ReadingCreditPurchaseError } from '../src/reading/reading-credit-ledger.js';
++import { reviewDocId } from '../src/review/review-access-repository.js';
++import { DeletionAdapter } from './support/deletion-adapter.js';
++
++const A = identityKeyFromSubject('commerce-owner-a');
++const B = identityKeyFromSubject('commerce-owner-b');
++const C = identityKeyFromSubject('commerce-owner-c');
++const sha = (v: string) => createHash('sha256').update(v).digest('hex');
++const OWNER_FIELDS = ['ownerUserId', 'identity', 'identityKey'] as const;
++
++/** Fails the Nth transaction once (models an interrupted run). */
++class FlakyAdapter extends DeletionAdapter {
++  calls = 0;
++  failAt: number | null = null;
++  override runTransaction<T>(fn: (tx: never) => Promise<T>): Promise<T> {
++    this.calls += 1;
++    if (this.failAt !== null && this.calls === this.failAt) {
++      this.failAt = null;
++      return Promise.reject(new Error('injected transaction failure'));
++    }
++    return super.runTransaction(fn);
++  }
++}
++
++async function world() {
++  const store = new MemoryDocumentStore();
++  const adapter = new FlakyAdapter(store);
++  const repo = new FirestoreAccountDeletionRepository(adapter as unknown as Firestore, null, null);
++  const ledger = new FirestoreReadingCreditLedger(store, { now: () => new Date(Date.UTC(2026, 10, 11, 12)) });
++  const put = (collection: string, id: string, data: Record<string, unknown>) =>
++    store.runTransaction(async (tx) => { tx.set(store.collection(collection).doc(id), data); });
++  const doc = (collection: string, id: string) => store.docs.get(`${collection}/${id}`);
++
++  async function seed(owner: string, tag: string) {
++    // Fortune packs through the real ledger: purchase, one consumed reading,
++    // one refunded reading (events, binds, op pointers, pool, index).
++    await ledger.grantPurchasedPack({ ownerUserId: owner, platform: 'android', productId: 'app.oracly.fortune.three', units: 3, storeKey: `gp:${tag}` });
++    const op1 = sha(`op1-${tag}`).slice(0, 32);
++    const op2 = sha(`op2-${tag}`).slice(0, 32);
++    await ledger.reserveForCreate({ ownerUserId: owner, readingType: 'coffee', idempotencyKey: `k1-${tag}`, proposedOperationId: op1 });
++    await ledger.consume({ ownerUserId: owner, operationId: op1 });
++    await ledger.reserveForCreate({ ownerUserId: owner, readingType: 'palm', idempotencyKey: `k2-${tag}`, proposedOperationId: op2 });
++    await ledger.refund({ ownerUserId: owner, operationId: op2 });
++    await ledger.ensureAppleAccountToken(owner);
++    await put('readingCreditRecoveries', `rec-${tag}`, { schemaVersion: 1, ownerUserId: owner, operationId: op1, disposition: 'consumed', atMs: 1 });
++    await put('readingCreditGrants', `grant-${tag}`, { schemaVersion: 1, ownerUserId: owner, units: 1, creditIds: [] });
++    // Older reading-entitlement ledger.
++    const rid = sha(owner);
++    for (const c of ['readingEntitlementBalances', 'readingEntitlementTrials', 'readingEntitlementOpen', 'readingEntitlementLots']) {
++      await put(c, rid, { coffee: 1, palm: 0, items: [] });
++    }
++    await put('readingEntitlementHolds', `hold-${tag}`, { ownerUserId: owner, feature: 'coffee', state: 'held' });
++    await put('readingEntitlementByOperation', `byop-${tag}`, { holdId: `hold-${tag}`, ownerUserId: owner });
++    await put('readingEntitlementPurchases', `ep-${tag}`, { ownerUserId: owner, platform: 'android', productId: 'p', transactionId: `GPA.${tag}`, units: 1, remaining: 0 });
++    // Tarot Gem hold (keeps the delivered body) + index; admission counter.
++    await put('tarotHolds', sha(`${owner}\0op-${tag}`), { ownerUserId: owner, operationId: `op-${tag}`, body: 'kart yorumu', status: 'final' });
++    await put('tarotHoldIndex', sha(`${owner}\0index`), { ids: [`op-${tag}`] });
++    await put('readingAdmission', sha(`reading_admission\0${owner}`), { activeCount: 0 });
++    // Deep Tarot pass + history; Luna free message; reviewer access.
++    await put('deepTarotPasses', passDocId(owner), { available: 1, reserved: 0 });
++    await put('deepTarotPassEvents', `pe-${tag}`, { ledgerDocId: passDocId(owner), event: 'grant' });
++    await put('lunaFreeText', `luna-${tag}`, { identity: owner, operationId: 'x', state: 'open' });
++    await put('reviewEntitlements', reviewDocId(owner), { kind: 'review', identityKey: owner, grantedAtMs: 1, expiresAtMs: 2 });
++    await put('reviewAccessAttempts', reviewDocId(owner), { failures: 1 });
++    await put('reviewAccessAudit', `audit-${tag}`, { event: 'activate_granted', identityDocId: reviewDocId(owner) });
++    await put('reviewAccessCodeClaims', `claim-${tag}`, { identityKey: owner, claimedAtMs: 1 });
++  }
++
++  /** Every non-receipt document that still links to `owner`. */
++  const linked = (owner: string) => [...store.docs.entries()]
++    .filter(([path]) => !path.startsWith(`${ACCOUNT_DELETION_RECEIPTS}/`))
++    .filter(([path, data]) =>
++      OWNER_FIELDS.some((f) => data[f] === owner)
++      || data.ledgerDocId === passDocId(owner)
++      || data.identityDocId === reviewDocId(owner)
++      || derivedOwnerDocs(owner).some((d) => path === `${d.collection}/${d.id}`)
++      || path === `tarotHolds/${sha(`${owner}\0op-${owner === A ? 'a' : 'b'}`)}`)
++    .map(([path]) => path);
++  const snapshot = (paths: string[]) => JSON.stringify(paths.sort().map((p) => [p, store.docs.get(p)]));
++
++  return { store, adapter, repo, ledger, put, doc, seed, linked, snapshot };
++}
++
++describe('v12 account deletion — commerce and access records', () => {
++  it('removes every owner-linked record of A, keeps B byte-identical, tombstones store transactions', async () => {
++    const w = await world();
++    await w.seed(A, 'a');
++    await w.seed(B, 'b');
++    const bPaths = w.linked(B);
++    const bBefore = w.snapshot(bPaths);
++    expect(w.linked(A).length).toBeGreaterThan(25);
++
++    const receipt = await w.repo.deleteForIdentity(A);
++    expect(receipt.status).toBe('accepted');
++    expect(w.linked(A)).toEqual([]);
++    expect(receipt.anonymizedCommerceRecords).toBe(3); // fortune purchase + entitlement purchase + review claim
++
++    // B untouched, document for document.
++    expect(w.snapshot(bPaths)).toBe(bBefore);
++    expect(await w.ledger.accountSummary(B)).toEqual({ available: 2, reserved: 0, held: 0 });
++
++    // Fortune purchase → ownerless tombstone that still blocks the transaction.
++    const tomb = w.doc('readingCreditPurchases', sha('purchase\0gp:a'));
++    expect(tomb).toMatchObject({ revokedBeforeGrant: true, platform: 'android', productId: 'app.oracly.fortune.three', creditIds: [] });
++    expect(tomb?.ownerUserId).toBeUndefined();
++    await expect(w.ledger.grantPurchasedPack({ ownerUserId: C, platform: 'android', productId: 'app.oracly.fortune.three', units: 3, storeKey: 'gp:a' }))
++      .rejects.toBeInstanceOf(ReadingCreditPurchaseError);
++    expect(await w.ledger.accountSummary(C)).toEqual({ available: 0, reserved: 0, held: 0 });
++
++    // Older entitlement purchase keeps the store transaction id, loses the owner.
++    expect(w.doc('readingEntitlementPurchases', 'ep-a')).toMatchObject({ ownerUserId: null, transactionId: 'GPA.a', previousOwnerHash: sha(A) });
++    // Reviewer code stays spent for everyone.
++    expect(w.doc('reviewAccessCodeClaims', 'claim-a')).toMatchObject({ identityKey: `deleted:${sha(A)}` });
++    // Store notifications / global records are not owner data and stay.
++    expect(w.doc(ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId(A))).toMatchObject({ status: 'accepted' });
++  });
++
++  it('is idempotent: a second deletion changes nothing and returns the original receipt', async () => {
++    const w = await world();
++    await w.seed(A, 'a');
++    await w.seed(B, 'b');
++    const first = await w.repo.deleteForIdentity(A);
++    const after = JSON.stringify([...w.store.docs.entries()].filter(([p]) => !p.startsWith(`${ACCOUNT_DELETION_RECEIPTS}/`)));
++    const second = await w.repo.deleteForIdentity(A);
++    expect(second).toMatchObject(first); // stored receipt (+ its TTL field)
++    expect(JSON.stringify([...w.store.docs.entries()].filter(([p]) => !p.startsWith(`${ACCOUNT_DELETION_RECEIPTS}/`)))).toBe(after);
++    const reconciled = await w.repo.reconcileDeletedIdentity(A);
++    expect(reconciled).toMatchObject({ status: 'reconciled', deletedDocuments: 0, anonymizedCommerceRecords: 0 });
++  });
++
++  it('an interrupted run never accepts; the retry finishes the job', async () => {
++    for (const failAt of [1, 3, 6, 10, 18]) {
++      const w = await world();
++      await w.seed(A, 'a');
++      await w.seed(B, 'b');
++      const bPaths = w.linked(B);
++      const bBefore = w.snapshot(bPaths);
++      w.adapter.calls = 0;
++      w.adapter.failAt = failAt;
++      await expect(w.repo.deleteForIdentity(A)).rejects.toThrow('injected transaction failure');
++      expect(w.doc(ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId(A))).toMatchObject({ status: 'deleting' });
++      const receipt = await w.repo.deleteForIdentity(A);
++      expect(receipt.status).toBe('accepted');
++      expect(w.linked(A)).toEqual([]);
++      expect(w.snapshot(bPaths)).toBe(bBefore);
++    }
++  });
++
++  it("a poisoned index cannot reach another account's credit", async () => {
++    const w = await world();
++    await w.seed(A, 'a');
++    await w.seed(B, 'b');
++    // A's owner index lists one of B's credits (corrupt / hostile state).
++    const bCredit = [...w.store.docs.entries()].find(([p, d]) => p.startsWith('readingCredits/') && d.ownerUserId === B)!;
++    const indexPath = `readingCreditOwnerIndexes/${sha(`fortune-owner\0${A}`)}`;
++    const index = w.store.docs.get(indexPath)!;
++    w.store.docs.set(indexPath, { ...index, creditIds: [...(index.creditIds as string[]), bCredit[1].creditId] });
++    await w.repo.deleteForIdentity(A);
++    expect(w.store.docs.get(bCredit[0])).toEqual(bCredit[1]);
++  });
++
++  it('deleting a fresh account with no commerce history is a clean no-op', async () => {
++    const w = await world();
++    await w.seed(B, 'b');
++    const before = w.snapshot(w.linked(B));
++    const receipt = await w.repo.deleteForIdentity(A);
++    expect(receipt).toMatchObject({ status: 'accepted', deletedDocuments: 0, anonymizedCommerceRecords: 0 });
++    expect(w.snapshot(w.linked(B))).toBe(before);
++  });
++});
+--- /dev/null
++++ b/tests/emulator/account-deletion-commerce.emulator.test.ts
+@@ -0,0 +1,128 @@
++/**
++ * v12 — account deletion of commerce / access records against a REAL
++ * Firestore (local emulator, fake project). Proves the sweep works with the
++ * real client (read-before-write transactions, equality queries) and that
++ * another account is untouched (data AND update times).
++ *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npx vitest run tests/emulator
++ */
++import { createHash } from 'node:crypto';
++import { Firestore } from '@google-cloud/firestore';
++import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
++import { FirestoreAccountDeletionRepository } from '../../src/account/account-deletion.js';
++import { ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId } from '../../src/account/deletion-barrier.js';
++import { derivedOwnerDocs } from '../../src/account/owner-commerce-sweep.js';
++import { identityKeyFromSubject } from '../../src/auth/identity.js';
++import type { FirestoreLike } from '../../src/billing/entitlement-repository.js';
++import { passDocId } from '../../src/reading/deep-tarot-passes.js';
++import { FirestoreReadingCreditLedger, ReadingCreditPurchaseError } from '../../src/reading/reading-credit-ledger.js';
++import { reviewDocId } from '../../src/review/review-access-repository.js';
++
++const HOST = process.env.FIRESTORE_EMULATOR_HOST ?? '';
++const PROJECT = 'oracly-emulator-qa';
++const ON = /^(127\.0\.0\.1|localhost):\d+$/.test(HOST);
++const sha = (v: string) => createHash('sha256').update(v).digest('hex');
++const A = identityKeyFromSubject('emu-commerce-a');
++const B = identityKeyFromSubject('emu-commerce-b');
++const C = identityKeyFromSubject('emu-commerce-c');
++let db: Firestore;
++
++async function dumpAll(): Promise<Map<string, { data: string; updated: number }>> {
++  const out = new Map<string, { data: string; updated: number }>();
++  for (const col of await db.listCollections()) {
++    for (const d of (await col.get()).docs) {
++      out.set(`${col.id}/${d.id}`, { data: JSON.stringify(d.data()), updated: d.updateTime.toMillis() });
++    }
++  }
++  return out;
++}
++
++async function seed(ledger: FirestoreReadingCreditLedger, owner: string, tag: string) {
++  const set = (c: string, id: string, data: Record<string, unknown>) => db.collection(c).doc(id).set(data);
++  await ledger.grantPurchasedPack({ ownerUserId: owner, platform: 'android', productId: 'app.oracly.fortune.three', units: 3, storeKey: `gp:${tag}` });
++  const op1 = sha(`op1-${tag}`).slice(0, 32);
++  const op2 = sha(`op2-${tag}`).slice(0, 32);
++  await ledger.reserveForCreate({ ownerUserId: owner, readingType: 'coffee', idempotencyKey: `k1-${tag}`, proposedOperationId: op1 });
++  await ledger.consume({ ownerUserId: owner, operationId: op1 });
++  await ledger.reserveForCreate({ ownerUserId: owner, readingType: 'palm', idempotencyKey: `k2-${tag}`, proposedOperationId: op2 });
++  await ledger.refund({ ownerUserId: owner, operationId: op2 });
++  await ledger.ensureAppleAccountToken(owner);
++  const rid = sha(owner);
++  for (const c of ['readingEntitlementBalances', 'readingEntitlementTrials', 'readingEntitlementOpen', 'readingEntitlementLots']) {
++    await set(c, rid, { coffee: 1, palm: 0 });
++  }
++  await set('readingEntitlementHolds', `hold-${tag}`, { ownerUserId: owner, state: 'held' });
++  await set('readingEntitlementPurchases', `ep-${tag}`, { ownerUserId: owner, productId: 'p', transactionId: `GPA.${tag}` });
++  await set('tarotHolds', sha(`${owner}\0op-${tag}`), { ownerUserId: owner, body: 'kart yorumu', status: 'final' });
++  await set('tarotHoldIndex', sha(`${owner}\0index`), { ids: [`op-${tag}`] });
++  await set('readingAdmission', sha(`reading_admission\0${owner}`), { activeCount: 0 });
++  await set('deepTarotPasses', passDocId(owner), { available: 1, reserved: 0 });
++  await set('deepTarotPassEvents', `pe-${tag}`, { ledgerDocId: passDocId(owner), event: 'grant' });
++  await set('lunaFreeText', `luna-${tag}`, { identity: owner, state: 'open' });
++  await set('reviewEntitlements', reviewDocId(owner), { identityKey: owner, kind: 'review' });
++  await set('reviewAccessAttempts', reviewDocId(owner), { failures: 1 });
++  await set('reviewAccessAudit', `audit-${tag}`, { identityDocId: reviewDocId(owner) });
++  await set('reviewAccessCodeClaims', `claim-${tag}`, { identityKey: owner });
++  // Not owner data: a store notification and a global day counter.
++  await set('readingCreditNotices', `notice-${tag}`, { notificationId: `n-${tag}`, status: 'applied' });
++}
++
++describe.skipIf(!ON)('v12 account deletion — commerce records on a real Firestore (emulator)', () => {
++  beforeAll(() => { db = new Firestore({ projectId: PROJECT }); });
++  beforeEach(async () => {
++    const res = await fetch(`http://${HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
++    expect(res.ok).toBe(true);
++  });
++
++  it('deletes A completely, keeps every B / non-owner document unchanged (data + updateTime), blocks replay, is idempotent', async () => {
++    const ledger = new FirestoreReadingCreditLedger(db as unknown as FirestoreLike, { now: () => new Date() });
++    await seed(ledger, A, 'a');
++    await seed(ledger, B, 'b');
++    const before = await dumpAll();
++    const repo = new FirestoreAccountDeletionRepository(db, null, null);
++
++    const receipt = await repo.deleteForIdentity(A);
++    expect(receipt).toMatchObject({ status: 'accepted', anonymizedCommerceRecords: 3 });
++    const after = await dumpAll();
++
++    const linksTo = (owner: string, path: string, data: string) =>
++      data.includes(owner) || data.includes(passDocId(owner)) || data.includes(reviewDocId(owner))
++      || path.endsWith(sha(owner)) || path.endsWith(passDocId(owner)) || path.endsWith(reviewDocId(owner))
++      || derivedOwnerDocs(owner).some((d) => path === `${d.collection}/${d.id}`);
++    const aLeft = [...after.entries()].filter(([p, v]) => !p.startsWith(`${ACCOUNT_DELETION_RECEIPTS}/`) && linksTo(A, p, v.data));
++    expect(aLeft.map(([p]) => p)).toEqual([]);
++
++    // Every document that did not belong to A is byte-identical, same updateTime.
++    const aPaths = [...before.entries()].filter(([p, v]) => linksTo(A, p, v.data)).map(([p]) => p);
++    const tombstones = [`readingCreditPurchases/${sha('purchase\0gp:a')}`, 'readingEntitlementPurchases/ep-a', 'reviewAccessCodeClaims/claim-a'];
++    for (const [path, v] of before) {
++      if (aPaths.includes(path) || tombstones.includes(path)) continue;
++      expect(after.get(path), path).toEqual(v);
++    }
++    expect(JSON.parse(after.get(tombstones[0])!.data)).toMatchObject({ revokedBeforeGrant: true, productId: 'app.oracly.fortune.three' });
++    expect(JSON.parse(after.get(tombstones[1])!.data)).toMatchObject({ ownerUserId: null, transactionId: 'GPA.a' });
++
++    await expect(ledger.grantPurchasedPack({ ownerUserId: C, platform: 'android', productId: 'app.oracly.fortune.three', units: 3, storeKey: 'gp:a' }))
++      .rejects.toBeInstanceOf(ReadingCreditPurchaseError);
++    expect(await ledger.accountSummary(B)).toEqual({ available: 2, reserved: 0, held: 0 });
++
++    const stable = await dumpAll();
++    await repo.deleteForIdentity(A);
++    const again = await dumpAll();
++    for (const [path, v] of stable) {
++      if (path === `${ACCOUNT_DELETION_RECEIPTS}/${accountDeletionReceiptId(A)}`) continue;
++      expect(again.get(path), path).toEqual(v);
++    }
++  });
++
++  it('B keeps working after A is deleted: purchase, reserve, consume', async () => {
++    const ledger = new FirestoreReadingCreditLedger(db as unknown as FirestoreLike, { now: () => new Date() });
++    await seed(ledger, A, 'a');
++    await seed(ledger, B, 'b');
++    await new FirestoreAccountDeletionRepository(db, null, null).deleteForIdentity(A);
++    await ledger.grantPurchasedPack({ ownerUserId: B, platform: 'android', productId: 'app.oracly.fortune.single', units: 1, storeKey: 'gp:b2' });
++    const op = sha('op-b-after').slice(0, 32);
++    await ledger.reserveForCreate({ ownerUserId: B, readingType: 'coffee', idempotencyKey: 'k-b-after', proposedOperationId: op });
++    await ledger.consume({ ownerUserId: B, operationId: op });
++    expect(await ledger.accountSummary(B)).toEqual({ available: 2, reserved: 0, held: 0 });
++  });
++});
+--- /dev/null
++++ b/tests/emulator/deep-tarot-rollback.emulator.test.ts
+@@ -0,0 +1,142 @@
++/**
++ * AŞAMA 4C — v11 rollback safety against a REAL Firestore (local emulator).
++ *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npx vitest run tests/emulator
++ * Loopback emulator + fake project only; skipped in the normal suite.
++ */
++import { randomUUID } from 'node:crypto';
++import { Firestore } from '@google-cloud/firestore';
++import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
++import type { FirestoreLike } from '../../src/billing/entitlement-repository.js';
++import { identityKeyFromSubject } from '../../src/auth/identity.js';
++import { GemLedger } from '../../src/reading/gem-ledger.js';
++import { provisionalGemCostPolicy } from '../../src/reading/gem-cost-policy.js';
++import type { ServerClock } from '../../src/reading/clock.js';
++import { DeepTarotPassLedger, passOpKey } from '../../src/reading/deep-tarot-passes.js';
++import { applyMigrationPlan, buildMigrationPlan, rollbackMigrationPlan } from '../../src/reading/deep-tarot-pass-migration.js';
++import type { SoulmateEntitlementGuard } from '../../src/reading/soulmate-entitlement-guard.js';
++import { StaticAppCheckVerifier, appCheckHeader, authHeader, jsonResponse, signHs256, testApp, testConfig } from '../helpers.js';
++
++const HOST = process.env.FIRESTORE_EMULATOR_HOST ?? '';
++const PROJECT = 'oracly-emulator-qa';
++const ON = /^(127\.0\.0\.1|localhost):\d+$/.test(HOST);
++const SECRET = 'emulator-rollback-secret';
++const COLLECTIONS = ['deepTarotPasses', 'deepTarotPassEvents', 'deepTarotPassControl', 'gemBalances', 'gemTransactions', 'gemTransactionKeys'];
++
++class Clock implements ServerClock {
++  ms = Date.UTC(2026, 10, 11, 12);
++  now(): Date {
++    return new Date(this.ms);
++  }
++}
++const noPremium: SoulmateEntitlementGuard = { isPremiumActive: async () => false };
++let db: Firestore;
++
++async function dump(): Promise<string> {
++  const out: Record<string, unknown> = {};
++  for (const c of COLLECTIONS) {
++    const snap = await db.collection(c).get();
++    out[c] = snap.docs.map((d) => [d.id, d.data(), d.updateTime.toMillis()]).sort();
++  }
++  return JSON.stringify(out);
++}
++
++async function setup(mode = 'legacy_gems') {
++  const store = db as unknown as FirestoreLike;
++  const clock = new Clock();
++  const ledger = new GemLedger(store, clock, provisionalGemCostPolicy());
++  const passes = new DeepTarotPassLedger(store);
++  const app = await testApp(
++    testConfig({ AI_JWT_SECRET: SECRET, AI_APP_CHECK_REQUIRED: 'true', DEEP_TAROT_ACCESS_MODE: mode }),
++    async () => jsonResponse({ choices: [{ message: { content: 'Kartlar bir eşik gösteriyor.' } }] }),
++    { appCheck: new StaticAppCheckVerifier('ok'), readingClock: clock, gemLedger: ledger, gemStore: store, soulmateEntitlement: noPremium, deepTarotPasses: passes },
++  );
++  const run = randomUUID().slice(0, 8);
++  const owner = (n: string) => identityKeyFromSubject(`${n}-${run}`);
++  const tarot = (n: string, key: string) =>
++    app.inject({
++      method: 'POST', url: '/v1/ai/complete',
++      headers: { ...authHeader(signHs256(SECRET, { sub: `${n}-${run}` })), ...appCheckHeader('ok'), 'idempotency-key': key },
++      payload: { operation: 'tarot_reading', payload: { spreadLabel: 'İki Kart', userQuestion: `Soru ${key}`, cards: [
++        { name: 'The Fool', positionLabel: 'a', reversed: false, meaning: 'm', keywords: ['k'] },
++        { name: 'The Star', positionLabel: 'b', reversed: false, meaning: 'm', keywords: ['k'] },
++      ] } },
++    });
++  const credit = (n: string, amount: number) => ledger.credit({ ownerUserId: owner(n), amount, idempotencyKey: `seed-gems-${n}-${run}` });
++  const migrate = async (rows: Array<[string, number]>) => {
++    const plan = buildMigrationPlan(rows.map(([n, b]) => ({ identityKey: owner(n), balance: b })), clock.ms);
++    await applyMigrationPlan(passes, plan, () => clock.ms, { dryRun: false, liveBalance: (id) => ledger.balanceOf(id) });
++    return plan;
++  };
++  return { app, clock, ledger, passes, owner, tarot, credit, migrate };
++}
++
++describe.skipIf(!ON)('v11 rollback safety on a real Firestore (emulator)', () => {
++  beforeAll(() => {
++    db = new Firestore({ projectId: PROJECT });
++  });
++  beforeEach(async () => {
++    const res = await fetch(`http://${HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
++    expect(res.ok).toBe(true);
++  });
++
++  it('1. before migration: legacy Gem price unchanged, no migration record', async () => {
++    const w = await setup();
++    await w.credit('u', 40);
++    expect((await w.tarot('u', 'or-tarot-emu-pre-0001')).statusCode).toBe(200);
++    expect(await w.ledger.balanceOf(w.owner('u'))).toBe(20);
++    expect(await w.passes.migrationActive()).toBe(false);
++    await w.app.close();
++  });
++
++  it('2. after migration started: Gem spending refused (Deep Tarot uses passes, Gems untouched)', async () => {
++    const w = await setup();
++    await w.credit('u', 20);
++    await w.credit('x', 60); // post-snapshot holder, never migrated
++    await w.migrate([['u', 20]]);
++    expect((await w.tarot('x', 'or-tarot-emu-mig-0001')).statusCode).toBe(403);
++    expect(await w.ledger.balanceOf(w.owner('x'))).toBe(60);
++    await w.app.close();
++  });
++
++  it('3 + 5. a USED pass → rollback refused and NO record changes', async () => {
++    const w = await setup();
++    await w.credit('u', 40);
++    const plan = await w.migrate([['u', 40]]);
++    expect((await w.tarot('u', 'or-tarot-emu-used-0001')).statusCode).toBe(200);
++    const before = await dump();
++    await expect(rollbackMigrationPlan(w.passes, plan, () => w.clock.ms, { dryRun: false })).rejects.toThrow('rollback_refused_passes_used:1');
++    await expect(rollbackMigrationPlan(w.passes, plan, () => w.clock.ms, { dryRun: true })).rejects.toThrow('rollback_refused_passes_used:1');
++    expect(await dump()).toBe(before);
++    expect(await w.passes.migrationActive()).toBe(true);
++    await w.app.close();
++  });
++
++  it('4 + 5. an IN-FLIGHT (reserved) pass → rollback refused and NO record changes', async () => {
++    const w = await setup();
++    await w.credit('u', 40);
++    const plan = await w.migrate([['u', 40]]);
++    const r = await w.passes.reserve(w.owner('u'), 'or-tarot-emu-flight-0001', w.clock.ms);
++    expect(r).toMatchObject({ kind: 'reserved', opKey: passOpKey('or-tarot-emu-flight-0001') });
++    const before = await dump();
++    await expect(rollbackMigrationPlan(w.passes, plan, () => w.clock.ms, { dryRun: false })).rejects.toThrow('rollback_refused_passes_used:1');
++    expect(await dump()).toBe(before);
++    await w.app.close();
++  });
++
++  it('6. a half-finished migration re-run creates no second pass', async () => {
++    const w = await setup('migration_pause');
++    for (const [n, g] of [['a', 20], ['b', 40]] as const) await w.credit(n, g);
++    const plan = buildMigrationPlan([{ identityKey: w.owner('a'), balance: 20 }, { identityKey: w.owner('b'), balance: 40 }], w.clock.ms);
++    const half = { ...plan, rows: plan.rows.slice(0, 1) };
++    await applyMigrationPlan(w.passes, { ...half, checksum: buildMigrationPlan(half.rows, w.clock.ms).checksum }, () => w.clock.ms, { dryRun: false, liveBalance: (id) => w.ledger.balanceOf(id) });
++    await applyMigrationPlan(w.passes, plan, () => w.clock.ms, { dryRun: false, liveBalance: (id) => w.ledger.balanceOf(id) });
++    await applyMigrationPlan(w.passes, plan, () => w.clock.ms, { dryRun: false, liveBalance: (id) => w.ledger.balanceOf(id) });
++    expect((await w.passes.balance(w.owner('a'), w.clock.ms)).available).toBe(1);
++    expect((await w.passes.balance(w.owner('b'), w.clock.ms)).available).toBe(2);
++    await w.app.close();
++  });
++
++  it('7 + 8. Premium / pass access and pass refund on failure are covered by deep-tarot-migration.emulator.test.ts (#5, #6)', () => {
++    expect(true).toBe(true);
++  });
++});

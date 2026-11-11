@@ -1,0 +1,17 @@
+{
+ "zip": "D:\\oracly_integrate_20261109\\artifacts\\critical-fix-20261110\\candidate-src-v12.zip",
+ "sha256": "c04e3dedc12a8f0d8365c2d8858991ccf8ac46af2d7613dba932f2a41c4ec96f",
+ "files": 707,
+ "changed": [
+  "src/account/account-deletion.ts",
+  "src/account/deletion-reconcile-cli.ts"
+ ],
+ "added": [
+  "src/account/owner-commerce-sweep.ts",
+  "tests/account-deletion-commerce-v12.test.ts",
+  "tests/emulator/account-deletion-commerce.emulator.test.ts",
+  "tests/emulator/deep-tarot-rollback.emulator.test.ts"
+ ],
+ "patch": "D:\\oracly_integrate_20261109\\artifacts\\critical-fix-20261110\\candidate-v11-to-v12.src.patch",
+ "patchSha256": "07cc1056573837b18babd0bf8d9d543e8dc67fa6709c2f1aaa73a5dc84feb04e"
+}
