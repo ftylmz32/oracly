@@ -73,13 +73,16 @@ void main() {
     expect(world.wallet.balance, 35);
   });
 
-  test('paid Tarot completes with exactly one settle', () async {
+  // 2026-11-10: Deep Tarot = active Premium; no Tarot reading settles Gems.
+  test('Premium Tarot completes with no settle and no debit', () async {
     final world = await _World.create(balance: 50);
     final completion = TarotReadingCompletion(charge: world.charge);
     expect(await completion.complete(_session('paid-ok')), isNotNull);
-    expect(world.wallet.balance, 30);
+    expect(world.wallet.balance, 50);
     expect(await completion.complete(_session('paid-ok')), isNotNull);
-    expect(world.wallet.balance, 30);
+    expect(world.wallet.balance, 50);
+    expect(world.authority.balance, 50);
+    expect(world.ops.store.all(), isEmpty, reason: 'nothing journaled');
   });
 
   test('failed and cancelled Tarot never settle', () async {
@@ -99,12 +102,13 @@ void main() {
     expect(world.wallet.balance, 50);
   });
 
-  test('unhydrated and insufficient wallets block paid Tarot', () async {
+  test('unhydrated wallets cannot spend; non-members are blocked from Deep '
+      'Tarot whatever their Gem balance', () async {
     final storage = LocalStorage.ephemeral();
     final dry = GemWalletService(GemWalletStore(storage), requireOwner: true);
     expect(dry.canSpend(20), isFalse);
-    final poorWorld = await _World.create(balance: 5);
-    expect(await poorWorld.charge.canAfford(
+    final poorWorld = await _World.create(balance: 500, premium: false);
+    expect(poorWorld.charge.canAfford(
       TarotSpreadType.threeCard,
       sessionId: 'poor',
     ), isFalse);
@@ -113,7 +117,7 @@ void main() {
           .complete(_session('poor')),
       isNull,
     );
-    expect(poorWorld.wallet.balance, 5);
+    expect(poorWorld.wallet.balance, 500);
   });
 
   test('restart reconcile settles providerOk leftover once', () async {
@@ -154,24 +158,26 @@ void main() {
     expect(GemWalletController(b).formatted, '—');
   });
 
-  test('starter grant idempotent and transient failure clears memory', () async {
+  test('retired starter grant: never grants, offline or online', () async {
     final world = await _World.create(balance: 0);
     world.authority.online = false;
     final grant = GemStarterGrant(world.wallet, world.storage);
     expect(await grant.ensureOnce(), isFalse);
     expect(grant.alreadyGranted, isFalse);
     world.authority.online = true;
-    expect(await grant.ensureOnce(), isTrue);
     expect(await grant.ensureOnce(), isFalse);
-    expect(world.wallet.balance, GemEconomy.starterGrant);
+    expect(await grant.ensureOnce(), isFalse);
+    expect(GemEconomy.surfaced, isFalse);
+    expect(world.wallet.balance, 0);
+    expect(world.authority.balance, 0);
   });
 
-  test('Home and Gems share controller after settle', () async {
+  test('Home and Gems share controller after a reading', () async {
     final world = await _World.create(balance: 40);
     final completion = TarotReadingCompletion(charge: world.charge);
     expect(await completion.complete(_session('ui-sync')), isNotNull);
     await world.controller.acceptAuthoritativeBalance(world.wallet.balance);
-    expect(world.controller.formatted, '20');
+    expect(world.controller.formatted, '40');
     expect(world.controller.balance, world.wallet.balance);
   });
 }
@@ -188,7 +194,10 @@ class _World {
   final TarotReadingCharge charge;
   final PaidAiOperationCoordinator ops;
 
-  static Future<_World> create({required int balance}) async {
+  static Future<_World> create({
+    required int balance,
+    bool premium = true,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStorage(await SharedPreferences.getInstance());
     final authority = FakeGemAuthority(balance: balance);
@@ -200,7 +209,7 @@ class _World {
       wallet,
       GemWalletController(wallet),
       DailyRewardsService(MockUserRepository(storage), storage, wallet),
-      TarotReadingCharge(wallet, storage),
+      TarotReadingCharge(wallet, storage, premiumActive: () => premium),
       PaidAiOperationCoordinator(wallet: wallet, storage: storage),
     );
   }

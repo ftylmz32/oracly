@@ -23,6 +23,7 @@ class TarotSelectHeader extends StatelessWidget {
       leadingLabel: OraclyL10n.t('tarot.home.menu'),
       onLeadingTap: () => OraclyNavigationService.openSettings(context),
       trailing: OraclyLiveGemCapsule(
+
         onTap: () => OraclyNavigationService.openGems(context),
       ),
     );
@@ -40,6 +41,7 @@ class TarotReadingHeader extends StatelessWidget {
       leadingIcon: AppIcons.back,
       onLeadingTap: () => Navigator.maybePop(context),
       trailing: OraclyLiveGemCapsule(
+
         onTap: () => OraclyNavigationService.openGems(context),
       ),
     );

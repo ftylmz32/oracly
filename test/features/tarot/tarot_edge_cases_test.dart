@@ -112,8 +112,10 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       storage = LocalStorage(await SharedPreferences.getInstance());
       wallet = FakeGemAuthority(balance: 50).wallet(storage);
+      // 2026-11-10: a Premium member's Deep Tarot; nothing is priced in Gems,
+      // so the legacy balance (50) must never move.
       completion = TarotReadingCompletion(
-        charge: TarotReadingCharge(wallet, storage),
+        charge: TarotReadingCharge(wallet, storage, premiumActive: () => true),
       );
       await wallet.refresh();
     });
@@ -128,7 +130,7 @@ void main() {
       );
       expect(wallet.balance, 50);
       expect(await completion.complete(_session()), isNotNull);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
     });
 
     test('empty provider response is not billed', () async {
@@ -157,40 +159,40 @@ void main() {
       expect(wallet.balance, 50);
     });
 
-    test('insufficient gems do not spend or invent a reading', () async {
+    test('a non-member is not given or invented a Deep Tarot reading', () async {
       SharedPreferences.setMockInitialValues({});
       final isolated = LocalStorage(await SharedPreferences.getInstance());
       final poor = FakeGemAuthority().wallet(isolated);
       final blocked = TarotReadingCompletion(
-        charge: TarotReadingCharge(poor, isolated),
+        charge: TarotReadingCharge(poor, isolated, premiumActive: () => false),
       );
       expect(poor.balance, 0);
       expect(await blocked.complete(_session()), isNull);
       expect(poor.balance, 0);
     });
 
-    test('already charged provider failure uses real drawn cards', () async {
+    // Nothing was paid, so a later provider failure is an honest failure
+    // (retryable), never an invented "fallback" reading.
+    test('provider failure after a delivered reading is not faked', () async {
       final session = _session();
       expect(await completion.complete(session), isNotNull);
-      expect(wallet.balance, 30);
-      final fallback = await completion.complete(
+      expect(wallet.balance, 50);
+      final again = await completion.complete(
         session,
         load: () async => throw Exception('provider'),
       );
-      expect(fallback, isNotNull);
-      expect(fallback!.cardName, isNotEmpty);
-      expect(fallback.imageAsset, isNotEmpty);
-      expect(wallet.balance, 30);
+      expect(again, isNull);
+      expect(wallet.balance, 50);
     });
 
-    test('double complete spends once', () async {
+    test('double complete never spends anything', () async {
       final session = _session();
       final results = await Future.wait([
         completion.complete(session),
         completion.complete(session),
       ]);
       expect(results.where((c) => c != null), isNotEmpty);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
     });
 
     test('empty draw is not a fake card result', () async {

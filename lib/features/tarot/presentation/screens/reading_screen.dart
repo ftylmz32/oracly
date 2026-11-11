@@ -1,6 +1,8 @@
 /// OR-1170 — Premium tarot reading screen.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,10 +19,12 @@ import '../../../../core/copy/resilience_copy.dart';
 import '../../../../core/audio/oracly_feedback_gate.dart';
 import '../../copy/tarot_polish_copy.dart';
 import '../../economy/tarot_economy.dart';
+import '../../economy/deep_tarot_pass_provider.dart';
 import '../../economy/tarot_reading_charge.dart';
 import '../../economy/tarot_reading_completion.dart';
-import '../../../gems/copy/gems_copy.dart';
+import '../../../../core/copy/premium_copy.dart';
 import '../../../gems/providers/gem_providers.dart';
+import '../../../premium/services/premium_access.dart';
 import '../../../../core/audio/oracly_sound_chamber.dart';
 import '../../../../shared/ui/oracly_snackbar.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -157,6 +161,11 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen>
     final analytics = ref.read(analyticsServiceProvider);
     final priorReadings = ref.read(readingHistoryProvider).valueOrNull ?? [];
     final discovery = ref.read(personalDiscoveryProfileProvider).valueOrNull;
+    // Deep Tarot is an active-Premium privilege; captured here, before the
+    // first awaited boundary below. The server re-checks the membership.
+    final premiumActive = PremiumAccess.isActive(context);
+    final passStatus = ref.read(deepTarotPassStatusProvider);
+    final passAvailable = passStatus.hasPass;
     var journeyHints = JourneyPersonalizationBuilder.fromHistory(
       priorReadings,
       excludeSessionId: session.id,
@@ -187,6 +196,8 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen>
       walletService,
       localStorage,
       analytics: analytics,
+      premiumActive: () => premiumActive,
+      passAvailable: () => passAvailable,
     );
     try {
       content = await TarotReadingLoadPath.resolve(
@@ -258,6 +269,10 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen>
       _loadError = null;
       _loading = false;
     });
+    if (!premiumActive && passAvailable) {
+      // A pass was used server-side: show the new count on the next entry.
+      unawaited(passStatus.refresh());
+    }
     if (content.isSafetyResponse) {
       // Safety is help, not a completed Tarot ceremony.
       _intro.value = 1;
@@ -628,16 +643,17 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen>
 
     if (_contentData == null) {
       final session = TarotScope.of(context).reading.session;
-      final cost = session == null
-          ? TarotEconomy.readingCost
-          : TarotEconomy.costFor(session.spread);
-      final insufficient =
-          cost != null && ref.read(gemWalletServiceProvider).balance < cost;
+      // A Deep Tarot reading without active Premium says so (never a Gem
+      // message — nothing is priced in Gems any more).
+      final needsPremium = session != null &&
+          TarotEconomy.requiresPremium(session.spread) &&
+          !PremiumAccess.isActive(context) &&
+          !ref.read(deepTarotPassStatusProvider).hasPass;
       return Scaffold(
         backgroundColor: AppColors.background,
         body: TarotErrorState(
-          message: insufficient
-              ? GemsCopy.insufficient
+          message: needsPremium
+              ? PremiumCopy.accessRequired
               : (_loadError ?? TarotPolishCopy.interpretFailed),
           onRetry: () {
             setState(() {

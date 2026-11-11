@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/features/gems/widgets/oracly_live_gem_capsule.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/design_system/app_layout.dart';
 import 'package:oracly_new/features/gems/copy/gems_copy.dart';
@@ -58,7 +59,10 @@ void main() {
     expect(find.text(GemsReferenceAppBar.title), findsOneWidget);
     expect(find.text('MÜCEVHERLER'), findsOneWidget);
     expect(find.byType(GemsBalanceHero), findsOneWidget);
-    expect(find.text('—'), findsAtLeastNWidgets(2));
+    // 2026-11-10: the app-bar Gem capsule is hidden (Gem economy not
+    // surfaced); only the balance hero shows the unhydrated placeholder.
+    expect(find.byType(OraclyLiveGemCapsule), findsOneWidget);
+    expect(find.text('—'), findsOneWidget);
     expect(find.text(GemDisplay.format(0)), findsNothing);
     expect(find.text('+${GemEconomy.starterGrant}'), findsOneWidget);
     expect(

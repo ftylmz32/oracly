@@ -12,6 +12,7 @@ import 'package:oracly_new/features/tarot/services/tarot_session_interpretation_
 import '../narrative_live/phase6f1_billing_boundary_test.dart'
     show threeContrastSession;
 import '../narrative_live/phase6f_live_support.dart';
+import '../../../support/legacy_tarot_record.dart';
 import 'tarot_e2e_harness.dart';
 
 void main() {
@@ -32,6 +33,9 @@ void main() {
       ),
     );
     final live = await world.completeViaController(ctrl, first);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    // The body was PAID by an older build (20 Gems, settled): CASE C.
+    await seedLegacySettledTarot(world.storage, session.id);
     expect(world.charge.alreadyCharged(session.id), isTrue);
     // Strip provenance via JSON — pre-8.1 active session shape.
     final json = ctrl.session!.toJson()
@@ -64,7 +68,8 @@ void main() {
     ctrl2.dispose();
   });
 
-  test('old unpaid body — CASE B charges, provider=0', () async {
+  test('old unpaid body — CASE B: Premium replays it, provider=0, no debit; '
+      'a non-member gets nothing', () async {
     final world = await TarotE2eWorld.create();
     final before = world.authority.balance;
     const body = '## Summary\nLegacy unpaid snapshot.';
@@ -92,12 +97,18 @@ void main() {
     expect(ai.callCount, 0, reason: 'CASE B replays body — no provider');
     expect(settled, isNotNull);
     expect(settled!.fullInterpretation, body);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
-    expect(world.authority.balance, lessThan(before));
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, before);
     expect(
       TarotSessionInterpretationReplay.resultModeOf(ctrl.session!),
       ReadingResultMode.legacy,
     );
     ctrl.dispose();
+
+    world.premium = false;
+    final asNonMember = await world.completePaid(session, interp);
+    expect(asNonMember, isNull, reason: 'Deep Tarot body needs Premium');
+    expect(ai.callCount, 0);
+    expect(world.authority.balance, before);
   });
 }

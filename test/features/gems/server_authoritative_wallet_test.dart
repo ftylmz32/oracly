@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
+import 'package:oracly_new/core/design_system/oracly_crystal_capsule.dart';
 import 'package:oracly_new/features/gems/data/gem_wallet_store.dart';
 import 'package:oracly_new/features/gems/controllers/gem_wallet_controller.dart';
 import 'package:oracly_new/features/gems/services/gem_wallet_gateway.dart';
@@ -88,7 +89,9 @@ void main() {
     expect(ready.authoritative, isTrue);
   });
 
-  testWidgets('Gem capsule never labels missing cache as zero Gems', (
+  // 2026-11-10: the capsule is retired and renders nothing, so a missing
+  // cache can never be shown as "0" (or as a placeholder) to the user.
+  testWidgets('Gem capsule never labels missing cache as zero Gems (retired: draws nothing)', (
     tester,
   ) async {
     final controller = GemWalletController(
@@ -106,8 +109,9 @@ void main() {
       ),
     );
 
-    expect(find.text('—'), findsOneWidget);
     expect(find.text('0'), findsNothing);
+    expect(find.text('—'), findsNothing);
+    expect(find.byType(OraclyCrystalCapsule), findsNothing);
   });
 
   test(

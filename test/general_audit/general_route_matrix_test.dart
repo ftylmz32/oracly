@@ -9,7 +9,7 @@ import 'package:oracly_new/core/modules/oracly_feature_registry.dart';
 import 'package:oracly_new/core/navigation/oracly_route_generator.dart';
 import 'package:oracly_new/core/navigation/oracly_routes.dart';
 import 'package:oracly_new/features/astrology/presentation/reference/astrology_reference_screen.dart';
-import 'package:oracly_new/features/coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/companion/presentation/reference/companion_reference_screen.dart';
 import 'package:oracly_new/features/daily_message/presentation/screens/daily_message_screen.dart';
 import 'package:oracly_new/features/daily_rewards/presentation/reference/daily_rewards_reference_screen.dart';
@@ -59,7 +59,7 @@ final _matrix = <String, Type>{
   OraclyRoutes.dream: DreamReferenceScreen,
   OraclyRoutes.astrology: AstrologyReferenceScreen,
   OraclyRoutes.starMap: StarMapReferenceScreen,
-  OraclyRoutes.coffee: CoffeeV2EntryGate,
+  OraclyRoutes.coffee: CoffeeFortuneChamber,
   OraclyRoutes.palm: PalmReferenceScreen,
   OraclyRoutes.soulMate: SoulMateDrawScreen,
   OraclyRoutes.readingHistory: ReadingHistoryScreen,
@@ -133,7 +133,7 @@ void main() {
 
   group('reading operation ids on /coffee /palm /soul-mate', () {
     String? idOf(Widget w) => switch (w) {
-          CoffeeV2EntryGate(:final operationId) => operationId,
+          CoffeeFortuneChamber(:final operationId) => operationId,
           PalmReferenceScreen(:final operationId) => operationId,
           SoulMateDrawScreen(:final operationId) => operationId,
           _ => throw StateError('unexpected $w'),

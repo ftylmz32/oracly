@@ -50,6 +50,15 @@ final class YildiznameLivePersist {
         createdAtUtc: pending.createdAtUtc,
       );
     } catch (_) {
+      // The owner-scoped store refuses a save once the account switched; that
+      // is an owner change, not a retryable save — never keep the previous
+      // owner's result pending for the new account.
+      if (!snap.matches(_deps.storage)) {
+        return YildiznameLiveExecution.failure(
+          YildiznameLiveExecutionKind.ownerChanged,
+          providerCallCount: pending.providerCallCount,
+        );
+      }
       return YildiznameLiveExecution.failure(
         YildiznameLiveExecutionKind.persistencePending,
         pending: pending,

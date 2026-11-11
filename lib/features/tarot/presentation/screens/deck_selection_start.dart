@@ -1,4 +1,4 @@
-/// TAROT V2 — check gems here; spend only after a successful reading.
+/// TAROT V2 — deck confirm; Deep Tarot is gated on active Premium here.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -8,9 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers/app_providers.dart';
 import '../../../../core/first_session/first_session_intent.dart';
 import '../../../../core/navigation/oracly_navigation_service.dart';
-import '../../../gems/copy/gems_copy.dart';
-import '../../../gems/services/gem_spend_guard.dart';
-import '../../economy/tarot_economy.dart';
+import '../../economy/tarot_premium_gate.dart';
 import '../../first_session/tarot_first_reading.dart';
 import '../../../companion/services/first_reading_or_deepen.dart';
 import '../../shared/tarot_scope.dart';
@@ -48,32 +46,16 @@ abstract final class DeckSelectionStart {
       // ritual into a paid multi-card spread.
       final spreadType = scope.flow.spread;
       ref.read(selectedSpreadProvider.notifier).state = spreadType.label;
-      stage = 'gems';
-      final cost = TarotEconomy.costFor(spreadType);
-      final allowed = GemSpendGuard.ensureAffordable(
-        ref,
-        context: context,
-        cost: cost,
-      );
-      if (!allowed || !context.mounted) return false;
-      if (!await GemSpendGuard.confirmCost(
-        ref,
-        context,
-        cost: cost,
-        reason: GemsCopy.reasonTarot,
-      )) {
+      // Deep Tarot is a Premium privilege (no Gem price, no Gem confirm);
+      // the server re-checks the membership before producing the reading.
+      stage = 'premium';
+      if (!await TarotPremiumGate.allow(context, spreadType) || !context.mounted) {
         return false;
       }
-      if (!context.mounted) return false;
       stage = 'analytics';
       ref
           .read(analyticsServiceProvider)
           .logTarotStarted(spreadType: spreadType.name);
-      if (cost != null && cost > 0) {
-        ref
-            .read(analyticsServiceProvider)
-            .logGemPurchaseStarted(reason: 'tarot');
-      }
 
       stage = 'selectDeck';
       ref.read(selectedDeckProvider.notifier).state = deckId;

@@ -71,7 +71,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => OraclyL10n.bind('en'));
 
-  test('happy fiveCard — one provider, one charge', () async {
+  test('happy fiveCard — one provider, no gem charge', () async {
     final world = await TarotE2eWorld.create();
     // create() binds en — sol five fixture is ru; rebind after world init.
     OraclyL10n.bind('ru');
@@ -89,7 +89,9 @@ void main() {
     expect(content, isNotNull);
     expect(content!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(ai.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    // 2026-11-10: Premium Deep Tarot — no Gem record, no debit.
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     expect(ctrl.session!.drawnCards.length, 5);
     expect(ctrl.session!.interpretationResultMode, 'narrativeV2');
     expect(

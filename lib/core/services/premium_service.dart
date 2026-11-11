@@ -114,46 +114,76 @@ class PremiumService {
     ).reconcile();
   }
 
-  /// Google Play / App Store closed-test reviewer entitlement — entirely
-  /// separate from commerce Premium. Never reads or writes [_premium]'s
-  /// purchase credentials or active-plan state. Re-checks the stored code
-  /// against the backend every call (self-healing): a *definitive* server
-  /// denial (wrong/disabled code) clears the local flag — no client update
-  /// required to revoke reviewer access. A transient failure (network,
-  /// timeout, cold-start connectivity, unexpected response shape) must
-  /// never clear a previously-proven grant — only preserve it and retry on
-  /// the next reconcile, or a flaky connection would silently revoke a
-  /// valid reviewer on every app restart.
-  Future<bool> reviewAccessActive() async {
-    final repo = _reviewAccessRepository;
-    if (repo == null || !repo.isGrantedLocally) return false;
-    final service = _reviewAccessService;
-    if (service == null || !service.isConfigured) return repo.isGrantedLocally;
-    final code = await repo.readStoredCode();
-    if (code == null || code.isEmpty) {
-      await repo.clear();
-      return false;
-    }
-    final result = await service.activate(code);
-    if (result.granted) return true;
-    if (!result.definitive) return true;
-    if (!_reviewOwnerReady) return true;
+  /// Clock for reviewer-grant expiry (tests inject a fixed one).
+  @visibleForTesting
+  DateTime Function() reviewClock = DateTime.now;
+
+  Future<void> _clearReview(ReviewAccessRepository repo) async {
+    if (!_reviewOwnerReady) return;
     await UserLocalDataIsolation.runOwnerScopedMutation(() async {
       if (!_reviewOwnerReady) return;
       await repo.clear();
     });
-    return false;
   }
 
-  /// Submits a reviewer-entered code. On success, persists it locally so
-  /// [reviewAccessActive] can keep self-validating on every reconcile.
-  /// Returns the full [ReviewAccessResult] — not just whether it granted —
-  /// so a caller can tell a real "wrong code" denial (definitive) apart from
-  /// a transient network/server failure (not definitive) and word the
-  /// message honestly instead of always saying the code is wrong. Also
-  /// reports non-definitive if the server said yes but the client could not
-  /// actually persist it — telling the UI success in that case would not
-  /// survive an app restart.
+  /// Google Play / App Store reviewer entitlement — entirely separate from
+  /// commerce Premium; never reads or writes [_premium]'s purchase
+  /// credentials or active-plan state, so its end never affects a purchase.
+  ///
+  /// Lifecycle (server-authoritative, no code re-sent):
+  /// * no local grant, or a grant recorded for another account → false;
+  /// * locally known expiry passed → cleared, false (works offline);
+  /// * `GET /status` active → expiry refreshed, true;
+  /// * `GET /status` definitive inactive (none / expired / revoked /
+  ///   disabled / not_configured) → cleared, false;
+  /// * unknown (network, 503, 401, 429, older backend) → keeps ONLY an
+  ///   already-proven, unexpired grant; never creates or extends one.
+  Future<bool> reviewAccessActive() async {
+    final repo = _reviewAccessRepository;
+    if (repo == null || !repo.isGrantedLocally) return false;
+    if (!repo.belongsToCurrentOwner) {
+      await _clearReview(repo);
+      return false;
+    }
+    final nowMs = reviewClock().millisecondsSinceEpoch;
+    final knownExpiry = await repo.readExpiresAtMs();
+    if (knownExpiry != null && nowMs >= knownExpiry) {
+      await _clearReview(repo);
+      return false;
+    }
+    await repo.forgetLegacyCode();
+    final keptOnUnknown = knownExpiry != null && nowMs < knownExpiry;
+    final service = _reviewAccessService;
+    if (service == null || !service.isConfigured) return keptOnUnknown;
+
+    final status = await service.status();
+    if (status.active && status.expiresAtMs != null) {
+      if (nowMs >= status.expiresAtMs!) {
+        await _clearReview(repo);
+        return false;
+      }
+      if (_reviewOwnerReady) {
+        await UserLocalDataIsolation.runOwnerScopedMutation(() async {
+          if (!_reviewOwnerReady) return;
+          await repo.confirmActive(expiresAtMs: status.expiresAtMs!);
+        });
+      }
+      return true;
+    }
+    if (status.definitive) {
+      await _clearReview(repo);
+      return false;
+    }
+    return keptOnUnknown;
+  }
+
+  /// Submits a reviewer-entered code — the ONLY time a code is sent. On
+  /// success persists the grant's server expiry (never the code). Returns the
+  /// full [ReviewAccessResult] so a caller can tell a real "wrong code"
+  /// denial (definitive) apart from a transient failure (not definitive).
+  /// Reports non-definitive when the server said yes but gave no expiry
+  /// (older backend) or the client could not persist it — the UI must not
+  /// claim a grant that would not survive a restart or never end.
   Future<ReviewAccessResult> activateReviewAccessResult(String code) async {
     final service = _reviewAccessService;
     final repo = _reviewAccessRepository;
@@ -162,13 +192,18 @@ class PremiumService {
     }
     final result = await service.activate(code);
     if (!result.granted) return result;
+    final expiresAtMs = result.expiresAtMs;
+    if (expiresAtMs == null ||
+        expiresAtMs <= reviewClock().millisecondsSinceEpoch) {
+      return ReviewAccessResult.denied('expiry_unknown', definitive: false);
+    }
     if (!_reviewOwnerReady) {
       return ReviewAccessResult.denied('owner_changed', definitive: false);
     }
     final persisted = await UserLocalDataIsolation.runOwnerScopedMutation(
       () async {
         if (!_reviewOwnerReady) return false;
-        return repo.markGranted(code);
+        return repo.markGranted(expiresAtMs: expiresAtMs);
       },
     );
     if (!persisted) {

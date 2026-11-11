@@ -324,59 +324,77 @@ void main() {
     expect(transport.featureWideRecoveries, isEmpty);
   });
 
-  group('acceleration (server-owned economy)', () {
-    test('BH/BK/BM quote from server; accelerates the bound op; balance forwarded',
+  // 2026-11-10: Gem acceleration is retired. A waiting V3 operation is never
+  // quoted, never accelerated and never debited; it is simply observed until
+  // the server finishes it. (Replaces the former BH/BI/BJ/BL Gem contract.)
+  group('no Gem acceleration (retired economy)', () {
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    test('BH/BK/BM: a waiting V3 op gets no quote, no CTA and no accelerate call',
         () async {
       final c = build();
       final opId = await submitThree(c);
-      await waitFor(() => c.canAccelerate);
-      expect(c.accelerationCost, 10);
+      await settle();
+      expect(c.accelerationCost, isNull);
+      expect(c.canAccelerate, isFalse);
       await c.accelerateWaiting();
-      expect(backend.accelerationDebitCount, 1);
-      expect(backend.authoritativeBalance, 85);
-      expect(balances, contains(85));
-      final post = transport.calls.lastWhere(
-        (c) => c.method == 'POST' && c.path.endsWith('/accelerate'),
+      expect(backend.accelerationQuoteCalls, 0);
+      expect(backend.accelerationCalls, 0);
+      expect(backend.accelerationDebitCount, 0);
+      expect(balances, isEmpty);
+      expect(
+        transport.calls.where((call) => call.path.endsWith('/accelerate')),
+        isEmpty,
       );
-      expect(post.path, '/v1/reading-operations/$opId/accelerate');
+      expect(c.operationId, opId);
       expect(transport.featureWideRecoveries, isEmpty);
     });
 
-    test('BI priceChanged: no auto retry, no debit', () async {
+    test('BI: a server-side Gem price change never reaches the user', () async {
       final c = build();
       await submitThree(c);
-      await waitFor(() => c.canAccelerate);
       backend.coffeeAccelerationCost = 12;
+      await settle();
       await c.accelerateWaiting();
-      expect(c.accelerationError, ReadingLiveCopy.priceChanged);
-      expect(c.accelerationCost, 12);
-      expect(backend.accelerationCalls, 1);
+      expect(c.accelerationError, isNull);
+      expect(c.accelerationCost, isNull);
+      expect(backend.accelerationCalls, 0);
       expect(backend.accelerationDebitCount, 0);
     });
 
-    test('BJ insufficient gems: explicit error, no fake success', () async {
+    test('BJ: an empty Gem balance never blocks or errors the reading', () async {
       final c = build();
       await submitThree(c);
-      await waitFor(() => c.canAccelerate);
       backend.accelerationInsufficient = true;
+      await settle();
       await c.accelerateWaiting();
-      expect(c.accelerationError, ReadingLiveCopy.insufficient);
+      expect(c.accelerationError, isNull);
       expect(backend.accelerationDebitCount, 0);
-      expect(c.reading, isNull);
+      expect(c.reading, isNull); // still honestly waiting, no fake success
     });
 
-    test('BL active V3 stays acceleratable with the rollout flag OFF', () async {
+    test('BL: an active V3 op is still observed after restart with the flag OFF',
+        () async {
       final c = build();
-      await submitThree(c);
+      final opId = await submitThree(c);
       allowed = false;
       c.dispose();
       controllers.remove(c);
       final restarted = build();
       await restarted.boot();
       expect(restarted.stage, CoffeeV3FlowStage.activeObserving);
-      await waitFor(() => restarted.canAccelerate);
-      await restarted.accelerateWaiting();
-      expect(backend.accelerationDebitCount, 1);
+      expect(restarted.canAccelerate, isFalse);
+      backend.completeServerSide(opId,
+          resultId: 'coffee-m2-no-gems', result: m2PublicV1Result(_overall));
+      final again = build();
+      await again.boot();
+      await waitFor(() => again.reading != null);
+      expect(again.reading?.overall, _overall);
+      expect(backend.accelerationDebitCount, 0);
     });
   });
 

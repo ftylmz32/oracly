@@ -94,11 +94,16 @@ void main() {
       expect(wallet.balance, GemEconomy.starterGrant);
       expect(storage.getBool(GemStarterGrant.flagKey), isNot(true));
 
+      // Retired grant (2026-11-10): never re-asks, never touches the
+      // existing (older-build) credit.
       final starter = GemStarterGrant(wallet, storage);
       expect(await starter.ensureOnce(), isFalse);
       expect(wallet.balance, GemEconomy.starterGrant);
-      expect(storage.getBool(GemStarterGrant.flagKey), isTrue);
       expect(await starter.ensureOnce(), isFalse);
+      // The server route stays idempotent for older builds: no double credit.
+      await wallet.claimStarter(idempotencyKey: GemStarterGrant.operationId);
+      expect(wallet.balance, GemEconomy.starterGrant);
+      expect(authority.balance, GemEconomy.starterGrant);
     },
   );
 
@@ -244,15 +249,20 @@ void main() {
     () async {
       final authority = FakeGemAuthority();
       final wallet = authority.wallet(storage);
+      // An older build already received the server starter credit.
+      await wallet.claimStarter(idempotencyKey: GemStarterGrant.operationId);
+      expect(wallet.balance, GemEconomy.starterGrant);
       final starter = GemStarterGrant(wallet, storage);
-      expect(await starter.ensureOnce(), isTrue);
       expect(await starter.ensureOnce(), isFalse);
 
       await UserLocalDataWipe.run(storage, secureStorage: secure);
 
       final afterWipe = GemStarterGrant(wallet, storage);
       expect(await afterWipe.ensureOnce(), isFalse);
+      // Even an older build re-asking after the wipe gets no second credit.
+      await wallet.claimStarter(idempotencyKey: GemStarterGrant.operationId);
       expect(wallet.balance, GemEconomy.starterGrant);
+      expect(authority.balance, GemEconomy.starterGrant);
     },
   );
 

@@ -22,6 +22,7 @@ import 'package:oracly_new/core/storage/in_memory_secure_storage.dart';
 import 'package:oracly_new/features/ai/production/ai_outcome.dart';
 import 'package:oracly_new/features/gems/data/gem_wallet_store.dart';
 import 'package:oracly_new/features/gems/data/paid_ai_operation_store.dart';
+import 'package:oracly_new/features/gems/models/paid_ai_operation.dart';
 import 'package:oracly_new/features/gems/services/gem_wallet_gateway.dart';
 import 'package:oracly_new/features/gems/services/gem_wallet_service.dart';
 import 'package:oracly_new/features/gems/services/paid_ai_operation_id.dart';
@@ -42,6 +43,8 @@ import 'package:oracly_new/features/tarot/presentation/widgets/ai_reading/ai_rea
 import 'package:oracly_new/features/tarot/services/tarot_interpretation_service.dart';
 import 'package:oracly_new/features/tarot/services/tarot_reading_load_path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/legacy_tarot_record.dart';
 
 import '../../support/fake_gem_authority.dart';
 import '../../support/test_path_provider.dart';
@@ -153,7 +156,7 @@ class _Device {
   }
 
   Future<({FakeGemAuthority server, _Transport transport, GemWalletService wallet, TarotReadingCharge charge})>
-      gems(int balance) async {
+      gems(int balance, {bool premium = true}) async {
     final server = FakeGemAuthority(balance: balance);
     final transport = _Transport(server);
     final wallet = GemWalletService(
@@ -165,7 +168,7 @@ class _Device {
       server: server,
       transport: transport,
       wallet: wallet,
-      charge: TarotReadingCharge(wallet, storage),
+      charge: TarotReadingCharge(wallet, storage, premiumActive: () => premium),
     );
   }
 
@@ -280,24 +283,28 @@ void main() {
       expect(g.server.requests, requestsBefore);
       expect(device.paidOpsRaw(), opsBefore);
       expect(g.wallet.balance, balanceBefore);
-      expect(g.server.balance, 20);
+      expect(g.server.balance, 40, reason: 'Deep Tarot never debits Gems');
     });
 
-    test('Tarot lost-settle recovery never touches Premium state or the '
-        'Premium verifier', () async {
+    // 2026-11-10: a Premium Deep Tarot reading sends no settle at all, so
+    // the former lost-settle path cannot occur; delivery must still never
+    // touch Premium state or the verifier.
+    test('Premium Deep Tarot delivery (no settle) never touches Premium state '
+        'or the Premium verifier', () async {
       final device = await _Device.create();
       final premium = await device.verifiedSubscriber('user-a');
       final verifier = _Verifier(PremiumVerifyResult.active('ok'));
       final g = await device.gems(20);
       final session = threeContrastSession(id: 'wave17_cross_b');
 
-      g.transport.loseNextSettleResponse = true;
-      expect(await device.openTarot(session, g.charge), isNull);
-      final recovered = await device.openTarot(session, g.charge);
+      g.transport.loseNextSettleResponse = true; // would only bite a settle
+      final delivered = await device.openTarot(session, g.charge);
+      final reopened = await device.openTarot(session, g.charge);
 
-      expect(recovered, isNotNull);
-      expect(g.server.balance, 0);
-      expect(g.transport.settlePosts, 2);
+      expect(delivered, isNotNull);
+      expect(reopened, isNotNull);
+      expect(g.server.balance, 20);
+      expect(g.transport.settlePosts, 0);
       expect(verifier.calls, 0);
       expect(await premium.isPremiumActive(), isTrue);
       expect(premium.wasAuthoritativelyVerified, isTrue);
@@ -313,11 +320,16 @@ void main() {
     await device.verifiedSubscriber('user-a');
     final a = await device.gems(20);
     final session = threeContrastSession(id: 'wave17_switch');
-    a.transport.loseNextSettleResponse = true;
-    expect(await device.openTarot(session, a.charge), isNull);
+    // user-a's device still carries a payment record from an OLDER build
+    // (settle response lost); the new build never creates one.
+    await seedLegacySettledTarot(
+      device.storage,
+      session.id,
+      status: PaidAiOperationStatus.providerOk,
+    );
     final opId = PaidAiOperationId.fromExisting('tarot', session.id);
     expect(PaidAiOperationStore(device.storage).byId(opId), isNotNull,
-        reason: 'user-a holds a recoverable payment record');
+        reason: 'user-a holds a legacy payment record');
 
     await UserLocalDataIsolation(device.storage, secureStorage: device.secure)
         .onSignedIn('user-b');
@@ -329,11 +341,12 @@ void main() {
     expect(asB.wasAuthoritativelyVerified, isFalse);
     expect(await asB.readPurchaseCredentials(), isNull);
 
-    final b = await device.gems(0);
+    final b = await device.gems(0, premium: false);
     expect(await device.openTarot(session, b.charge), isNull);
     expect(b.transport.settlePosts, 0,
         reason: 'no record → no recovery attempt for user-b');
     expect(b.server.balance, 0);
-    expect(a.server.balance, 0, reason: 'user-a still charged exactly once');
+    expect(a.server.balance, 20, reason: 'the new build never debits user-a');
+    expect(a.transport.settlePosts, 0);
   });
 }

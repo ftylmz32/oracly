@@ -1,8 +1,10 @@
 /// Review access must survive a fresh PremiumService/PremiumStatusController
 /// instance built on the SAME underlying storage — simulating an app
 /// restart (or adb install -r, which preserves app data on Android) without
-/// re-entering the reviewer code. Reproduces the reported bug: activation
-/// succeeded in one session, but a fresh session showed isPremium=false.
+/// re-entering the reviewer code.
+///
+/// 2026-11-11: the code is sent ONLY on first activation. Every later check
+/// is `GET /v1/review-access/status`; the local expiry is the offline bound.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,22 +14,33 @@ import 'package:oracly_new/core/data/repositories/mock_user_repository.dart';
 import 'package:oracly_new/core/data/repositories/review_access_repository.dart';
 import 'package:oracly_new/core/services/premium_service.dart';
 import 'package:oracly_new/core/storage/in_memory_secure_storage.dart';
+import 'package:oracly_new/core/storage/premium_credential_keys.dart';
 import 'package:oracly_new/core/storage/secure_storage.dart';
 import 'package:oracly_new/features/premium/controllers/premium_status_controller.dart';
 import 'package:oracly_new/features/premium/models/premium_entitlement_state.dart';
 import 'package:oracly_new/features/premium/models/review_access_result.dart';
+import 'package:oracly_new/features/premium/models/review_access_status.dart';
 import 'package:oracly_new/features/premium/services/review_access_service.dart';
 import 'package:oracly_new/features/premium/services/unavailable_premium_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Server behavior is controlled per test — a real activate() call over the
-/// network, distinguishing definitive denial from transient failure exactly
-/// like the real HttpReviewAccessService.
-class _ScriptedReviewAccessService implements ReviewAccessService {
-  _ScriptedReviewAccessService(this._respond);
+final _expiry = DateTime.utc(2099).millisecondsSinceEpoch;
 
-  final ReviewAccessResult Function(String code) _respond;
+/// Server behaviour is scripted per session.
+class _ScriptedReviewAccessService implements ReviewAccessService {
+  _ScriptedReviewAccessService({
+    ReviewAccessResult Function(String code)? onActivate,
+    ReviewAccessStatus Function()? onStatus,
+  }) : _activate = onActivate ??
+           ((code) => code == 'PLAY-REVIEW-1'
+               ? ReviewAccessResult.granted(expiresAtMs: _expiry)
+               : ReviewAccessResult.denied('invalid_code')),
+       _status = onStatus ?? (() => ReviewAccessStatus.active(_expiry));
+
+  final ReviewAccessResult Function(String code) _activate;
+  final ReviewAccessStatus Function() _status;
   int activateCalls = 0;
+  int statusCalls = 0;
 
   @override
   bool get isConfigured => true;
@@ -35,28 +48,34 @@ class _ScriptedReviewAccessService implements ReviewAccessService {
   @override
   Future<ReviewAccessResult> activate(String code) async {
     activateCalls += 1;
-    return _respond(code);
+    return _activate(code);
+  }
+
+  @override
+  Future<ReviewAccessStatus> status() async {
+    statusCalls += 1;
+    return _status();
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// Simulates the app process restarting: SAME persisted storage (the
-  /// SharedPreferences mock backing survives within one test, and a real
-  /// device's SharedPreferences/EncryptedSharedPreferences survive process
-  /// restart and `adb install -r`), but brand-new repository/service/
-  /// PremiumService/PremiumStatusController object graph — exactly what
-  /// `main.dart` constructs fresh on every cold start.
-  Future<PremiumStatusController> freshSessionOn(
+  /// Simulates an app process restart: SAME persisted storage, brand-new
+  /// repository/service/PremiumService/PremiumStatusController graph.
+  Future<(PremiumStatusController, _ScriptedReviewAccessService)> freshSessionOn(
     LocalStorage storage,
     SecureStorage secure, {
-    required ReviewAccessResult Function(String code) serverResponse,
+    ReviewAccessResult Function(String code)? onActivate,
+    ReviewAccessStatus Function()? onStatus,
   }) async {
     final premium = MockPremiumRepository(storage, secureStorage: secure);
     final users = MockUserRepository(storage);
     final reviewRepo = ReviewAccessRepository(storage, secureStorage: secure);
-    final reviewService = _ScriptedReviewAccessService(serverResponse);
+    final reviewService = _ScriptedReviewAccessService(
+      onActivate: onActivate,
+      onStatus: onStatus,
+    );
     final controller = PremiumStatusController(
       PremiumService(
         premium,
@@ -68,144 +87,115 @@ void main() {
       ),
     );
     await controller.load();
-    return controller;
+    return (controller, reviewService);
   }
 
-  test(
-    'activate → persist → fresh controller/service instance → reconcile → isPremium true',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = LocalStorage(await SharedPreferences.getInstance());
-      final secure = InMemorySecureStorage();
+  Future<(LocalStorage, SecureStorage)> device() async {
+    SharedPreferences.setMockInitialValues({});
+    return (
+      LocalStorage(await SharedPreferences.getInstance()),
+      InMemorySecureStorage(),
+    );
+  }
 
-      // Session 1: activation.
-      final session1 = await freshSessionOn(
+  test('activate → restart → status confirms → Premium, and the code is never re-sent', () async {
+    final (storage, secure) = await device();
+    final (session1, _) = await freshSessionOn(storage, secure);
+    expect(await session1.activateReviewAccess('PLAY-REVIEW-1'), isTrue);
+    expect(session1.isPremium, isTrue);
+    expect(await secure.read(PremiumCredentialKeys.reviewAccessCode), isNull,
+        reason: 'the code is never stored');
+
+    final (session2, server2) = await freshSessionOn(storage, secure);
+    expect(session2.isPremium, isTrue);
+    expect(session2.isReviewAccessActive, isTrue);
+    expect(server2.activateCalls, 0, reason: 'later checks never activate');
+    expect(server2.statusCalls, greaterThan(0));
+  });
+
+  test('revoked server-side → fresh instance → not Premium, local grant cleared', () async {
+    final (storage, secure) = await device();
+    final (session1, _) = await freshSessionOn(storage, secure);
+    expect(await session1.activateReviewAccess('PLAY-REVIEW-1'), isTrue);
+
+    final (session2, _) = await freshSessionOn(
+      storage,
+      secure,
+      onStatus: () => ReviewAccessStatus.inactive('revoked'),
+    );
+    expect(session2.isPremium, isFalse);
+    expect(session2.isReviewAccessActive, isFalse);
+    expect(ReviewAccessRepository(storage, secureStorage: secure).isGrantedLocally, isFalse);
+  });
+
+  test('commerce inactive + valid review grant on a fresh instance → Premium', () async {
+    final (storage, secure) = await device();
+    final (session1, _) = await freshSessionOn(storage, secure);
+    await session1.activateReviewAccess('PLAY-REVIEW-1');
+
+    final (session2, _) = await freshSessionOn(storage, secure);
+    expect(session2.entitlement.allowsPremiumFeatures, isFalse);
+    expect(session2.isPremium, isTrue);
+  });
+
+  test('no stored review access → unchanged free behaviour, no server call', () async {
+    final (storage, secure) = await device();
+    final (session, server) = await freshSessionOn(storage, secure);
+    expect(session.isPremium, isFalse);
+    expect(session.isReviewAccessActive, isFalse);
+    expect(server.statusCalls, 0);
+    expect(server.activateCalls, 0);
+  });
+
+  test('transient status failure keeps an already-proven, unexpired grant; a definitive answer still wins', () async {
+    final (storage, secure) = await device();
+    final (session1, _) = await freshSessionOn(storage, secure);
+    expect(await session1.activateReviewAccess('PLAY-REVIEW-1'), isTrue);
+
+    for (final reason in ['network_or_parse', 'http_503', 'http_401', 'http_404']) {
+      final (session, _) = await freshSessionOn(
         storage,
         secure,
-        serverResponse: (code) => code == 'PLAY-REVIEW-1'
-            ? ReviewAccessResult.granted()
-            : ReviewAccessResult.denied('invalid_code'),
+        onStatus: () => ReviewAccessStatus.unknown(reason),
       );
-      final granted = await session1.activateReviewAccess('PLAY-REVIEW-1');
-      expect(granted, isTrue);
-      expect(session1.isPremium, isTrue);
+      expect(session.isPremium, isTrue, reason: reason);
+    }
 
-      // "App restart": brand-new controller/service/repository objects,
-      // same underlying storage, reviewer code never re-entered.
-      final session2 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => code == 'PLAY-REVIEW-1'
-            ? ReviewAccessResult.granted()
-            : ReviewAccessResult.denied('invalid_code'),
-      );
-      expect(session2.isPremium, isTrue);
-      expect(session2.isReviewAccessActive, isTrue);
-    },
-  );
+    final (session3, _) = await freshSessionOn(
+      storage,
+      secure,
+      onStatus: () => ReviewAccessStatus.inactive('expired'),
+    );
+    expect(session3.isPremium, isFalse);
+  });
 
-  test(
-    'invalid/revoked stored review access → reconcile on a fresh instance → isPremium false',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = LocalStorage(await SharedPreferences.getInstance());
-      final secure = InMemorySecureStorage();
+  test('legacy local flag from an older build (stored code, no expiry): code deleted, '
+      'never Premium on a transient failure, adopted only when the server confirms', () async {
+    final (storage, secure) = await device();
+    await storage.setBool(ReviewAccessRepository.grantedKey, true);
+    await secure.write(PremiumCredentialKeys.reviewAccessCode, 'OLD-CODE');
 
-      final session1 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.granted(),
-      );
-      expect(await session1.activateReviewAccess('PLAY-REVIEW-1'), isTrue);
+    final (offline, server) = await freshSessionOn(
+      storage,
+      secure,
+      onStatus: () => ReviewAccessStatus.unknown('network_or_parse'),
+    );
+    expect(offline.isPremium, isFalse, reason: 'no known expiry → never assumed');
+    expect(server.activateCalls, 0, reason: 'the legacy code is never re-sent');
+    expect(await secure.read(PremiumCredentialKeys.reviewAccessCode), isNull);
 
-      // Operator disabled the code server-side — a definitive denial.
-      final session2 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) =>
-            ReviewAccessResult.denied('invalid_code'),
-      );
-      expect(session2.isPremium, isFalse);
-      expect(session2.isReviewAccessActive, isFalse);
-    },
-  );
+    final (online, _) = await freshSessionOn(storage, secure);
+    expect(online.isPremium, isTrue);
+    expect(
+      await ReviewAccessRepository(storage, secureStorage: secure).readExpiresAtMs(),
+      _expiry,
+    );
+  });
 
-  test(
-    'commerce inactive + valid stored review access, fresh instance → isPremium true',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = LocalStorage(await SharedPreferences.getInstance());
-      final secure = InMemorySecureStorage();
-      final session1 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.granted(),
-      );
-      await session1.activateReviewAccess('PLAY-REVIEW-1');
-
-      // Fresh instance; UnavailablePremiumPurchase means commerce is
-      // permanently non-configured/inactive here — review access must
-      // still win.
-      final session2 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.granted(),
-      );
-      expect(session2.entitlement.allowsPremiumFeatures, isFalse);
-      expect(session2.isPremium, isTrue);
-    },
-  );
-
-  test(
-    'no stored review access on a fresh instance → unchanged normal (free) behavior',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = LocalStorage(await SharedPreferences.getInstance());
-      final secure = InMemorySecureStorage();
-
-      final session = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.denied('invalid_code'),
-      );
-      expect(session.isPremium, isFalse);
-      expect(session.isReviewAccessActive, isFalse);
-    },
-  );
-
-  test(
-    'transient revalidation failure on restart does NOT wipe a previously '
-    'valid grant (the actual fix for the reported bug)',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = LocalStorage(await SharedPreferences.getInstance());
-      final secure = InMemorySecureStorage();
-
-      final session1 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.granted(),
-      );
-      expect(await session1.activateReviewAccess('PLAY-REVIEW-1'), isTrue);
-
-      // Cold-start connectivity not ready yet / transient network failure —
-      // NOT a definitive "the code is wrong" answer.
-      final session2 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) =>
-            ReviewAccessResult.denied('network_or_parse', definitive: false),
-      );
-      expect(session2.isPremium, isTrue);
-      expect(session2.isReviewAccessActive, isTrue);
-
-      // And once the network is back, a real definitive denial still works.
-      final session3 = await freshSessionOn(
-        storage,
-        secure,
-        serverResponse: (code) => ReviewAccessResult.denied('invalid_code'),
-      );
-      expect(session3.isPremium, isFalse);
-    },
-  );
+  test('entitlement state for the review grant stays separate from commerce', () async {
+    final (storage, secure) = await device();
+    final (session, _) = await freshSessionOn(storage, secure);
+    await session.activateReviewAccess('PLAY-REVIEW-1');
+    expect(session.entitlement, isNot(PremiumEntitlementState.active));
+  });
 }

@@ -5,13 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/config/app_environment.dart';
 import 'package:oracly_new/core/config/environment_config.dart';
+import 'package:oracly_new/core/config/oracly_runtime_config.dart';
 
 void main() {
   test('production defaults to HTTPS API host', () {
-    final cfg = EnvironmentConfig.fromEnv({
-      'APP_ENV': 'production',
-    });
+    final cfg = EnvironmentConfig.fromEnv({'APP_ENV': 'production'});
     expect(cfg.environment, AppEnvironment.production);
+    expect(cfg.apiBaseUrl, OraclyRuntimeConfig.internalBackendBaseUrl);
     expect(cfg.apiBaseUrl, startsWith('https://'));
     expect(cfg.apiBaseUrl.contains('localhost'), isFalse);
   });
@@ -21,7 +21,7 @@ void main() {
       'APP_ENV': 'production',
       'API_BASE_URL': 'http://127.0.0.1:8080',
     });
-    expect(cfg.apiBaseUrl, 'https://api.oracly.app');
+    expect(cfg.apiBaseUrl, OraclyRuntimeConfig.internalBackendBaseUrl);
   });
 
   test('development may keep localhost', () {

@@ -15,6 +15,7 @@ import 'package:oracly_new/features/premium/models/premium_purchase_credentials.
 import 'package:oracly_new/features/premium/models/premium_purchase_result.dart';
 import 'package:oracly_new/features/premium/models/premium_verify_result.dart';
 import 'package:oracly_new/features/premium/models/review_access_result.dart';
+import 'package:oracly_new/features/premium/models/review_access_status.dart';
 import 'package:oracly_new/features/premium/services/premium_entitlement_verifier.dart';
 import 'package:oracly_new/features/premium/services/premium_purchase_port.dart';
 import 'package:oracly_new/features/premium/services/review_access_service.dart';
@@ -60,8 +61,21 @@ class _ConfiguredPort implements PremiumPurchasePort {
 class _FakeReviewAccessService implements ReviewAccessService {
   String? validCode = 'PLAY-REVIEW-1';
   int activateCalls = 0;
+  int statusCalls = 0;
   bool networkFailureNext = false;
+  bool serverActive = false;
   final submittedCodes = <String>[];
+  static final expiry = DateTime.utc(2099).millisecondsSinceEpoch;
+
+  /// Server-side state: disabled when the operator removed the code.
+  @override
+  Future<ReviewAccessStatus> status() async {
+    statusCalls += 1;
+    if (validCode == null) return ReviewAccessStatus.inactive('disabled');
+    return serverActive
+        ? ReviewAccessStatus.active(expiry)
+        : ReviewAccessStatus.inactive('none');
+  }
 
   @override
   bool get isConfigured => true;
@@ -75,7 +89,8 @@ class _FakeReviewAccessService implements ReviewAccessService {
       return ReviewAccessResult.denied('network_or_parse', definitive: false);
     }
     if (validCode != null && code == validCode) {
-      return ReviewAccessResult.granted();
+      serverActive = true;
+      return ReviewAccessResult.granted(expiresAtMs: expiry);
     }
     return ReviewAccessResult.denied('invalid_code');
   }

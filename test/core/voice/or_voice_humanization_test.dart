@@ -70,14 +70,31 @@ void main() {
     final speakIndex = source.indexOf('await _output.speakIfVoice');
     expect(notifyIndex, greaterThan(-1));
     expect(speakIndex, greaterThan(notifyIndex));
+    // The send path guards with stillThisAccount(), which is the old
+    // disposed/generation check plus the account speech boundary.
     expect(
       source.substring(notifyIndex, speakIndex),
-      contains('if (_disposed || token != _sendGeneration) return;'),
+      contains('if (!stillThisAccount()) return;'),
     );
+    final guard = RegExp(
+      r'bool stillThisAccount\(\) =>([^;]*);',
+    ).firstMatch(source)?.group(1);
+    expect(guard, isNotNull);
+    expect(guard, contains('!_disposed'));
+    expect(guard, contains('token == _sendGeneration'));
+    expect(guard, contains('speechBoundary'));
     expect(source.contains('OrSpeechProsody'), isFalse);
+    // speakIfVoice lives in the controller's `part` file since the grant fix.
     final output = File(
-      'lib/features/companion/controllers/companion_output_controller.dart',
+      'lib/features/companion/controllers/companion_output_speech.dart',
     ).readAsStringSync();
-    expect(output.contains('Future<void>.delayed(Duration.zero)'), isTrue);
+    expect(output.startsWith("part of 'companion_output_controller.dart';"),
+        isTrue);
+    final speak = output.indexOf('Future<void> speakIfVoice(');
+    expect(speak, greaterThan(-1));
+    expect(
+      output.indexOf('Future<void>.delayed(Duration.zero)', speak),
+      greaterThan(speak),
+    );
   });
 }

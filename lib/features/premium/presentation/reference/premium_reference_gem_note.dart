@@ -19,7 +19,8 @@ class PremiumReferenceGemNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cost = TarotEconomy.readingCost;
-    if (cost <= 0) return const SizedBox.shrink();
+    // Gem economy retired from Premium; no Gem promise on the plan screen.
+    if (!GemEconomy.surfaced || cost <= 0) return const SizedBox.shrink();
     return OraclyPressable(
       onTap: () => OraclyNavigationService.openGems(context),
       child: Semantics(

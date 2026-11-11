@@ -42,7 +42,8 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('ASTROLOJİ'), findsOneWidget);
-        expect(find.text('—'), findsOneWidget);
+        // 2026-11-10: the Gem capsule is hidden (Gem economy not surfaced).
+        expect(find.text('—'), findsNothing);
         expect(find.text(GemDisplay.format(0)), findsNothing);
         expect(find.text('Koç'), findsWidgets);
         expect(find.text('Boğa'), findsOneWidget);

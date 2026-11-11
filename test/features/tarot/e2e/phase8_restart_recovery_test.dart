@@ -17,7 +17,7 @@ import 'tarot_e2e_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('RESTART F — paid before journal: provider=0 same body', () async {
+  test('RESTART F — Premium result before journal: provider=0 same body', () async {
     final world = await TarotE2eWorld.create(gems: 100);
     final paidBody = cloneSolThreeForEmptySession();
     final firstAi = ScriptedNarrativeAi([AiOutcome.success(paidBody)]);
@@ -36,7 +36,7 @@ void main() {
     expect(live, isNotNull);
     expect(live!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(firstAi.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(firstCtrl.session!.interpretation, isNotNull);
     expect(firstCtrl.session!.interpretationResultMode, 'narrativeV2');
     expect(firstCtrl.session!.interpretationSource, isNotNull);
@@ -63,9 +63,10 @@ void main() {
 
     final restored =
         await world.completeViaController(secondCtrl, secondInterp);
-    expect(secondAi.callCount, 0, reason: 'PAID-RESULT RESTART REPLAY');
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(secondAi.callCount, 0, reason: 'RESULT RESTART REPLAY');
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(world.authority.balance, walletAfterPay);
+    expect(world.authority.balance, 100);
     expect(restored, isNotNull);
     expect(restored!.fullInterpretation, paidProse);
     expect(restored.fullInterpretation, isNot(contains('MUTANT_')));
@@ -77,7 +78,7 @@ void main() {
     secondCtrl.dispose();
   });
 
-  test('RESTART E — unpaid snapshot: provider=0 then charge once', () async {
+  test('RESTART E — unsettled snapshot: provider=0, replayed, no debit', () async {
     final world = await TarotE2eWorld.create(gems: 100);
     final body = cloneSolThreeForEmptySession();
     final firstAi = ScriptedNarrativeAi([AiOutcome.success(body)]);
@@ -113,7 +114,8 @@ void main() {
     expect(throwAi.callCount, 0);
     expect(settled, isNotNull);
     expect(settled!.fullInterpretation, prose);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     secondCtrl.dispose();
   });
 

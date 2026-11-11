@@ -101,7 +101,7 @@ void main() {
     ctrl2.dispose();
   });
 
-  test('RESTART D — all drawn no result; no redraw; one charge on resume', () async {
+  test('RESTART D — all drawn no result; no redraw; resume delivers, no debit', () async {
     final world = await TarotE2eWorld.create();
     final session = threeContrastSession(id: 'e2e_restart_d');
     final ai = ScriptedNarrativeAi([
@@ -132,7 +132,8 @@ void main() {
     final content = await world.completeViaController(ctrl2, interp2);
     expect(content, isNotNull);
     expect(ai2.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     expect(ctrl2.session!.drawnCards, hasLength(3));
     ctrl2.dispose();
   });

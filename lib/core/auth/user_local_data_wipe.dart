@@ -301,6 +301,10 @@ abstract final class UserLocalDataWipe {
       () => removeKey(ReviewAccessRepository.grantedKey),
     );
     await step(
+      ReviewAccessRepository.ownerKey,
+      () => removeKey(ReviewAccessRepository.ownerKey),
+    );
+    await step(
       TarotLocalDataSource.historyKey,
       () => clearList(TarotLocalDataSource.historyKey),
     );

@@ -1,4 +1,4 @@
-/// P0 — starter gems + consistent first-session tarot entry.
+/// P0 — first-session tarot entry (starter gems retired 2026-11-10).
 library;
 
 import 'package:flutter/material.dart';
@@ -36,52 +36,64 @@ void main() {
     starter = GemStarterGrant(wallet, storage);
   });
 
-  test('new user receives exactly one starter grant of 20', () async {
-    expect(GemEconomy.starterGrant, 20);
-    expect(TarotEconomy.readingCost, 20);
+  // 2026-11-10: the Gem economy is no longer surfaced, so new users get NO
+  // starter Gems and no starter request is ever sent. The first reading is
+  // the free one-card tarot, which needs neither Gems nor Premium.
+  test('new user receives no starter grant, and the first reading is free',
+      () async {
+    expect(GemEconomy.surfaced, isFalse);
+    expect(TarotEconomy.readingCost, 0);
     expect(TarotEconomy.costFor(TarotFirstReading.spread), isNull);
-    expect(await starter.ensureOnce(), isTrue);
-    expect(wallet.balance, 20);
+    expect(TarotEconomy.isFree(TarotFirstReading.spread), isTrue);
     expect(await starter.ensureOnce(), isFalse);
-    expect(wallet.balance, 20);
+    expect(wallet.balance, 0);
+    expect(await starter.ensureOnce(), isFalse);
+    expect(wallet.balance, 0);
+    expect(authority.balance, 0, reason: 'server never credited a starter');
   });
 
-  test('restart does not grant starter gems again', () async {
+  test('restart does not grant starter gems either', () async {
     await starter.ensureOnce();
     final restarted = GemStarterGrant(
       authority.wallet(storage),
       storage,
     );
-    expect(restarted.alreadyGranted, isTrue);
+    expect(restarted.alreadyGranted, isFalse);
     expect(await restarted.ensureOnce(), isFalse);
-    expect(restarted.alreadyGranted, isTrue);
-    expect(authority.wallet(storage).balance, 20);
+    expect(authority.wallet(storage).balance, 0);
   });
 
-  test('repeated onboarding tap does not grant again', () async {
-    expect(await starter.ensureOnce(), isTrue);
+  test('repeated onboarding tap never grants', () async {
     expect(await starter.ensureOnce(), isFalse);
     expect(await starter.ensureOnce(), isFalse);
-    expect(wallet.balance, 20);
-  });
-
-  test('first tarot reading succeeds then normal 20-gem price applies', () async {
-    await starter.ensureOnce();
-    expect(wallet.canSpend(TarotEconomy.readingCost), isTrue);
-    final charge = TarotReadingCharge(wallet, storage);
-    expect(await charge.commit('first'), isTrue);
-    expect(wallet.balance, 0);
-    expect(wallet.canSpend(TarotEconomy.readingCost), isFalse);
-    expect(await charge.commit('second'), isFalse);
+    expect(await starter.ensureOnce(), isFalse);
     expect(wallet.balance, 0);
   });
 
-  test('insufficient gems after starter resources stay non-negative', () async {
+  test('first tarot reading is free; Deep Tarot needs Premium, not Gems',
+      () async {
     await starter.ensureOnce();
-    await wallet.settleTarot(
-      operationId: 'consume-starter',
-      idempotencyKey: 'consume-starter-request',
+    final nonMember =
+        TarotReadingCharge(wallet, storage, premiumActive: () => false);
+    expect(
+      nonMember.canAfford(TarotFirstReading.spread, sessionId: 'first'),
+      isTrue,
     );
+    expect(
+      nonMember.canAfford(TarotSpreadType.threeCard, sessionId: 'second'),
+      isFalse,
+    );
+    final member =
+        TarotReadingCharge(wallet, storage, premiumActive: () => true);
+    expect(
+      member.canAfford(TarotSpreadType.threeCard, sessionId: 'second'),
+      isTrue,
+    );
+    expect(wallet.balance, 0);
+  });
+
+  test('a zero wallet never goes negative', () async {
+    await starter.ensureOnce();
     expect(wallet.balance, 0);
     expect(
       () => wallet.spend(amount: 20, reason: GemsCopy.reasonTarot),
@@ -90,7 +102,7 @@ void main() {
     expect(wallet.balance, greaterThanOrEqualTo(0));
   });
 
-  test('daily +25 remains separate from starter grant', () async {
+  test('daily +25 still credits on its own, with no starter grant', () async {
     await starter.ensureOnce();
     final rewards = DailyRewardsService(
       MockUserRepository(storage),
@@ -99,11 +111,12 @@ void main() {
     );
     final before = await rewards.load(asOf: DateTime.utc(2026, 8, 9));
     expect(before.claimedToday, isFalse);
-    expect(wallet.balance, 20);
+    expect(wallet.balance, 0);
 
     final claimed = await rewards.claim(asOf: DateTime.utc(2026, 8, 9));
     expect(claimed.claimedToday, isTrue);
-    expect(wallet.balance, 45);
+    expect(wallet.balance, GemEconomy.dailyReward);
+    expect(wallet.balance, 25);
   });
 
   test('onboarding copy explains first reading without pay or premium', () {

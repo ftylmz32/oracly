@@ -8,7 +8,6 @@ import 'package:oracly_new/features/daily_ritual/services/daily_ritual_intent.da
 import 'package:oracly_new/features/daily_ritual/services/daily_ritual_reflections.dart';
 import 'package:oracly_new/features/daily_ritual/services/daily_ritual_service.dart';
 import 'package:oracly_new/features/gems/data/gem_wallet_store.dart';
-import 'package:oracly_new/features/gems/economy/gem_economy.dart';
 import 'package:oracly_new/features/gems/services/gem_wallet_service.dart';
 import 'package:oracly_new/features/tarot/domain/models/tarot_spread.dart';
 import 'package:oracly_new/features/tarot/economy/tarot_economy.dart';
@@ -36,8 +35,11 @@ void main() {
     });
 
     test('draw CTA is free for the daily single card', () {
-      expect(TarotEconomy.readingCost, GemEconomy.tarotReading);
+      // 2026-11-10: nothing is priced in Gems; the daily single card stays
+      // free and needs no Premium.
+      expect(TarotEconomy.readingCost, 0);
       expect(TarotEconomy.costFor(TarotSpreadType.single), isNull);
+      expect(TarotEconomy.requiresPremium(TarotSpreadType.single), isFalse);
       expect(DailyRitualReflections.drawCta(), 'Kart çek');
       expect(DailyRitualReflections.drawCta(drawn: true), 'Günün kartını aç');
     });

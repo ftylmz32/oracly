@@ -16,6 +16,7 @@ import 'package:oracly_new/core/data/repositories/review_access_repository.dart'
 import 'package:oracly_new/core/services/premium_service.dart';
 import 'package:oracly_new/core/storage/in_memory_secure_storage.dart';
 import 'package:oracly_new/features/premium/models/review_access_result.dart';
+import 'package:oracly_new/features/premium/models/review_access_status.dart';
 import 'package:oracly_new/features/premium/presentation/reference/review_access_sheet.dart';
 import 'package:oracly_new/features/premium/providers/premium_providers.dart';
 import 'package:oracly_new/features/premium/services/review_access_service.dart';
@@ -25,6 +26,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeReviewAccessService implements ReviewAccessService {
   String? validCode = 'PLAY-REVIEW-1';
   bool networkFailureNext = false;
+  bool serverActive = false;
+  static final expiry = DateTime.utc(2099).millisecondsSinceEpoch;
+
+  @override
+  Future<ReviewAccessStatus> status() async => serverActive
+      ? ReviewAccessStatus.active(expiry)
+      : ReviewAccessStatus.inactive('none');
 
   @override
   bool get isConfigured => true;
@@ -35,9 +43,9 @@ class _FakeReviewAccessService implements ReviewAccessService {
       networkFailureNext = false;
       return ReviewAccessResult.denied('network_or_parse', definitive: false);
     }
-    return code == validCode
-        ? ReviewAccessResult.granted()
-        : ReviewAccessResult.denied('invalid_code');
+    if (code != validCode) return ReviewAccessResult.denied('invalid_code');
+    serverActive = true;
+    return ReviewAccessResult.granted(expiresAtMs: expiry);
   }
 }
 

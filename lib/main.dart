@@ -39,6 +39,13 @@ void main() {
       } catch (_) {}
     }
 
+    // OraclyApp's first frame resolves API endpoints (fortune pack binding)
+    // through AppConfig; a pure, non-throwing config read must exist before
+    // runApp or the root provider can stay in its error state.
+    try {
+      await AppConfig.initialize();
+    } catch (_) {}
+
     // A production release missing its mandatory endpoints must not start
     // the product at all (no providers, storage or Firebase).
     final blocked = ReleaseStartupGate.blockedRoot(

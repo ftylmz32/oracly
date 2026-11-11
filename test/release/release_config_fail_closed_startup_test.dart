@@ -23,6 +23,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/app/oracly_app.dart';
 import 'package:oracly_new/app/providers/app_providers.dart';
 import 'package:oracly_new/core/config/app_environment.dart';
+import 'package:oracly_new/core/config/app_config.dart';
+import 'package:oracly_new/core/config/environment_config.dart';
+import 'package:oracly_new/features/fortune_pack/entry/fortune_pack_entry_binding.dart';
+import 'package:oracly_new/features/fortune_pack/entry/fortune_pack_entry_provider.dart';
 import 'package:oracly_new/core/config/oracly_runtime_config.dart';
 import 'package:oracly_new/core/config/oracly_runtime_keys.dart';
 import 'package:oracly_new/core/config/release_startup_gate.dart';
@@ -61,7 +65,7 @@ class _Boot {
   String impact() => container == null
       ? 'impact: no product providers created'
       : 'impact: readingSender=${senderNull ? 'null' : 'set'} '
-          'billingVerifier=${billingRemote ? 'remote' : 'local-only'}';
+            'billingVerifier=${billingRemote ? 'remote' : 'local-only'}';
 }
 
 /// Same root selection as main(): the gate first, the product otherwise.
@@ -76,12 +80,18 @@ Future<_Boot> _start(
     await tester.pump();
     return _Boot(null);
   }
+  // main() initializes AppConfig before mounting the product root.
+  await AppConfig.initialize(EnvironmentConfig.fromEnv());
   SharedPreferences.setMockInitialValues({'settings_language': 'tr'});
   final storage = LocalStorage(await SharedPreferences.getInstance());
   late ProviderContainer container;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // External store boundary: startup policy tests do not run BillingClient.
+        fortunePackEntryBindingProvider.overrideWithValue(
+          const ClosedFortunePackEntryBinding(),
+        ),
         localStorageProvider.overrideWithValue(storage),
         aiRuntimeConfigProvider.overrideWithValue(
           AiRuntimeConfig(
@@ -112,8 +122,14 @@ List<String> _visibleTexts(WidgetTester tester) => tester
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => OraclyRuntimeConfig.testEnv = null);
-  tearDown(() => OraclyRuntimeConfig.testEnv = null);
+  setUp(() {
+    OraclyRuntimeConfig.testEnv = null;
+    AppConfig.reset();
+  });
+  tearDown(() {
+    OraclyRuntimeConfig.testEnv = null;
+    AppConfig.reset();
+  });
 
   group('misconfigured PRODUCTION release must not start the product', () {
     final cases = <String, (Map<String, String>, List<String>)>{
@@ -150,11 +166,16 @@ void main() {
         final (env, expectedMissing) = entry.value;
         final config = _resolve(env);
         expect(config.environment, AppEnvironment.production);
-        expect(config.isReleaseConfigComplete, isFalse,
-            reason: 'precondition: release config is incomplete');
+        expect(
+          config.isReleaseConfigComplete,
+          isFalse,
+          reason: 'precondition: release config is incomplete',
+        );
         expect(config.missingMandatoryReleaseKeys, expectedMissing);
-        expect(ReleaseStartupGate.evaluate(config),
-            ReleaseStartupDecision.blockMisconfiguredRelease);
+        expect(
+          ReleaseStartupGate.evaluate(config),
+          ReleaseStartupDecision.blockMisconfiguredRelease,
+        );
 
         final boot = await _start(
           tester,
@@ -162,15 +183,25 @@ void main() {
           rawProxy: env[OraclyRuntimeKeys.aiProxyUrl],
         );
 
-        expect(boot.productStarted, isFalse,
-            reason: 'release with missing ${config.missingMandatoryReleaseKeys} '
-                'started the normal product (Splash). ${boot.impact()}');
-        expect(find.byType(OraclyApp), findsNothing,
-            reason: 'no product root: no reading or purchase UI reachable');
+        expect(
+          boot.productStarted,
+          isFalse,
+          reason:
+              'release with missing ${config.missingMandatoryReleaseKeys} '
+              'started the normal product (Splash). ${boot.impact()}',
+        );
+        expect(
+          find.byType(OraclyApp),
+          findsNothing,
+          reason: 'no product root: no reading or purchase UI reachable',
+        );
         expect(boot.failureShown, isTrue, reason: 'terminal surface shown');
         expect(find.text(ReleaseConfigFailureApp.message), findsOneWidget);
-        expect(find.byType(GestureDetector), findsNothing,
-            reason: 'no retry / no actions: config is fixed at build time');
+        expect(
+          find.byType(GestureDetector),
+          findsNothing,
+          reason: 'no retry / no actions: config is fixed at build time',
+        );
 
         // Secret safety: nothing on screen reveals a configuration value.
         final texts = _visibleTexts(tester).join('\n');
@@ -178,8 +209,11 @@ void main() {
           expect(texts.contains(value), isFalse, reason: 'leaked "$value"');
         }
         for (final marker in ['http', '://', 'REPLACE', 'token', 'run.app']) {
-          expect(texts.toLowerCase().contains(marker.toLowerCase()), isFalse,
-              reason: 'leaked "$marker"');
+          expect(
+            texts.toLowerCase().contains(marker.toLowerCase()),
+            isFalse,
+            reason: 'leaked "$marker"',
+          );
         }
       });
     }
@@ -204,12 +238,12 @@ void main() {
       expect(boot.billingRemote, isTrue, reason: boot.impact());
     });
 
-    testWidgets('DEVELOPMENT (not release-locked) is never blocked',
-        (tester) async {
-      final config = _resolve(
-        {OraclyRuntimeKeys.appEnv: 'development'},
-        locked: false,
-      );
+    testWidgets('DEVELOPMENT (not release-locked) is never blocked', (
+      tester,
+    ) async {
+      final config = _resolve({
+        OraclyRuntimeKeys.appEnv: 'development',
+      }, locked: false);
       expect(config.environment, AppEnvironment.development);
       expect(ReleaseStartupGate.evaluate(config), ReleaseStartupDecision.allow);
 
@@ -219,8 +253,9 @@ void main() {
       expect(boot.failureShown, isFalse);
     });
 
-    testWidgets('INTERNAL build resolves its fixed endpoints and starts',
-        (tester) async {
+    testWidgets('INTERNAL build resolves its fixed endpoints and starts', (
+      tester,
+    ) async {
       final config = _resolve({OraclyRuntimeKeys.appEnv: 'internal'});
       expect(config.aiProxyUrl, _validProxy);
       expect(config.billingVerifyUrl, _validBilling);
@@ -233,8 +268,9 @@ void main() {
       expect(boot.senderNull, isFalse, reason: boot.impact());
     });
 
-    testWidgets('STAGING keeps its current behaviour (starts; no new policy)',
-        (tester) async {
+    testWidgets('STAGING keeps its current behaviour (starts; no new policy)', (
+      tester,
+    ) async {
       final config = _resolve({OraclyRuntimeKeys.appEnv: 'staging'});
       expect(config.environment, AppEnvironment.staging);
       expect(config.isReleaseConfigComplete, isFalse);
@@ -263,10 +299,9 @@ void main() {
   });
 
   test('a non-release-locked production config is never blocked', () {
-    final config = _resolve(
-      {OraclyRuntimeKeys.appEnv: 'production'},
-      locked: false,
-    );
+    final config = _resolve({
+      OraclyRuntimeKeys.appEnv: 'production',
+    }, locked: false);
     expect(config.releaseLocked, isFalse);
     expect(ReleaseStartupGate.evaluate(config), ReleaseStartupDecision.allow);
   });

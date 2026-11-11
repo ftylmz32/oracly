@@ -1,6 +1,28 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/features/ads/ads_environment.dart';
+import 'package:oracly_new/features/ads/controllers/ads_gate.dart';
+import 'package:oracly_new/features/ads/services/ads_sdk_port.dart';
+import 'package:oracly_new/features/premium/controllers/premium_status_controller.dart';
+import 'package:oracly_new/core/services/premium_service.dart';
+
+class _NeverAdsSdk implements AdsSdkPort {
+  int calls = 0;
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls++;
+    throw StateError('Release gate touched SDK: ${invocation.memberName}');
+  }
+}
+
+class _UnusedPremiumService implements PremiumService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError(
+    'Membership must not run before release configuration gate',
+  );
+}
 
 /// Rewarded Ads release contract.
 ///
@@ -10,76 +32,112 @@ import 'package:flutter_test/flutter_test.dart';
 /// ORACLY capability. This test verifies the *safety* contract around
 /// them instead of asserting their absence -- see ARCHITECT DECISION 2
 /// (canonical reconciliation finalization) for the policy this encodes:
-///   - no forced/interstitial/banner ad path
+///   - no reachable forced/interstitial/banner ad path in release
 ///   - explicitly user-initiated only
 ///   - dormant/no-op without real ad-provider configuration
 ///   - server-authoritative reward verification (never client-fabricated)
 void main() {
   group('Rewarded Ads release contract', () {
-    test('no forced/interstitial/banner ad integration exists', () {
-      const roots = <String>['lib', 'android'];
-      const textExtensions = <String>{
-        '.dart',
-        '.gradle',
-        '.java',
-        '.json',
-        '.kt',
-        '.kts',
-        '.properties',
-        '.xml',
-        '.yaml',
-        '.yml',
-      };
-      final runtimeFiles = <File>[
-        for (final root in roots)
-          ...Directory(root)
+    test('release has no reachable forced/interstitial/banner ad integration', () {
+      // Scan runtime Dart only. Never concatenate signing properties or build caches.
+      const debugBanner =
+          'lib/features/ads/presentation/oracly_surface_banner.dart';
+      for (final file
+          in Directory('lib')
               .listSync(recursive: true)
               .whereType<File>()
-              .where(
-                (file) => textExtensions.any(file.path.toLowerCase().endsWith),
-              ),
-        File('pubspec.yaml'),
-        File('pubspec.lock'),
-      ];
-      final runtime = runtimeFiles
-          .map((file) => file.readAsStringSync())
-          .join('\n')
-          .toLowerCase();
-
-      // Forbidden regardless of rewarded-ad policy: nothing may force an
-      // ad in front of a reading, and no banner/interstitial/app-open ad
-      // surface may be wired in anywhere -- only the explicitly
-      // user-initiated rewarded-ad flow is permitted.
-      for (final forbidden in <String>[
-        'interstitialad',
-        'bannerad',
-        'appopenad',
-        'admanagerinterstitial',
-        'admanagerbanner',
+              .where((f) => f.path.endsWith('.dart'))) {
+        final path = file.path.replaceAll('\\', '/');
+        final body = file.readAsStringSync().toLowerCase();
+        for (final forbidden in [
+          'interstitialad',
+          'appopenad',
+          'admanagerinterstitial',
+          'admanagerbanner',
+        ]) {
+          expect(
+            body.contains(forbidden),
+            isFalse,
+            reason: '$path: $forbidden',
+          );
+        }
+        if (path == debugBanner) {
+          final source = file.readAsStringSync();
+          final guard = source.indexOf(
+            'if (kReleaseMode || defaultTargetPlatform != TargetPlatform.android)',
+          );
+          final hidden = source.indexOf(
+            'return const SizedBox.shrink();',
+            guard,
+          );
+          final gate = source.indexOf('adsGateProvider.select', hidden);
+          expect(guard, isNonNegative);
+          expect(hidden, greaterThan(guard));
+          expect(
+            gate,
+            greaterThan(hidden),
+            reason: 'release exits before a banner can be requested',
+          );
+        } else {
+          expect(body.contains('bannerad'), isFalse, reason: path);
+        }
+      }
+      final release = File(
+        'android/app/src/release/AndroidManifest.xml',
+      ).readAsStringSync();
+      for (final entry in [
+        'com.google.android.gms.ads.MobileAdsInitProvider',
+        'com.google.android.gms.ads.APPLICATION_ID',
       ]) {
-        expect(runtime, isNot(contains(forbidden)), reason: forbidden);
+        expect(
+          RegExp(
+            'android:name="' +
+                RegExp.escape(entry) +
+                '"[\\s\\S]*?tools:node="remove"',
+          ).hasMatch(release),
+          isTrue,
+          reason: 'release must not auto-start the ads SDK',
+        );
       }
     });
 
     test(
       'rewarded-ad provider is dormant/no-op without explicit configuration',
-      () {
-        // Current shipped state: no concrete ad SDK dependency is
-        // compiled in, so rewardedAdProvider must resolve to null and the
-        // card must collapse -- this is what keeps the capability
-        // dormant until a real provider is intentionally enabled.
-        final pubspecLock = File('pubspec.lock').readAsStringSync().toLowerCase();
-        expect(pubspecLock, isNot(contains('google_mobile_ads')));
-
-        final providerSource = File(
-          'lib/features/gems/providers/gem_providers.dart',
-        ).readAsStringSync();
-        expect(
-          providerSource,
-          contains('return null;'),
-          reason:
-              'rewardedAdProvider must stay a no-op until a real ad SDK/provider is intentionally wired in',
-        );
+      () async {
+        // Installed SDK presence is not permission to use it. Exercise the real gate,
+        // even with rollout on and a user tap, for both production mobile platforms.
+        for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+          final port = _NeverAdsSdk();
+          final premium = PremiumStatusController(_UnusedPremiumService());
+          final environment = AdsEnvironment.resolve(
+            platform: platform,
+            web: false,
+            releaseMode: true,
+          );
+          final gate = AdsGate(
+            port: port,
+            premium: premium,
+            rolloutEnabled: () => true,
+            environment: environment,
+          );
+          try {
+            expect(environment.usable, isFalse);
+            expect(
+              await gate.prepare(userInitiated: true),
+              AdsGateStatus.notConfigured,
+            );
+            expect(gate.canRequestAds, isFalse);
+            expect(
+              port.calls,
+              0,
+              reason:
+                  'no consent, form, SDK initialization or ad permission request',
+            );
+          } finally {
+            gate.dispose();
+            premium.dispose();
+          }
+        }
       },
     );
 

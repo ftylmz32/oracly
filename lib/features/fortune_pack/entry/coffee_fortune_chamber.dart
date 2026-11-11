@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
 import 'daily_ritual_allowance.dart';
+import 'paid_fortune_create_mode.dart';
 import 'free_reading_rewarded_button.dart';
 import 'qa_fortune_pack_grant_button.dart';
 import 'qa_test_rewarded_ad_button.dart';
@@ -36,6 +37,27 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
       ? _CoffeeFortuneStep.luna
       : _CoffeeFortuneStep.photos;
 
+  Object? _paidChoice;
+  late final _choice = ref.read(selectedFortuneReadingProvider.notifier);
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) _choice.state = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    final choice = _paidChoice;
+    Future.microtask(() {
+      if (choice != null && identical(_choice.state, choice)) {
+        _choice.state = null;
+      }
+    });
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
@@ -50,7 +72,10 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
         onContinue: () => setState(() => _step = _CoffeeFortuneStep.packs),
       ),
       _CoffeeFortuneStep.packs => CoffeePackStore(
-        onPaidContinue: () => setState(() => _step = _CoffeeFortuneStep.photos),
+        onPaidContinue: () {
+          _paidChoice = _choice.state;
+          setState(() => _step = _CoffeeFortuneStep.photos);
+        },
         flagEnabled: true,
         footer: Column(
           mainAxisSize: MainAxisSize.min,
@@ -62,7 +87,11 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
             if (coffeePhotoChamberReachable() && !coffeeSpent && freeReady)
               FortunePackGoldButton(
                 label: 'Fotoğrafa geç',
-                onTap: () => setState(() => _step = _CoffeeFortuneStep.photos),
+                onTap: () {
+                  ref.read(selectedFortuneReadingProvider.notifier).state =
+                      null;
+                  setState(() => _step = _CoffeeFortuneStep.photos);
+                },
               ),
           ],
         ),

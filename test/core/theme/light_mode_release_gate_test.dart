@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/config/app_config.dart';
 import 'package:oracly_new/app/oracly_app.dart';
 import 'package:oracly_new/app/providers/app_providers.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
@@ -28,6 +29,8 @@ void main() {
       'settings_language': 'tr',
     });
     final storage = LocalStorage(await SharedPreferences.getInstance());
+    await AppConfig.initialize();
+    addTearDown(AppConfig.reset);
     late ProviderContainer container;
     await tester.pumpWidget(
       ProviderScope(

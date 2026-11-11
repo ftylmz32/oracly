@@ -26,6 +26,7 @@ import 'package:oracly_new/features/tarot/presentation/widgets/card_reveal/card_
 import 'package:oracly_new/features/tarot/services/tarot_interpretation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:oracly_new/features/premium/presentation/reference/premium_entry_sheet.dart';
 import 'test_helpers/provider_scope_harness.dart';
 
 ReadingCardContext _card({
@@ -131,8 +132,8 @@ void main() {
       TarotPolishCopy.startInstruction,
       'Bugün evren sana ne fısıldıyor?',
     );
-    expect(TarotEconomy.readingCost, 20);
-    expect(TarotPolishCopy.gemCost(20), '20 mücevher');
+    expect(TarotEconomy.readingCost, 0);
+    expect(TarotEconomy.costFor(TarotSpreadType.threeCard), isNull);
     expect(TarotPolishCopy.selectCards(3), '3 kart seç');
     expect(TarotPolishCopy.disclaimer, 'Bu, sembolik bir yorumdur.');
     expect(
@@ -289,7 +290,8 @@ Temel anlam: Belirsizlik.
     expect(wallet.balance, 50);
   });
 
-  testWidgets('start screen shows cost and blocks zero balance', (tester) async {
+  testWidgets('start screen shows no gem price; a non-member starting Deep '
+      'Tarot gets the Premium sheet and nothing is spent', (tester) async {
     await tester.binding.setSurfaceSize(const Size(393, 852));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({});
@@ -307,20 +309,23 @@ Temel anlam: Belirsizlik.
     await tester.pumpWidget(
       buildProviderScopeHarness(
         storage: storage,
+        // Default harness = no Premium membership (non-member).
         overrides: [gemWalletProvider.overrideWith((ref) => wallet)],
         child: const MaterialApp(home: TarotEpic031Page()),
       ),
     );
     await tester.pump();
     expect(find.text(TarotPolishCopy.startInstruction), findsOneWidget);
-    expect(find.text('20 mücevher'), findsOneWidget);
+    expect(find.text('20 mücevher'), findsNothing);
+    expect(find.textContaining('mücevher'), findsNothing);
     await tester.ensureVisible(find.text('RİTÜELE GİR'));
     await tester.tap(find.text('RİTÜELE GİR'));
     await tester.tap(find.text('RİTÜELE GİR'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    // The refusal now names the cost on a second line, so match the lead line.
-    expect(find.textContaining(GemsCopy.insufficient), findsWidgets);
+    // Default spread is three cards (Deep Tarot): Premium sheet, never Gems.
+    expect(find.byType(PremiumEntryBody), findsOneWidget);
+    expect(find.textContaining(GemsCopy.insufficient), findsNothing);
     expect(storage.getInt(GemWalletStore.balanceKey) ?? 0, 0);
   });
 

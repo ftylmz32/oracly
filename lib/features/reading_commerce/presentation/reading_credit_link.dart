@@ -6,13 +6,15 @@ import 'reading_commerce_route.dart';
 
 /// Opens the purchase screen. It never shows a price or a buy button.
 class ReadingCreditLink extends StatelessWidget {
-  const ReadingCreditLink({super.key});
+  const ReadingCreditLink({super.key, this.onOpen});
+
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
     return OraclyQuietLink(
       label: ReadingCommerceCopy.openCredits,
-      onTap: () => Navigator.of(context).push(readingCommerceRoute()),
+      onTap: onOpen ?? () => Navigator.of(context).push(readingCommerceRoute()),
     );
   }
 }

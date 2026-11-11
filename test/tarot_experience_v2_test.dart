@@ -354,7 +354,10 @@ Bu bağda neyi netleştirmek isterdin?
     expect(restored.userQuestion, contains('Aşk'));
   });
 
-  test('gem cost stays unchanged', () {
-    expect(TarotEconomy.readingCost, 20);
+  test('tarot has no gem cost; only Deep Tarot needs Premium', () {
+    expect(TarotEconomy.readingCost, 0);
+    expect(TarotEconomy.hasCost, isFalse);
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.single), isFalse);
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.threeCard), isTrue);
   });
 }

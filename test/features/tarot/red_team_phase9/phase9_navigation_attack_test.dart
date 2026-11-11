@@ -90,7 +90,7 @@ void main() {
     expect(world.charge.alreadyCharged(partial.id), isFalse);
   });
 
-  testWidgets('paid session reading route — no crash, still charged',
+  testWidgets('completed Premium session reading route — no crash, no debit',
       (tester) async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
@@ -115,6 +115,8 @@ void main() {
       route: TarotRoutes.reading,
       session: paid,
     );
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(paid.interpretation, isNotNull, reason: 'reading was delivered');
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100, reason: 'Deep Tarot is not Gem-priced');
   });
 }

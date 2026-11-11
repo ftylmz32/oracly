@@ -12,6 +12,8 @@ import 'fortune_pack_entry_binding.dart';
 import 'fortune_pack_entry_provider.dart';
 import 'fortune_pack_verified_balance.dart';
 import 'paid_fortune_create_mode.dart';
+import 'fortune_pack_live_binding.dart';
+import '../../reading_operation/models/reading_operation_status.dart';
 
 class CoffeePackStore extends ConsumerStatefulWidget {
   const CoffeePackStore({
@@ -113,17 +115,31 @@ class _CoffeePackStoreState extends ConsumerState<CoffeePackStore> {
       flagEnabled: widget.flagEnabled,
       offers: offers,
       onPurchase: _buy,
-      notice: _notice,
+      notice:
+          _notice ??
+          (!LiveFortunePackEntryBinding.checkoutReady
+              ? 'Satın alma, mağaza ve sunucu testleri tamamlanana kadar kapalı.'
+              : !_access.budgetOpen
+              ? 'Yorum hizmeti geçici olarak kapalı. Hakların hesabında korunuyor.'
+              : !_access.purchaseOpen
+              ? 'Mağaza veya sunucu satın almaya hazır değil.'
+              : _store.products.isEmpty
+              ? 'Mağazadan etkin ürün ve fiyat alınamadı.'
+              : null),
       verifiedBalance: sameAccount ? fortuneVerifiedBalance(_access) : null,
       footer: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (sameAccount && _access.purchaseOpen && _access.mayEnter)
+          if (sameAccount && _access.status != 'off' && _access.mayEnter)
             FortunePackGoldButton(
               label: 'Satın alınan hakla devam et',
               onTap: () {
                 ref.read(verifiedFortuneAccessProvider.notifier).state =
                     FortuneAccessVerification(accountId: _uid, access: _access);
+                ref.read(selectedFortuneReadingProvider.notifier).state = (
+                  accountId: _uid,
+                  readingType: ReadingType.coffee,
+                );
                 widget.onPaidContinue();
               },
             ),

@@ -108,6 +108,7 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
       FortunePackOfferCatalog.threeId,
       FortunePackOfferCatalog.tenId,
     });
+    if (response.error != null) return const FortunePackStoreListing();
     return FortunePackStoreListing(
       products: response.productDetails,
       notFoundIds: response.notFoundIDs,

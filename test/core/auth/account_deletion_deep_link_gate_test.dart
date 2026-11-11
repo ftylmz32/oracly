@@ -17,7 +17,7 @@ import 'package:oracly_new/core/navigation/oracly_routes.dart';
 import 'package:oracly_new/core/notifications/oracly_notification_kind.dart';
 import 'package:oracly_new/core/notifications/oracly_notification_tap_inbox.dart';
 import 'package:oracly_new/core/notifications/oracly_notification_tap_router.dart';
-import 'package:oracly_new/features/coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/companion/presentation/reference/companion_reference_screen.dart';
 import 'package:oracly_new/features/discovery_share/models/shareable_discovery.dart';
 import 'package:oracly_new/features/gems/presentation/reference/gems_reference_screen.dart';
@@ -178,7 +178,7 @@ void main() {
 
   group('clear gate resolves requested feature routes normally', () {
     final cases = <(String, bool Function(dynamic))>[
-      (OraclyRoutes.coffee, (w) => w is CoffeeV2EntryGate),
+      (OraclyRoutes.coffee, (w) => w is CoffeeFortuneChamber),
       (OraclyRoutes.tarot, (w) => w is TarotModuleNavigator),
       (OraclyRoutes.gems, (w) => w is GemsReferenceScreen),
       (OraclyRoutes.profile, (w) => w is OraclyAppShell),

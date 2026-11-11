@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
+import 'package:oracly_new/core/design_system/oracly_crystal_capsule.dart';
 import 'package:oracly_new/features/gems/data/gem_display.dart';
 import 'package:oracly_new/screens/profile/copy/profile_copy.dart';
 import 'package:oracly_new/screens/profile/reference/profile_reference_header.dart';
@@ -54,7 +55,10 @@ void main() {
     expect(find.byType(ProfileReferenceHeader), findsOneWidget);
     expect(find.text(ProfileCopy.guestName), findsOneWidget);
     expect(find.text(ProfileCopy.spaceWhisper), findsOneWidget);
-    expect(find.text('—'), findsAtLeastNWidgets(1));
+    // 2026-11-10: the app-bar Gem capsule is retired — no Gem balance, no
+    // placeholder, and never a fake "0".
+    expect(find.byType(OraclyCrystalCapsule), findsNothing);
+    expect(find.text('—'), findsNothing);
     expect(find.text(GemDisplay.format(0)), findsNothing);
     expect(find.text(ProfileCopy.premiumMember), findsNothing);
     expect(find.text(ProfileCopy.premiumActive), findsNothing);

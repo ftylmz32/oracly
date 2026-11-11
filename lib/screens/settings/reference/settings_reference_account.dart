@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/navigation/oracly_navigation_service.dart';
+import '../../../features/gems/economy/gem_economy.dart';
 import 'settings_reference_group.dart';
 
 class SettingsReferenceAccount extends StatelessWidget {
@@ -27,20 +28,24 @@ class SettingsReferenceAccount extends StatelessWidget {
           showChevron: true,
           onTap: () => OraclyNavigationService.openPremium(context),
         ),
-        SettingsReferenceRow(
-          icon: Icons.hexagon_outlined,
-          title: _t(L10nKeys.gemsTitle),
-          subtitle: _t(L10nKeys.gemsSubtitle),
-          showChevron: true,
-          onTap: () => OraclyNavigationService.openGems(context),
-        ),
-        SettingsReferenceRow(
-          icon: Icons.wb_twilight_outlined,
-          title: _t(L10nKeys.dailyRewardsTitle),
-          subtitle: _t(L10nKeys.dailyRewardsSubtitle),
-          showChevron: true,
-          onTap: () => OraclyNavigationService.openDailyRewards(context),
-        ),
+        // Gem economy retired (GemEconomy.surfaced): no Gems / Daily Rewards
+        // shortcuts. The routes stay registered for older deep links.
+        if (GemEconomy.surfaced) ...[
+          SettingsReferenceRow(
+            icon: Icons.hexagon_outlined,
+            title: _t(L10nKeys.gemsTitle),
+            subtitle: _t(L10nKeys.gemsSubtitle),
+            showChevron: true,
+            onTap: () => OraclyNavigationService.openGems(context),
+          ),
+          SettingsReferenceRow(
+            icon: Icons.wb_twilight_outlined,
+            title: _t(L10nKeys.dailyRewardsTitle),
+            subtitle: _t(L10nKeys.dailyRewardsSubtitle),
+            showChevron: true,
+            onTap: () => OraclyNavigationService.openDailyRewards(context),
+          ),
+        ],
       ],
     );
   }

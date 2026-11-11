@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,11 +38,10 @@ String readingOperationBackendOrigin(String proxyUrl) {
   return root;
 }
 
-
 @visibleForTesting
 class ReadingOperationOwnerBinding {
   ReadingOperationOwnerBinding({String? initialOwnerId})
-      : _boundOwnerId = _normalize(initialOwnerId);
+    : _boundOwnerId = _normalize(initialOwnerId);
 
   String? _boundOwnerId;
 
@@ -87,8 +87,7 @@ ReadingOperationSender? _buildSender(Ref ref) {
     return auth.currentUserId;
   }
 
-  bool bindOrMatchesOwner() =>
-      ownerBinding.bindOrMatches(liveOwnerId());
+  bool bindOrMatchesOwner() => ownerBinding.bindOrMatches(liveOwnerId());
 
   return (String method, String path, Map<String, Object>? body) async {
     if (!bindOrMatchesOwner()) {
@@ -127,7 +126,9 @@ ReadingOperationSender? _buildSender(Ref ref) {
     // Re-check immediately before network I/O so a stale sender never emits
     // a request carrying another owner's freshly-issued token.
     if (!bindOrMatchesOwner()) {
-      debugPrint('[ReadingSender] blocked post-header owner change $method $path');
+      debugPrint(
+        '[ReadingSender] blocked post-header owner change $method $path',
+      );
       return null;
     }
     final root = readingOperationBackendOrigin(proxy);
@@ -169,11 +170,11 @@ final readingFeatureRunnerProvider = Provider<ReadingFeatureRunner?>((ref) {
     inputs: ReadingOperationInputGateway(send: send),
     flow: ReadingLiveFlow(
       operations: operations,
+      purchaseMode: (type) => readPaidFortuneCreateMode(ref, type),
       acceleration: ReadingAccelerationClient(
         send: send,
-        onAuthoritativeBalance: (balance) => ref
-            .read(gemWalletProvider)
-            .acceptAuthoritativeBalance(balance),
+        onAuthoritativeBalance: (balance) =>
+            ref.read(gemWalletProvider).acceptAuthoritativeBalance(balance),
       ),
       send: send,
     ),

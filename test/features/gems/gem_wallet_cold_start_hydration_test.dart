@@ -326,8 +326,10 @@ void main() {
   });
 
   test(
-    'starter server success survives local UX-flag storage exception',
+    'retired starter grant sends nothing; a server credit (older-build '
+    'route) still caches the balance despite a UX-flag storage exception',
     () async {
+      var starterRequests = 0;
       SharedPreferences.setMockInitialValues({});
       final storage = _ThrowingStarterFlagStorage(
         await SharedPreferences.getInstance(),
@@ -338,6 +340,7 @@ void main() {
         requireOwner: true,
         gateway: GemWalletGateway((method, path, body) async {
           if (path.contains('starter-grant')) {
+            starterRequests += 1;
             return const ReadingOperationWire(
               statusCode: 200,
               json: {
@@ -354,13 +357,23 @@ void main() {
       );
       final grant = GemStarterGrant(service, storage);
 
-      expect(await grant.ensureOnce(), isTrue);
-      expect(grant.alreadyGranted, isTrue);
+      expect(await grant.ensureOnce(), isFalse);
+      expect(grant.alreadyGranted, isFalse);
+      expect(starterRequests, 0, reason: 'starter Gems are retired');
+
+      // The wallet itself still caches an authoritative server credit.
+      final result = await service.claimStarter(
+        idempotencyKey: GemStarterGrant.operationId,
+      );
+      expect(result, isNotNull);
+      expect(starterRequests, 1);
       expect(service.cachedBalance, 20);
     },
   );
 
-  test('starter grant success caches authoritative balance', () async {
+  test('a server starter credit caches authoritative balance; the retired '
+      'grant itself never asks for one', () async {
+    var starterRequests = 0;
     final storage = LocalStorage.ephemeral();
     final service = GemWalletService(
       GemWalletStore(storage),
@@ -368,6 +381,7 @@ void main() {
       requireOwner: true,
       gateway: GemWalletGateway((method, path, body) async {
         if (path.contains('starter-grant')) {
+          starterRequests += 1;
           return const ReadingOperationWire(
             statusCode: 200,
             json: {
@@ -383,8 +397,14 @@ void main() {
       }),
     );
     final grant = GemStarterGrant(service, storage);
-    expect(await grant.ensureOnce(), isTrue);
-    expect(storage.getBool(GemStarterGrant.flagKey), isTrue);
+    expect(await grant.ensureOnce(), isFalse);
+    expect(storage.getBool(GemStarterGrant.flagKey), isNot(true));
+    expect(starterRequests, 0);
+
+    expect(
+      await service.claimStarter(idempotencyKey: GemStarterGrant.operationId),
+      isNotNull,
+    );
     expect(service.cachedBalance, 20);
     expect(service.stale, isFalse);
   });

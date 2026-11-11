@@ -2,6 +2,15 @@
 /// Server balance and status are the only authority.
 library;
 
+/// Product decision 2026-11-10: the Gem economy is retired. A free daily or a
+/// purchased Coffee / Palm reading carries no wait penalty, so there is
+/// nothing to accelerate. Off: no quote is fetched, so no controller can ever
+/// offer or send an acceleration; the server routes stay for older builds.
+abstract final class ReadingAccelerationPolicy {
+  ReadingAccelerationPolicy._();
+  static const bool offered = false;
+}
+
 enum ReadingAccelerationOutcome {
   accelerated,
   alreadyAccelerated,

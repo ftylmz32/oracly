@@ -45,7 +45,29 @@ void main() {
     ctrl.dispose();
   });
 
-  test('happy threeCard — one provider, one charge, session identity', () async {
+  test('threeCard without Premium — no provider call, no reading, no Gem touched', () async {
+    final world = await TarotE2eWorld.create(premium: false);
+    final ai = ScriptedNarrativeAi([
+      AiOutcome.success(cloneSolThreeForEmptySession()),
+    ]);
+    final interp = world.interpretation(ai, world.newCache());
+    final ctrl = world.controller(interp);
+    final session = threeContrastSession(id: 'e2e_three_not_premium');
+    await ctrl.updateSession(
+      session.copyWith(
+        status: ReadingSessionStatus.inProgress,
+        flowStep: ReadingFlowStep.reading,
+      ),
+    );
+    final content = await world.completeViaController(ctrl, interp);
+    expect(content, isNull);
+    expect(ai.callCount, 0);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
+  });
+
+  // 2026-11-10: Deep Tarot is an active-Premium privilege; no Gem charge.
+  test('happy threeCard (Premium) — one provider, no Gem charge, session identity', () async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
@@ -63,7 +85,8 @@ void main() {
     expect(content, isNotNull);
     expect(content!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(ai.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     expect(ctrl.session!.id, session.id);
     expect(ctrl.session!.drawnCards.length, 3);
     expect(

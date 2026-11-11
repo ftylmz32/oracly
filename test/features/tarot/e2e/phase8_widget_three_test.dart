@@ -28,7 +28,10 @@ import 'package:oracly_new/features/tarot/services/tarot_interpretation_service.
 import 'package:oracly_new/features/tarot/shared/tarot_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:oracly_new/features/premium/providers/premium_providers.dart';
+
 import '../../../support/fake_gem_authority.dart';
+import '../../../support/fake_premium_status.dart';
 import '../narrative_history/tarot_4c_test_support.dart';
 import '../narrative_live/phase6f_live_support.dart';
 import 'phase8_adaptive_sol_ai.dart';
@@ -70,6 +73,8 @@ void main() {
         localStorageProvider.overrideWithValue(storage),
         gemWalletServiceProvider.overrideWithValue(wallet),
         gemWalletProvider.overrideWith((ref) => walletCtrl),
+        // Deep Tarot is an active-Premium privilege (2026-11-10).
+        premiumStatusProvider.overrideWith((ref) => FakePremiumStatus()),
       ];
       Widget wrap(Widget child) => ProviderScope(
             overrides: overrides,
@@ -155,7 +160,8 @@ void main() {
       }
       expect(find.byType(ReadingPremiumBody), findsOneWidget);
       expect(ai.callCount, 1);
-      expect(authority.balance, 80);
+      // Premium member: the reading is delivered and no Gem is debited.
+      expect(authority.balance, 100);
       expect(reading.session!.id, sid);
       ritual.dispose();
       reading.dispose();

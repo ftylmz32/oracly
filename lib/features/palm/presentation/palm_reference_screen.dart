@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,11 +35,13 @@ class PalmReferenceScreen extends ConsumerStatefulWidget {
   const PalmReferenceScreen({
     super.key,
     this.savedReadingId,
+    this.usePurchasedCredit = false,
     this.operationId,
   });
 
   /// When set, restores that persisted palm reading on open.
   final String? savedReadingId;
+  final bool usePurchasedCredit;
 
   /// Completion deep-link target. Takes precedence over feature-wide recovery.
   final String? operationId;
@@ -55,6 +58,13 @@ class _PalmReferenceScreenState extends ConsumerState<PalmReferenceScreen> {
   @override
   void initState() {
     super.initState();
+    if (!widget.usePurchasedCredit) {
+      Future.microtask(() {
+        if (mounted) {
+          ref.read(selectedFortuneReadingProvider.notifier).state = null;
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _openRequestedTarget());
   }
 
@@ -79,9 +89,9 @@ class _PalmReferenceScreenState extends ConsumerState<PalmReferenceScreen> {
 
   void _handleBack(PalmReadingController controller) {
     if (controller.phase == PalmPhase.error) {
-      ref.read(qualitySignalRecorderProvider).abandonedIfOpen(
-            QualityFeature.palm,
-          );
+      ref
+          .read(qualitySignalRecorderProvider)
+          .abandonedIfOpen(QualityFeature.palm);
     }
     if (controller.phase == PalmPhase.capture ||
         controller.phase == PalmPhase.error ||
@@ -144,9 +154,7 @@ class _PalmReferenceScreenState extends ConsumerState<PalmReferenceScreen> {
         }
         return;
       }
-      analytics.logPalmSuccess(
-        latency: DateTime.now().difference(started),
-      );
+      analytics.logPalmSuccess(latency: DateTime.now().difference(started));
       await GemSpendGuard.settleOperationCaptured(
         coordinator: operations,
         wallet: wallet,
@@ -186,9 +194,7 @@ class _PalmReferenceScreenState extends ConsumerState<PalmReferenceScreen> {
         },
         child: OraclyScaffold(
           safeArea: false,
-          backgroundOverlay: const PalmAtmosphere(
-            child: SizedBox.shrink(),
-          ),
+          backgroundOverlay: const PalmAtmosphere(child: SizedBox.shrink()),
           child: SafeArea(
             bottom: false,
             child: Padding(
@@ -201,9 +207,7 @@ class _PalmReferenceScreenState extends ConsumerState<PalmReferenceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PalmReferenceAppBar(
-                    onBack: () => _handleBack(controller),
-                  ),
+                  PalmReferenceAppBar(onBack: () => _handleBack(controller)),
                   SizedBox(height: PalmTokens.gap),
                   Expanded(
                     child: PalmReferenceBody(

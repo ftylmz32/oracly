@@ -4,6 +4,8 @@ library;
 // ignore_for_file: prefer_initializing_formals, prefer_function_declarations_over_variables
 
 import '../models/reading_acceleration.dart';
+import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
+import 'paid_reading_create.dart';
 import '../models/reading_operation_snapshot.dart';
 import '../models/reading_operation_status.dart';
 import 'reading_acceleration_client.dart';
@@ -85,6 +87,7 @@ class ReadingLiveState {
 class ReadingLiveFlow {
   ReadingLiveFlow({
     required ReadingOperationGateway operations,
+    this.purchaseMode,
     required ReadingAccelerationClient acceleration,
     required Future<ReadingOperationWire?> Function(
       String method,
@@ -96,6 +99,7 @@ class ReadingLiveFlow {
        _acceleration = acceleration,
        _send = send;
 
+  final PaidFortuneCreateMode Function(ReadingType)? purchaseMode;
   final ReadingOperationGateway _operations;
   final ReadingAccelerationClient _acceleration;
   final ReadingOperationSender _send;
@@ -109,7 +113,9 @@ class ReadingLiveFlow {
     String? coffeeInputContract,
     String? coffeeCaptureContract,
   }) async {
-    final created = await _operations.create(
+    final created = await const PaidReadingCreate().start(
+      operations: _operations,
+      mode: purchaseMode?.call(readingType) ?? PaidFortuneCreateMode.off,
       readingType: readingType,
       sourceRequestId: sourceRequestId,
       language: OraclyL10n.code,
@@ -224,6 +230,16 @@ class ReadingLiveFlow {
     required String idempotencyKey,
     String? expectedPriceToken,
   }) {
+    if (!ReadingAccelerationPolicy.offered) {
+      // Retired: never a network call, never a charge. Callers treat this as
+      // "the wait is over" and simply keep observing the operation.
+      return Future.value(const ReadingAccelerationView(
+        outcome: ReadingAccelerationOutcome.alreadyEligible,
+        balance: null,
+        canonicalCost: 0,
+        idempotent: true,
+      ));
+    }
     return _acceleration.accelerate(
       operationId: operationId,
       idempotencyKey: idempotencyKey,
@@ -231,7 +247,9 @@ class ReadingLiveFlow {
     );
   }
 
+  /// Null while acceleration is retired, so no controller can arm a CTA.
   Future<ReadingAccelerationQuote?> quoteAcceleration(String operationId) {
+    if (!ReadingAccelerationPolicy.offered) return Future.value(null);
     return _acceleration.quoteAcceleration(operationId: operationId);
   }
 
@@ -250,8 +268,9 @@ class ReadingLiveFlow {
       data['persistedAt']?.toString() ?? '',
     );
     final result = data['result'];
-    if (resultId is! String || persistedAt == null || result is! Map)
+    if (resultId is! String || persistedAt == null || result is! Map) {
       return null;
+    }
     return ReadingCompletedResult(
       resultId: resultId,
       persistedAt: persistedAt,

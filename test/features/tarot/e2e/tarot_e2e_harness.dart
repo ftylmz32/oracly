@@ -25,6 +25,9 @@ import 'tarot_e2e_trace.dart';
 class TarotE2eWorld {
   TarotE2eWorld._(this.storage, this.authority, this.wallet, this.charge);
 
+  /// Live Premium state read by [charge] (tests may flip it, e.g. purchase).
+  bool premium = true;
+
   final LocalStorage storage;
   final FakeGemAuthority authority;
   final GemWalletService wallet;
@@ -32,19 +35,24 @@ class TarotE2eWorld {
   final trace = TarotE2eTrace();
   late Phase4cHarness harness;
 
-  static Future<TarotE2eWorld> create({int gems = 100}) async {
+  /// [premium]: Deep Tarot is an active-Premium privilege (2026-11-10); the
+  /// default world is a Premium member. Gems are never debited any more —
+  /// [gems] only seeds a legacy balance that must stay untouched.
+  static Future<TarotE2eWorld> create({int gems = 100, bool premium = true}) async {
     SharedPreferences.setMockInitialValues({});
     OraclyL10n.bind('en');
     final storage = LocalStorage(await SharedPreferences.getInstance());
     final authority = FakeGemAuthority(balance: gems);
     final wallet = authority.wallet(storage);
     await wallet.refresh();
-    final world = TarotE2eWorld._(
+    late final TarotE2eWorld world;
+    world = TarotE2eWorld._(
       storage,
       authority,
       wallet,
-      TarotReadingCharge(wallet, storage),
+      TarotReadingCharge(wallet, storage, premiumActive: () => world.premium),
     );
+    world.premium = premium;
     world.harness = Phase4cHarness(storage);
     world.trace.walletBefore = authority.balance;
     return world;

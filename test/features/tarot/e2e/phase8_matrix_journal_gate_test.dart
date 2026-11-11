@@ -105,7 +105,9 @@ void main() {
       expect(saves, 1);
       expect(history.readings, hasLength(1));
       expect(ai.callCount, 1);
-      expect(world.charge.alreadyCharged(session.id), isTrue);
+      // 2026-11-10: Premium Deep Tarot — no Gem record, no debit.
+      expect(world.charge.alreadyCharged(session.id), isFalse);
+      expect(world.authority.balance, 100);
       ctrl.dispose();
     },
   );
@@ -159,7 +161,8 @@ void main() {
     expect(history.readings, hasLength(1));
     expect(ai.callCount, paidCalls);
     expect(world.authority.balance, paidBalance);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     ctrl.dispose();
   });
 }

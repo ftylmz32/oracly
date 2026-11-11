@@ -59,7 +59,8 @@ class EnvironmentConfig {
     );
   }
 
-  static const _productionFallback = 'https://api.oracly.app';
+  // The deployed Fastify origin; api.oracly.app is not this API service.
+  static const _productionFallback = OraclyRuntimeConfig.internalBackendBaseUrl;
 
   static String _resolveBaseUrl(
     AppEnvironment env,
@@ -77,7 +78,8 @@ class EnvironmentConfig {
               source['PROD_API_BASE_URL'] ?? _productionFallback,
           };
     if (raw.trim().isEmpty && env.isDevelopment && !kReleaseMode) {
-      raw = _baseFromAiProxy(
+      raw =
+          _baseFromAiProxy(
             OraclyRuntimeConfig.readRaw(OraclyRuntimeKeys.aiProxyUrl),
           ) ??
           '';

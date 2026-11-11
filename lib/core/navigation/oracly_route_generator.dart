@@ -2,6 +2,8 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../../features/fortune_pack/entry/fortune_pack_entry_gate.dart';
+import '../../features/reading_operation/models/reading_operation_status.dart';
 
 import '../../features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import '../../features/palm/presentation/palm_reference_screen.dart';
@@ -133,9 +135,17 @@ abstract final class OraclyRouteGenerator {
         );
       case OraclyRoutes.palm:
         return OraclyPageTransitions.sharedAxis(
-          page: PalmReferenceScreen(
-            operationId: _readingOperationId(settings.arguments),
-          ),
+          page:
+              settings.arguments is Map &&
+                  (settings.arguments as Map)['usePurchasedCredit'] == true &&
+                  _readingOperationId(settings.arguments) == null
+              ? const FortunePackEntryGate(
+                  readingType: ReadingType.palm,
+                  child: PalmReferenceScreen(usePurchasedCredit: true),
+                )
+              : PalmReferenceScreen(
+                  operationId: _readingOperationId(settings.arguments),
+                ),
           settings: settings,
         );
       case OraclyRoutes.soulMate:
@@ -217,8 +227,6 @@ abstract final class OraclyRouteGenerator {
     final raw = arguments['operationId'];
     if (raw is! String) return null;
     final normalized = raw.trim();
-    return RegExp(r'^[a-f0-9]{32}$').hasMatch(normalized)
-        ? normalized
-        : null;
+    return RegExp(r'^[a-f0-9]{32}$').hasMatch(normalized) ? normalized : null;
   }
 }

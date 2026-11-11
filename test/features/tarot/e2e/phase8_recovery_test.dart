@@ -13,6 +13,7 @@ import 'package:oracly_new/features/tarot/presentation/widgets/ai_reading/ai_rea
 import '../narrative_live/phase6f1_billing_boundary_test.dart'
     show threeContrastSession;
 import '../narrative_live/phase6f_live_support.dart';
+import '../../../support/legacy_tarot_record.dart';
 import 'tarot_e2e_harness.dart';
 
 void main() {
@@ -43,7 +44,8 @@ void main() {
     ctrl2.dispose();
   });
 
-  test('already charged + throw → emergencyFallback recovery', () async {
+  test('legacy-paid (older build) + throw → emergencyFallback recovery; '
+      'a new Premium reading + throw is not faked', () async {
     final world = await TarotE2eWorld.create();
     final firstAi = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
@@ -58,6 +60,26 @@ void main() {
       ),
     );
     await world.completeViaController(firstCtrl, firstInterp);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    // Without a paid record a provider failure yields no fake reading…
+    final probeAi = ScriptedNarrativeAi([
+      AiOutcome.failure(AiFailure.network()),
+      AiOutcome.failure(AiFailure.network()),
+    ]);
+    final probe = world.interpretation(probeAi, world.newCache());
+    expect(
+      await TarotReadingCompletion(charge: world.charge, interpretation: probe)
+          .complete(
+        threeContrastSession(id: 'e2e_recover_new'),
+        load: () => probe.generateContent(
+          threeContrastSession(id: 'e2e_recover_new'),
+          language: 'en',
+        ),
+      ),
+      isNull,
+    );
+    // …while a reading an OLDER build paid for keeps its recovery.
+    await seedLegacySettledTarot(world.storage, session.id);
     final wallet = world.authority.balance;
     // Clear body so CASE A throws → emergencyFallback (not 8.1 replay).
     await firstCtrl.updateSession(
@@ -88,6 +110,7 @@ void main() {
     expect(recovered!.deliveryKind, TarotReadingDeliveryKind.recovery);
     expect(world.charge.alreadyCharged(session.id), isTrue);
     expect(world.authority.balance, wallet);
+    expect(world.authority.balance, 100);
     ctrl2.dispose();
   });
 

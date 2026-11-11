@@ -40,7 +40,8 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('TAROT'), findsOneWidget);
-        expect(find.text('—'), findsOneWidget);
+        // 2026-11-10: Gem capsule hidden (Gem economy not surfaced).
+        expect(find.text('—'), findsNothing);
         expect(find.text(GemDisplay.format(0)), findsNothing);
         expect(
           find.text('Bugün evren sana ne fısıldıyor?'),

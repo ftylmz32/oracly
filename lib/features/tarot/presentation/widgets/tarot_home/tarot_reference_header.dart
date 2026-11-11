@@ -26,6 +26,7 @@ class TarotReferenceHeader extends StatelessWidget {
       title: title,
       onLeadingTap: onBack ?? () => Navigator.maybePop(context),
       trailing: OraclyLiveGemCapsule(
+
         onTap: onPremiumTap ??
             () => OraclyNavigationService.openGems(context),
       ),

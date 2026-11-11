@@ -201,7 +201,8 @@ void main() {
       final wallet = FakeGemAuthority(balance: 50).wallet(storage);
       await wallet.refresh();
       final completion = TarotReadingCompletion(
-        charge: TarotReadingCharge(wallet, storage),
+        // Premium member, so the provider path really runs (Deep Tarot).
+        charge: TarotReadingCharge(wallet, storage, premiumActive: () => true),
       );
       final service = _service(
         executor: _FailingExecutor(),
@@ -215,13 +216,15 @@ void main() {
       expect(wallet.balance, 50);
     });
 
-    test('successful retry after fail-closed charges once', () async {
+    test('successful retry after fail-closed delivers with no gem debit',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final storage = LocalStorage(await SharedPreferences.getInstance());
       final wallet = FakeGemAuthority(balance: 50).wallet(storage);
       await wallet.refresh();
       final completion = TarotReadingCompletion(
-        charge: TarotReadingCharge(wallet, storage),
+        // Premium member, so the provider path really runs (Deep Tarot).
+        charge: TarotReadingCharge(wallet, storage, premiumActive: () => true),
       );
       final failing = _service(
         executor: _FailingExecutor(),
@@ -244,7 +247,7 @@ void main() {
         load: () => localOk.generateContent(_session()),
       );
       expect(ok, isNotNull);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50, reason: 'Deep Tarot is never priced in Gems');
     });
   });
 

@@ -1,24 +1,25 @@
-/// Tarot gem hook — one-card is free; deeper spreads use the gem economy.
+/// Tarot access — product decision 2026-11-10: one-card tarot stays free;
+/// Deep Tarot (any spread with more than one card) is an ACTIVE PREMIUM
+/// privilege. Gems are no longer a price for anything; the server enforces
+/// the Premium gate on its own (`/v1/ai/complete`), this is only the UI hint.
 library;
 
-import '../../gems/economy/gem_economy.dart';
 import '../domain/models/tarot_spread.dart';
 
 abstract final class TarotEconomy {
   TarotEconomy._();
 
-  /// Listed gem price for a paid spread. One-card is free.
-  static int get readingCost => GemEconomy.tarotReading;
+  /// Gem price of a reading: none any more (the Gem economy is retired).
+  static int get readingCost => 0;
 
-  static int? costFor(TarotSpreadType spread) {
-    if (spread.cardCount <= 1) return null;
-    return readingCost;
-  }
+  /// No spread has a Gem price. Kept so older call sites stay inert.
+  static int? costFor(TarotSpreadType spread) => null;
 
-  static bool isFree(TarotSpreadType spread) => costFor(spread) == null;
+  /// Free without membership: the one-card reading.
+  static bool isFree(TarotSpreadType spread) => !requiresPremium(spread);
 
-  static bool get hasCost => readingCost > 0;
+  static bool get hasCost => false;
 
-  /// Membership is not required. Purchase is not configured.
-  static bool requiresPremium(TarotSpreadType spread) => false;
+  /// Deep Tarot = more than one card = active Premium membership.
+  static bool requiresPremium(TarotSpreadType spread) => spread.cardCount > 1;
 }

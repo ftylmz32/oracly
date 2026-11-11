@@ -137,7 +137,7 @@ void main() {
   }
 
   test(
-    'CVC1 full lifecycle: one operation, one debit, durable result until acknowledgement',
+    'CVC1 full lifecycle: one operation, no Gem debit, durable result until acknowledgement',
     () async {
       var controller = buildController();
       await controller.boot();
@@ -153,11 +153,14 @@ void main() {
       expect(sessionStore.load()?.operationId, operationId);
       expect(controller.stage, CoffeeV2FlowStage.activeObserving);
 
+      // 2026-11-10: Gem acceleration retired — no quote, no debit; the
+      // server ends the wait and the durable worker takes the operation.
       await settle();
-      expect(controller.accelerationCost, 10);
+      expect(controller.accelerationCost, isNull);
       await controller.accelerateWaiting();
-      expect(backend.authoritativeBalance, 85);
-      expect(backend.accelerationDebitCount, 1);
+      expect(backend.authoritativeBalance, 95);
+      expect(backend.accelerationDebitCount, 0);
+      backend.startServerSide(operationId!);
 
       controller.dispose();
       controller = buildController();
@@ -171,7 +174,7 @@ void main() {
       await controller.boot();
       expect(controller.record.operationId, operationId);
       backend.completeServerSide(
-        operationId!,
+        operationId,
         resultId: 'coffee-cvc1-result',
         result: const {'overall': 'authoritative result'},
       );
@@ -197,7 +200,7 @@ void main() {
       expect(controller.stage, CoffeeV2FlowStage.activeObserving);
       expect(readingStore.all(), hasLength(1));
       expect(backend.operationCount, 1);
-      expect(backend.accelerationDebitCount, 1);
+      expect(backend.accelerationDebitCount, 0);
 
       controller.resetToFreshDraft();
       await settle();
@@ -233,7 +236,10 @@ void main() {
     expect(afterAuth.load()?.operationId, 'b' * 32);
   });
 
-  test('generic 409 preserves the operation and performs no debit', () async {
+  // 2026-11-10: Gem acceleration retired. A server that would answer 409 or
+  // "insufficient Gems" is never even asked: the operation stays intact, no
+  // error is shown, and no Gem is debited.
+  test('a would-be 409 acceleration is never sent: operation kept, no debit', () async {
     final flow = buildFlow();
     final begun = await flow.begin(
       readingType: ReadingType.coffee,
@@ -246,14 +252,15 @@ void main() {
     backend.accelerationGenericConflict = true;
     await controller.accelerateWaiting();
     expect(controller.record.operationId, begun.snapshot!.operationId);
-    expect(controller.accelerationError, isNotNull);
+    expect(controller.accelerationError, isNull);
+    expect(backend.accelerationCalls, 0);
     expect(backend.authoritativeBalance, 95);
     expect(backend.accelerationDebitCount, 0);
     controller.dispose();
   });
 
   test(
-    'insufficient Gems preserves waiting and authoritative balance',
+    'an empty Gem wallet never blocks a waiting reading: kept, no error, no debit',
     () async {
       final flow = buildFlow();
       final begun = await flow.begin(
@@ -267,7 +274,8 @@ void main() {
       backend.accelerationInsufficient = true;
       await controller.accelerateWaiting();
       expect(controller.record.operationId, begun.snapshot!.operationId);
-      expect(controller.accelerationError, isNotNull);
+      expect(controller.accelerationError, isNull);
+      expect(backend.accelerationCalls, 0);
       expect(backend.authoritativeBalance, 95);
       expect(backend.accelerationDebitCount, 0);
       controller.dispose();

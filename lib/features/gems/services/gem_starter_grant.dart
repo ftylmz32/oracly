@@ -2,6 +2,7 @@
 library;
 
 import '../../../core/data/datasources/local_storage.dart';
+import '../economy/gem_economy.dart';
 import 'gem_wallet_service.dart';
 
 class GemStarterGrant {
@@ -19,7 +20,11 @@ class GemStarterGrant {
       _claimedInMemory || (_storage.getBool(flagKey) ?? false);
 
   /// Requests the account-scoped server grant. The local flag is UX-only.
+  /// Retired with the Gem economy (2026-11-10): new installs get no starter
+  /// Gems and no request leaves the device. The server route stays for older
+  /// builds; existing balances are untouched.
   Future<bool> ensureOnce() async {
+    if (!GemEconomy.surfaced) return false;
     if (_wallet.busy) return false;
     _claimedInMemory = true;
 

@@ -1,6 +1,8 @@
 /// Authoritative Free / Premium runtime status — commerce entitlement only.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../../core/domain/models/premium_plan.dart';
@@ -8,12 +10,40 @@ import '../../../core/services/premium_service.dart';
 import '../models/premium_entitlement_state.dart';
 import '../models/premium_purchase_result.dart';
 import '../models/review_access_result.dart';
+import '../services/premium_denial_signal.dart';
 import '../services/premium_plan_availability.dart';
 import 'premium_reconcile_freshness.dart';
 
 class PremiumStatusController extends ChangeNotifier {
   PremiumStatusController(this._service, {DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now {
+    _denials = PremiumDenialSignal.stream.listen((_) {
+      unawaited(onServerPremiumDenial());
+    });
+  }
+
+  /// Minimum spacing between denial-driven re-verifications.
+  static const denialHealThrottle = Duration(seconds: 15);
+
+  late final StreamSubscription<void> _denials;
+  DateTime? _lastDenialHeal;
+
+  /// A server Premium gate refused while this device still SHOWS Premium
+  /// (e.g. review access expired/revoked server-side, subscription lapsed):
+  /// force one re-verification. Throttled and single-flight; never grants,
+  /// never touches a real purchase. Returns whether a reconcile ran.
+  @visibleForTesting
+  Future<bool> onServerPremiumDenial() async {
+    if (_disposed || !isPremium) return false;
+    final now = _now();
+    final last = _lastDenialHeal;
+    if (last != null && now.difference(last) < denialHealThrottle) return false;
+    _lastDenialHeal = now;
+    try {
+      await forceReconcile();
+    } catch (_) {}
+    return true;
+  }
 
   final PremiumService _service;
   final DateTime Function() _now;
@@ -30,6 +60,7 @@ class PremiumStatusController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_denials.cancel());
     super.dispose();
   }
 

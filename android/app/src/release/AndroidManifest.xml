@@ -12,5 +12,9 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             tools:node="remove"/>
+        <!-- The ads SDK merges this Privacy Sandbox library; ads are off. -->
+        <uses-library
+            android:name="android.ext.adservices"
+            tools:node="remove"/>
     </application>
 </manifest>

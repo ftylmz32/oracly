@@ -142,7 +142,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    '(A) accelerate success -> processing, zero client-owned provider calls, result loads once the server completes it',
+    '(A) server ends the wait (no Gem acceleration) -> processing, zero client-owned provider calls, result loads once the server completes it',
     () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -168,17 +168,23 @@ void main() {
       addTearDown(controller.dispose);
       await controller.recoverActive();
       await Future<void>.delayed(Duration.zero);
+      final operationId = controller.liveState!.snapshot!.operationId;
 
+      // 2026-11-10: no Gem acceleration; the server itself ends the wait and
+      // the durable worker claims the operation.
       await controller.accelerateWaiting();
+      expect(backend.accelerationCalls, 0);
+      backend.startServerSide(operationId);
+      await controller.recoverActive();
+      await Future<void>.delayed(Duration.zero);
 
-      // Countdown/waiting gives way to a processing state -- never the old
+      // Waiting gives way to a processing state -- never the old
       // client-owned "analyzing via local bytes" outcome.
       expect(controller.liveState?.kind, ReadingLiveKind.processing);
       expect(analysis.calls, 0);
       expect(controller.phase, CoffeePhase.analyzing);
 
       // The durable worker (not this client) completes it server-side.
-      final operationId = controller.liveState!.snapshot!.operationId;
       backend.completeServerSide(
         operationId,
         resultId: 'coffee_server_a01',
@@ -199,11 +205,12 @@ void main() {
       expect(controller.phase, CoffeePhase.result);
       expect(controller.reading?.id, 'coffee_server_a01');
       expect(analysis.calls, 0);
+      expect(backend.accelerationDebitCount, 0);
     },
   );
 
   test(
-    '(B) app killed immediately after accelerate -> restart -> recovered as processing, no generic failure, no second charge',
+    '(B) app killed right after the server starts it -> restart -> recovered as processing, no generic failure, no charge',
     () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -218,8 +225,9 @@ void main() {
       );
       final analysis = _MustNotRunCoffee();
 
-      // First controller instance: accelerate, then simulate the app dying
-      // right after (never call recoverActive/observe again on it).
+      // First controller instance observes the waiting operation; the
+      // server then starts it and the app dies right after (never observed
+      // again on this instance). No Gem acceleration exists any more.
       final firstInstance = CoffeeReadingController(
         experience: CoffeeExperienceService(
           store: CoffeeReadingStore(LocalStorage(prefs)),
@@ -232,7 +240,8 @@ void main() {
       await firstInstance.recoverActive();
       await Future<void>.delayed(Duration.zero);
       await firstInstance.accelerateWaiting();
-      expect(backend.accelerationCalls, 1);
+      expect(backend.accelerationCalls, 0);
+      backend.startServerSide(firstInstance.liveState!.snapshot!.operationId);
       firstInstance.dispose();
 
       // A brand new controller instance, as a real app restart would create.
@@ -252,8 +261,9 @@ void main() {
       expect(restarted.liveState?.kind, ReadingLiveKind.processing);
       expect(restarted.phase, isNot(CoffeePhase.error));
       expect(restarted.errorMessage, isNull);
-      // No second acceleration/charge happened on restart.
-      expect(backend.accelerationCalls, 1);
+      // No acceleration and no charge, before or after the restart.
+      expect(backend.accelerationCalls, 0);
+      expect(backend.accelerationDebitCount, 0);
       expect(analysis.calls, 0);
     },
   );
@@ -344,9 +354,10 @@ void main() {
     },
   );
 
-  test('(E) LIVE INCIDENT REGRESSION -- Palm: accelerate succeeds once, app '
+  test('(E) LIVE INCIDENT REGRESSION -- Palm: the server starts the operation '
+      '(formerly via a Gem acceleration; retired 2026-11-10), app '
       'restarts before the durable worker finishes, countdown never comes '
-      'back and no second Gem debit, then the server-completed result is '
+      'back and no Gem debit, then the server-completed result is '
       'shown on the next observe. Reproduces the real production failure '
       'where operationId e9c79eccae53e8dd844aa7dd55950868 was accelerated '
       '(one 15-Gem debit), the durable Cloud Task claimed and completed it '
@@ -379,17 +390,19 @@ void main() {
     );
     await firstInstance.recoverActive();
     await Future<void>.delayed(Duration.zero);
+    final operationId = firstInstance.liveState!.snapshot!.operationId;
 
+    // No Gem acceleration any more: the server ends the wait itself.
     await firstInstance.accelerateWaiting();
+    expect(backend.accelerationCalls, 0);
+    backend.startServerSide(operationId);
+    await firstInstance.recoverActive();
+    await Future<void>.delayed(Duration.zero);
 
-    // Exactly one debit for this operation -- never a second one, no
-    // matter how many times the client re-observes it afterward.
-    expect(backend.accelerationCalls, 1);
-    // The countdown must never come back: acceleration success means
+    // The countdown must never come back once the server is processing:
     // `processing`, not a re-armed `waiting` state with a fresh timer.
     expect(firstInstance.liveState?.kind, ReadingLiveKind.processing);
     expect(analysis.calls, 0);
-    final operationId = firstInstance.liveState!.snapshot!.operationId;
 
     // App dies immediately after acceleration -- never observed again on
     // this instance, exactly like the real device closing/backgrounding.
@@ -412,7 +425,7 @@ void main() {
 
     expect(restarted.liveState?.kind, ReadingLiveKind.processing);
     expect(restarted.phase, isNot(PalmPhase.error));
-    expect(backend.accelerationCalls, 1);
+    expect(backend.accelerationCalls, 0);
     expect(analysis.calls, 0);
 
     // The durable worker now completes the SAME operation server-side --
@@ -435,6 +448,7 @@ void main() {
     expect(restarted.phase, PalmPhase.result);
     expect(restarted.reading?.id, 'palm_server_e01');
     expect(analysis.calls, 0);
-    expect(backend.accelerationCalls, 1);
+    expect(backend.accelerationCalls, 0);
+    expect(backend.accelerationDebitCount, 0);
   });
 }

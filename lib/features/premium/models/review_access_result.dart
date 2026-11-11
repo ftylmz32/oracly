@@ -6,6 +6,7 @@ class ReviewAccessResult {
     required this.granted,
     this.reason,
     this.definitive = true,
+    this.expiresAtMs,
   });
 
   final bool granted;
@@ -17,8 +18,12 @@ class ReviewAccessResult {
   /// be treated the same as a real revocation.
   final bool definitive;
 
-  factory ReviewAccessResult.granted() =>
-      const ReviewAccessResult(granted: true);
+  /// Server-side end of the grant (epoch ms). Null when the server did not
+  /// say (older backend) — the client then never keeps the grant on its own.
+  final int? expiresAtMs;
+
+  factory ReviewAccessResult.granted({int? expiresAtMs}) =>
+      ReviewAccessResult(granted: true, expiresAtMs: expiresAtMs);
 
   factory ReviewAccessResult.denied(String reason, {bool definitive = true}) =>
       ReviewAccessResult(granted: false, reason: reason, definitive: definitive);

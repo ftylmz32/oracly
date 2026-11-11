@@ -15,7 +15,7 @@ import 'tarot_e2e_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('TIMEOUT — short timeout charge 0; retry one charge', () async {
+  test('TIMEOUT — short timeout charge 0; retry delivers, charge 0', () async {
     final world = await TarotE2eWorld.create();
     final session = threeContrastSession(id: 'e2e_timeout');
     final completion = TarotReadingCompletion(charge: world.charge);
@@ -40,11 +40,14 @@ void main() {
     );
     expect(ok, isNotNull);
     expect(ai.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
-    expect(world.authority.balance, 80);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
   });
 
-  test('CHARGE COMMIT FAILURE — usable then settle fail; safe retry', () async {
+  // 2026-11-10: a Premium reading sends no Gem settle, so a Gem-server
+  // outage after usable content can no longer withhold the reading.
+  test('GEM SERVER DOWN after usable content — still delivered; no settle',
+      () async {
     final world = await TarotE2eWorld.create();
     final session = threeContrastSession(id: 'e2e_settle_fail');
     final ai = ScriptedNarrativeAi([
@@ -64,17 +67,20 @@ void main() {
         return content;
       },
     );
-    expect(failed, isNull);
+    final requestsWhileDown = world.authority.requests;
+    expect(failed, isNotNull);
+    expect(failed!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(world.charge.alreadyCharged(session.id), isFalse);
-    expect(world.authority.balance, 100);
     expect(session.drawnCards, hasLength(3));
 
     world.authority.online = true;
     final retry = await world.completePaid(session, interp);
     expect(retry, isNotNull);
     expect(retry!.deliveryKind, TarotReadingDeliveryKind.interpretation);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(session.id, 'e2e_settle_fail');
-    expect(world.authority.balance, 80);
+    expect(world.authority.requests, requestsWhileDown,
+        reason: 'no Gem settle request is ever sent');
+    expect(world.authority.balance, 100);
   });
 }

@@ -31,16 +31,23 @@ void main() {
   late GemWalletService wallet;
   late TarotReadingCharge charge;
   late TarotReadingCompletion completion;
+  late TarotReadingCompletion nonMember;
   late FakeGemAuthority authority;
 
+  // 2026-11-10: Deep Tarot (more than one card) is an active-Premium
+  // privilege; nothing is priced in Gems. [completion] is a Premium member,
+  // [nonMember] is not. The legacy Gem balance must never move.
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     storage = LocalStorage(await SharedPreferences.getInstance());
     authority = FakeGemAuthority(balance: 50);
     wallet = authority.wallet(storage);
     await wallet.refresh();
-    charge = TarotReadingCharge(wallet, storage);
+    charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
     completion = TarotReadingCompletion(charge: charge);
+    nonMember = TarotReadingCompletion(
+      charge: TarotReadingCharge(wallet, storage, premiumActive: () => false),
+    );
   });
 
   test('one-card, daily ritual, and first session stay free', () {
@@ -50,15 +57,16 @@ void main() {
     expect(OraclyFeatureRegistry.byId(OraclyFeatureId.tarot)?.requiresPremium, isFalse);
   });
 
-  test('deeper spreads cost 20 gems and do not require Premium', () {
+  test('deeper spreads require Premium and have no Gem price', () {
     for (final spread in [
       TarotSpreadType.threeCard,
       TarotSpreadType.fiveCard,
       TarotSpreadType.sevenCard,
     ]) {
-      expect(TarotEconomy.costFor(spread), GemEconomy.tarotReading);
-      expect(TarotEconomy.requiresPremium(spread), isFalse);
+      expect(TarotEconomy.costFor(spread), isNull);
+      expect(TarotEconomy.requiresPremium(spread), isTrue);
     }
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.single), isFalse);
     expect(
       TarotEntrySpreadChoice.offered().map((c) => c.type),
       containsAll([
@@ -72,7 +80,8 @@ void main() {
     expect(PremiumCopy.ctaUnavailable, contains('henüz'));
     expect(PremiumDevOverride.isActive, isFalse);
     expect(GemsCopy.spendBody, contains('Tek kart ücretsizdir'));
-    expect(PremiumCopy.gemNote(20), contains('Üç kart ve üzeri'));
+    expect(PremiumCopy.accessRequired, isNotEmpty);
+    expect(GemEconomy.surfaced, isFalse);
   });
 
   test('single-card success does not deduct', () async {
@@ -84,7 +93,7 @@ void main() {
     expect(wallet.history.where((t) => t.amount < 0), isEmpty);
   });
 
-  test('paid success deducts once; failure, cancel, and retry stay honest',
+  test('Premium deep reading: delivered without any Gem debit; failure, cancel, and retry stay honest',
       () async {
     expect(
       await completion.complete(
@@ -100,24 +109,29 @@ void main() {
     );
     expect(wallet.balance, 50);
     expect(await completion.complete(_session('ok')), isNotNull);
-    expect(wallet.balance, 30);
+    expect(wallet.balance, 50);
     expect(await completion.complete(_session('ok')), isNotNull);
-    expect(wallet.balance, 30);
+    expect(wallet.balance, 50);
+    expect(wallet.history.where((t) => t.amount < 0), isEmpty);
   });
 
-  test('empty wallet still receives a free one-card reading', () async {
+  test('non-member: empty wallet still gets the free one-card reading; Deep Tarot is blocked', () async {
     authority.balance = 0;
     await wallet.refresh();
     expect(
-      await completion.complete(_session('empty', TarotSpreadType.single)),
+      await nonMember.complete(_session('empty', TarotSpreadType.single)),
       isNotNull,
     );
     expect(wallet.balance, 0);
     expect(
-      await completion.complete(_session('blocked')),
+      await nonMember.complete(_session('blocked')),
       isNull,
     );
-    expect(wallet.balance, 0);
+    // A full legacy Gem balance does not open Deep Tarot either.
+    authority.balance = 500;
+    await wallet.refresh();
+    expect(await nonMember.complete(_session('rich-non-member')), isNull);
+    expect(wallet.balance, 500);
   });
 }
 

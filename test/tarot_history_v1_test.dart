@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/features/tarot/domain/models/tarot_spread.dart';
 import 'package:oracly_new/core/domain/models/reading.dart';
 import 'package:oracly_new/features/tarot/economy/tarot_economy.dart';
 import 'package:oracly_new/features/tarot/interpretation/formatters/interpretation_formatter.dart';
@@ -160,8 +161,11 @@ Kaydedilmiş sonuç.
     expect(first.closingMessage, 'Kaydedilmiş sonuç.');
   });
 
-  test('gem hook keeps the existing tarot cost', () {
-    expect(TarotEconomy.hasCost, isTrue);
-    expect(TarotEconomy.readingCost, 20);
+  test('gem hook is retired: tarot carries no gem cost', () {
+    expect(TarotEconomy.hasCost, isFalse);
+    expect(TarotEconomy.readingCost, 0);
+    for (final spread in TarotSpreadType.values) {
+      expect(TarotEconomy.costFor(spread), isNull, reason: spread.name);
+    }
   });
 }

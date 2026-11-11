@@ -19,8 +19,10 @@ import 'tarot_e2e_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('insufficient gems then top-up — retry one charge no redraw', () async {
-    final world = await TarotE2eWorld.create(gems: 0);
+  // 2026-11-10: Deep Tarot = active Premium; Gems are never a way in.
+  test('non-member then becomes Premium — retry delivers, no redraw, no debit',
+      () async {
+    final world = await TarotE2eWorld.create(gems: 0, premium: false);
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
     ]);
@@ -37,17 +39,24 @@ void main() {
     expect(await world.completeViaController(ctrl, interp), isNull);
     expect(ai.callCount, 0);
     expect(world.charge.alreadyCharged(session.id), isFalse);
+    // A Gem top-up alone does NOT open Deep Tarot…
     world.authority.balance = 100;
     await world.wallet.refresh();
+    expect(await world.completeViaController(ctrl, interp), isNull);
+    expect(ai.callCount, 0);
+    // …an active Premium membership does.
+    world.premium = true;
     final ok = await world.completeViaController(ctrl, interp);
     expect(ok, isNotNull);
     expect(ai.callCount, 1);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     expect(ctrl.session!.drawnCards.map((c) => c.card.id).toList(), ids);
     ctrl.dispose();
   });
 
-  test('navigate away shouldCommit false — reopen charges once', () async {
+  test('navigate away shouldCommit false — reopen delivers, never charges',
+      () async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
@@ -72,8 +81,8 @@ void main() {
     );
     expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(await world.completeViaController(ctrl, interp), isNotNull);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
-    expect(world.authority.balance, 80);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     ctrl.dispose();
   });
 

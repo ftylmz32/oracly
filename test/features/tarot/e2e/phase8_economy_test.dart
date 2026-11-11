@@ -15,8 +15,10 @@ import 'tarot_e2e_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('insufficient gems — provider=0 charge=0 cards intact', () async {
-    final world = await TarotE2eWorld.create(gems: 0);
+  // 2026-11-10: Deep Tarot = active Premium; Gems never buy or debit it.
+  test('non-member (even with gems) — provider=0 charge=0 cards intact',
+      () async {
+    final world = await TarotE2eWorld.create(gems: 500, premium: false);
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
     ]);
@@ -26,11 +28,11 @@ void main() {
     expect(content, isNull);
     expect(ai.callCount, 0);
     expect(world.charge.alreadyCharged(session.id), isFalse);
-    expect(world.authority.balance, 0);
+    expect(world.authority.balance, 500);
     expect(session.drawnCards.length, 3);
   });
 
-  test('quality fail then pass — provider=2 charge=1 same session', () async {
+  test('quality fail then pass — provider=2, delivered, no debit', () async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(qualityFailStructured(callIndex: 3)),
@@ -43,7 +45,8 @@ void main() {
     expect(content!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(ai.callCount, 2);
     expect(ai.attempts, [1, 2]);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
   });
 
   test('both quality attempts fail — charge=0 no success UI', () async {

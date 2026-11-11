@@ -69,7 +69,9 @@ void main() {
     authority = FakeGemAuthority(balance: 50);
     wallet = authority.wallet(storage);
     await wallet.refresh();
-    charge = TarotReadingCharge(wallet, storage);
+    // Premium member: the provider path really runs (Deep Tarot). Since
+    // 2026-11-10 a delivered reading never debits Gems.
+    charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
     harness = Phase4cHarness(storage);
     cache = CountingInterpretationCache();
   });
@@ -129,7 +131,7 @@ void main() {
     expect(cache.writes, isEmpty);
   });
 
-  test('attempt1 quality fail + attempt2 pass → charge once', () async {
+  test('attempt1 quality fail + attempt2 pass → delivered, no debit', () async {
     final good = cloneSolThreeForEmptySession();
     good['synthesis'] = '${good['synthesis']} Second attempt presence.';
     final ai = ScriptedNarrativeAi([
@@ -142,8 +144,9 @@ void main() {
     expect(result, isNotNull);
     expect(result!.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(ai.callCount, 2);
-    expect(charge.alreadyCharged(session.id), isTrue);
-    expect(wallet.balance, before - TarotEconomy.readingCost);
+    expect(charge.alreadyCharged(session.id), isFalse);
+    expect(TarotEconomy.readingCost, 0);
+    expect(wallet.balance, before);
     expect(cache.writes, hasLength(1));
   });
 

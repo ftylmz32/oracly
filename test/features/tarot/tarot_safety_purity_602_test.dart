@@ -29,6 +29,8 @@ import 'package:oracly_new/features/tarot/presentation/widgets/ai_reading/readin
 import 'package:oracly_new/features/tarot/services/tarot_interpretation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/legacy_tarot_record.dart';
+
 import '../../support/fake_gem_authority.dart';
 
 const _sentinel = 'FORBIDDEN_CARD_FORTUNE_TEXT_6012';
@@ -234,7 +236,8 @@ void main() {
       storage = LocalStorage(await SharedPreferences.getInstance());
       final authority = FakeGemAuthority(balance: 50);
       wallet = authority.wallet(storage);
-      charge = TarotReadingCharge(wallet, storage);
+      // Premium member: recovery must STILL need a prior paid record.
+      charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
       completion = TarotReadingCompletion(charge: charge);
       await wallet.refresh();
     });
@@ -249,13 +252,11 @@ void main() {
       expect(charge.alreadyCharged('unauth-recover'), isFalse);
     });
 
-    test('authorized recovery returns without second charge', () async {
+    test('authorized (legacy-paid) recovery returns without second charge',
+        () async {
       final session = _drawnSession('auth-recover');
-      expect(
-        await completion.complete(session, load: () async => _usable()),
-        isNotNull,
-      );
-      expect(wallet.balance, 30);
+      await seedLegacySettledTarot(storage, session.id);
+      expect(wallet.balance, 50);
 
       final recovery = await completion.complete(
         session,
@@ -263,7 +264,7 @@ void main() {
       );
       expect(recovery, isNotNull);
       expect(recovery!.deliveryKind, TarotReadingDeliveryKind.recovery);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
       expect(charge.alreadyCharged('auth-recover'), isTrue);
     });
   });

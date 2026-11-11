@@ -143,7 +143,8 @@ mixin PalmReadingAnalysis on PalmReadingCapture {
         }
       case ReadingLiveKind.failed:
         _resumeTimer?.cancel();
-        needsReadingCredit = state.backendCode == 'reading_entitlement_required';
+        needsReadingCredit = state.backendCode == 'reading_entitlement_required' ||
+            state.backendCode == 'reading_credit_required';
         if (!needsReadingCredit) unawaited(_pendingStore?.clear(ReadingType.palm));
         _setAnalysisError(
           'analyze',

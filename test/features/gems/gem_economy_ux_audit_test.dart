@@ -14,18 +14,22 @@ import 'package:oracly_new/features/tarot/economy/tarot_economy.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('canonical amounts stay fixed', () {
+  // 2026-11-10: legacy Gem constants stay (older builds / existing balances)
+  // but Tarot no longer reads them and the Gem economy is not surfaced.
+  test('canonical legacy amounts stay fixed; Tarot no longer uses them', () {
     expect(GemEconomy.starterGrant, 20);
     expect(GemEconomy.dailyReward, 25);
     expect(GemEconomy.tarotReading, 20);
-    expect(TarotEconomy.readingCost, GemEconomy.tarotReading);
+    expect(GemEconomy.surfaced, isFalse);
+    expect(TarotEconomy.readingCost, 0);
     expect(GemEconomy.starterGrant, GemEconomy.tarotReading);
   });
 
-  test('only deeper tarot spends gems; other chambers stay free', () {
+  test('nothing spends gems; deeper tarot is Premium; other chambers free', () {
     expect(TarotEconomy.costFor(TarotSpreadType.single), isNull);
-    expect(TarotEconomy.costFor(TarotSpreadType.threeCard), 20);
-    expect(TarotEconomy.requiresPremium(TarotSpreadType.threeCard), isFalse);
+    expect(TarotEconomy.costFor(TarotSpreadType.threeCard), isNull);
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.single), isFalse);
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.threeCard), isTrue);
     expect(CoffeeEconomy.analysisCost, isNull);
     expect(PalmEconomy.analysisCost, isNull);
     expect(DreamEconomy.analysisCost, isNull);

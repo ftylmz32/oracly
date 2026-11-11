@@ -79,30 +79,35 @@ void main() {
     );
   });
 
-  test('free capabilities stay ungated and gems stay priced honestly', () {
+  test('free capabilities stay ungated and nothing is priced in gems', () {
     expect(
       PremiumCatalogue.includedCapabilities.every((b) => !b.requiresPremium),
       isTrue,
     );
+    // Legacy label formatting still works for existing balances…
     expect(GemsCopy.costLabel(GemEconomy.tarotReading), '20 Mücevher');
-    expect(TarotEconomy.readingCost, 20);
+    // …but no reading carries a Gem price any more (2026-11-10).
+    expect(TarotEconomy.readingCost, 0);
+    expect(GemEconomy.surfaced, isFalse);
   });
 
-  test('failed or repeated gem charge does not deduct twice', () async {
+  test('repeated tarot commits never deduct anything', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStorage(await SharedPreferences.getInstance());
     final authority = FakeGemAuthority();
     final wallet = authority.wallet(storage);
     final charge = TarotReadingCharge(wallet, storage);
-    expect(await charge.commit('s1'), isFalse);
+    expect(await charge.commit('s1'), isTrue, reason: 'inert, unjournaled');
     expect(wallet.balance, 0);
+    expect(charge.alreadyCharged('s1'), isFalse);
 
     authority.balance = 50;
     await wallet.refresh();
     expect(await charge.commit('s1'), isTrue);
-    expect(wallet.balance, 30);
+    expect(wallet.balance, 50);
     expect(await charge.commit('s1'), isTrue);
-    expect(wallet.balance, 30);
+    expect(wallet.balance, 50);
+    expect(authority.balance, 50);
   });
 
   test('purchase port stays unconfigured; debug override is not entitlement', () {
@@ -135,7 +140,8 @@ void main() {
     expect(find.text(PremiumCopy.ctaExplore), findsNothing);
     expect(find.byType(OraclyGoldButton), findsNothing);
     expect(find.text(PremiumCopy.ctaUnavailable), findsOneWidget);
-    expect(find.text(PremiumCopy.gemNote(20)), findsOneWidget);
+    // Gem note is hidden: the Gem economy is no longer surfaced.
+    expect(find.text(PremiumCopy.gemNote(20)), findsNothing);
     expect(find.textContaining('₺'), findsNothing);
     expect(find.textContaining('son şans'), findsNothing);
     expect(tester.takeException(), isNull);

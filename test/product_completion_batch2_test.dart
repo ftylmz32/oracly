@@ -36,7 +36,9 @@ void main() {
       expect(find.byType(OraclyGemIcon), findsOneWidget);
     });
 
-    testWidgets('live capsule uses canonical gem chrome', (tester) async {
+    // 2026-11-10: the Gem economy is retired — the live balance capsule
+    // renders nothing anywhere in the app (no Gem icon, no capsule chrome).
+    testWidgets('live capsule is retired and draws no gem chrome', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final storage = await LocalStorage.open();
       await tester.pumpWidget(
@@ -48,8 +50,8 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byType(OraclyGemIcon), findsOneWidget);
-      expect(find.byType(OraclyCrystalCapsule), findsOneWidget);
+      expect(find.byType(OraclyGemIcon), findsNothing);
+      expect(find.byType(OraclyCrystalCapsule), findsNothing);
     });
 
     testWidgets('large balance fits capsule without overflow', (tester) async {

@@ -124,7 +124,9 @@ void main() {
     expect(reopened.drawnCards, hasLength(3));
     expect(reopened.deliveryKind, TarotReadingDeliveryKind.interpretation);
     expect(reopenAi.callCount, 0);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    // 2026-11-10: Premium Deep Tarot — no Gem record, no debit.
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     ctrl.dispose();
   });
 }

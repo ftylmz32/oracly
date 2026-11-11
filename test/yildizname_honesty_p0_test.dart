@@ -105,12 +105,15 @@ void main() {
     );
   });
 
-  test('home daily ritual, tarot first session, premium and gems stay same', () {
+  test('home daily ritual, tarot first session, premium stays same, gems retired', () {
     expect(DailyRitualCard.title, 'Bugünkü Ayin');
     expect(TarotFirstReading.spread, TarotSpreadType.single);
     expect(TarotFirstReading.spread.label, 'Tek Kart');
-    expect(TarotEconomy.readingCost, 20);
-    expect(GemEconomy.starterGrant, 20);
+    // 2026-11-10: the free first session stays one card; nothing is priced
+    // in Gems and the Gem economy is no longer surfaced.
+    expect(TarotEconomy.isFree(TarotFirstReading.spread), isTrue);
+    expect(TarotEconomy.readingCost, 0);
+    expect(GemEconomy.surfaced, isFalse);
     expect(PremiumCopy.purchaseUnavailable, contains('henüz'));
     expect(
       OraclyFeatureRegistry.byId(OraclyFeatureId.starMap)?.title,

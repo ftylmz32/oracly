@@ -27,6 +27,7 @@ import 'package:oracly_new/core/l10n/l10n.dart';
 import 'package:oracly_new/core/modules/oracly_feature_id.dart';
 import 'package:oracly_new/core/navigation/oracly_route_generator.dart';
 import 'package:oracly_new/features/coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/home/copy/home_discovery_copy.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
 import 'package:oracly_new/features/home/master/home_master_premium.dart';
@@ -160,7 +161,7 @@ void main() {
   testWidgets('Coffee tile opens Coffee, never Tarot', (tester) async {
     await pumpHome(tester);
     await tapModule(tester, OraclyFeatureId.coffee);
-    expect(find.byType(CoffeeV2EntryGate), findsOneWidget);
+    expect(find.byType(CoffeeFortuneChamber), findsOneWidget);
     expect(find.byType(TarotModuleNavigator), findsNothing);
   });
 
@@ -332,6 +333,7 @@ void main() {
     await pumpHome(tester);
     await tapModule(tester, OraclyFeatureId.tarot);
     expect(find.byType(TarotModuleNavigator), findsOneWidget);
+    expect(find.byType(CoffeeFortuneChamber), findsNothing);
     expect(find.byType(CoffeeV2EntryGate), findsNothing);
     expect(find.byType(PalmReferenceScreen), findsNothing);
   });

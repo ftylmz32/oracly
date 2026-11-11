@@ -2,9 +2,8 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../reading_operation/models/reading_operation_status.dart';
 
-import '../../../core/feature_flags/feature_flag_runtime.dart';
-import '../../../core/feature_flags/product_feature_flags.dart';
 import '../offer/fortune_pack_offer_copy.dart';
 import 'fortune_pack_access.dart';
 import 'fortune_pack_entry_provider.dart';
@@ -12,7 +11,10 @@ import 'fortune_pack_entry_provider.dart';
 enum PaidFortuneCreateMode { off, unverified, held, required }
 
 class FortuneAccessVerification {
-  const FortuneAccessVerification({required this.accountId, required this.access});
+  const FortuneAccessVerification({
+    required this.accountId,
+    required this.access,
+  });
 
   final String accountId;
   final FortunePackAccess access;
@@ -32,14 +34,32 @@ class FortuneGateDecision {
   final FortuneAccessVerification? verification;
 }
 
-final verifiedFortuneAccessProvider =
-    StateProvider<FortuneAccessVerification?>((ref) => null);
+final verifiedFortuneAccessProvider = StateProvider<FortuneAccessVerification?>(
+  (ref) => null,
+);
 
 final fortuneCreditDeniedProvider = StateProvider<bool>((ref) => false);
 
-PaidFortuneCreateMode readPaidFortuneCreateMode(Ref ref) {
+// Explicit, account-scoped choice; a balance alone never switches a free reading.
+final selectedFortuneReadingProvider =
+    StateProvider<({String accountId, ReadingType readingType})?>(
+      (ref) => null,
+    );
+
+PaidFortuneCreateMode readPaidFortuneCreateMode(
+  Ref ref,
+  ReadingType readingType,
+) {
+  final selection = ref.read(selectedFortuneReadingProvider);
+  if (selection == null || selection.readingType != readingType) {
+    return PaidFortuneCreateMode.off;
+  }
+  if (selection.accountId !=
+      ref.read(fortunePackEntryBindingProvider).accountId) {
+    return PaidFortuneCreateMode.unverified;
+  }
   return paidFortuneCreateMode(
-    offersEnabled: FeatureFlagRuntime.isEnabled(ProductFeatureFlags.fortunePackOffers.key),
+    offersEnabled: true,
     accountId: ref.read(fortunePackEntryBindingProvider).accountId,
     verification: ref.read(verifiedFortuneAccessProvider),
   );
@@ -96,7 +116,12 @@ FortuneGateDecision decideFortuneGate({
   return FortuneGateDecision(
     access: access,
     entered: allowEntry && access.mayEnter && !waiting,
-    notice: waiting || access.budgetOpen ? null : FortunePackOfferCopy.budgetNotice,
-    verification: FortuneAccessVerification(accountId: accountId, access: access),
+    notice: waiting || access.budgetOpen
+        ? null
+        : FortunePackOfferCopy.budgetNotice,
+    verification: FortuneAccessVerification(
+      accountId: accountId,
+      access: access,
+    ),
   );
 }

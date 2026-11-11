@@ -21,6 +21,8 @@ import 'package:oracly_new/features/tarot/presentation/widgets/card_reveal/card_
 import 'package:oracly_new/features/tarot/services/tarot_interpretation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/legacy_tarot_record.dart';
+
 import '../../support/fake_gem_authority.dart';
 
 /// Mirrors ReadingScreen journal / footer gates for safety delivery.
@@ -163,6 +165,9 @@ void main() {
     });
   });
 
+  // 2026-11-10: Deep Tarot = active Premium, never a Gem debit. Safety
+  // stays free for everyone; recovery stays reserved for readings an older
+  // build already paid for (seeded legacy record), never for new ones.
   group('completion billing', () {
     late LocalStorage storage;
     late GemWalletService wallet;
@@ -174,12 +179,13 @@ void main() {
       storage = LocalStorage(await SharedPreferences.getInstance());
       final authority = FakeGemAuthority(balance: 50);
       wallet = authority.wallet(storage);
-      charge = TarotReadingCharge(wallet, storage);
+      charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
       completion = TarotReadingCompletion(charge: charge);
       await wallet.refresh();
     });
 
-    test('safety content returns without charging', () async {
+    test('safety content returns without charging — even for a non-member',
+        () async {
       final content = await completion.complete(
         _drawnSession('safety-bill'),
         load: () async => _usable(kind: TarotReadingDeliveryKind.safety),
@@ -188,56 +194,74 @@ void main() {
       expect(content!.deliveryKind, TarotReadingDeliveryKind.safety);
       expect(wallet.balance, 50);
       expect(charge.alreadyCharged('safety-bill'), isFalse);
+
+      final nonMember = TarotReadingCompletion(
+        charge: TarotReadingCharge(wallet, storage, premiumActive: () => false),
+      );
+      final refused = await nonMember.complete(
+        _drawnSession('non-member-bill'),
+        load: () async => _usable(),
+      );
+      expect(refused, isNull, reason: 'Deep Tarot needs Premium');
+      expect(wallet.balance, 50);
     });
 
-    test('interpretation still charges exactly once', () async {
+    test('interpretation never charges, first or repeated', () async {
       final first = await completion.complete(
         _drawnSession('normal-bill'),
         load: () async => _usable(),
       );
       expect(first, isNotNull);
-      expect(wallet.balance, 30);
-      expect(charge.alreadyCharged('normal-bill'), isTrue);
+      expect(wallet.balance, 50);
+      expect(charge.alreadyCharged('normal-bill'), isFalse);
 
       final second = await completion.complete(
         _drawnSession('normal-bill'),
         load: () async => _usable(),
       );
       expect(second, isNotNull);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
     });
 
-    test('recovery after settle does not double-charge', () async {
+    test('recovery for a legacy-paid reading does not charge again; '
+        'recovery without a paid record is refused', () async {
       final session = _drawnSession('recover');
-      expect(
-        await completion.complete(session, load: () async => _usable()),
-        isNotNull,
-      );
-      expect(wallet.balance, 30);
-
+      await seedLegacySettledTarot(storage, session.id);
       final recovery = await completion.complete(
         session,
         load: () async => _usable(kind: TarotReadingDeliveryKind.recovery),
       );
       expect(recovery, isNotNull);
       expect(recovery!.deliveryKind, TarotReadingDeliveryKind.recovery);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
       expect(charge.alreadyCharged('recover'), isTrue);
+
+      final unpaid = await completion.complete(
+        _drawnSession('recover-unpaid'),
+        load: () async => _usable(kind: TarotReadingDeliveryKind.recovery),
+      );
+      expect(unpaid, isNull);
+      expect(wallet.balance, 50);
     });
 
-    test('already-charged provider failure is recovery', () async {
+    test('legacy-paid provider failure is recovery; a new reading failure '
+        'is not faked', () async {
       final session = _drawnSession('recover-throw');
-      expect(
-        await completion.complete(session, load: () async => _usable()),
-        isNotNull,
-      );
+      await seedLegacySettledTarot(storage, session.id);
       final fallback = await completion.complete(
         session,
         load: () async => throw Exception('provider'),
       );
       expect(fallback, isNotNull);
       expect(fallback!.deliveryKind, TarotReadingDeliveryKind.recovery);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
+
+      final fresh = await completion.complete(
+        _drawnSession('fresh-throw'),
+        load: () async => throw Exception('provider'),
+      );
+      expect(fresh, isNull);
+      expect(wallet.balance, 50);
     });
   });
 

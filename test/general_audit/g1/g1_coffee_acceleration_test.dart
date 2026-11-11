@@ -61,11 +61,15 @@ void main() {
     await controller.accelerateWaiting();
     expect(backend.accelerationCalls, 0);
 
+    // 2026-11-10: Gem acceleration is retired. Even when the server could
+    // quote again, the client never asks for a quote and never offers one.
     transport.dropQuotes = false;
     await controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    expect(controller.accelerationCost, 10);
-    expect(controller.canAccelerate, isTrue);
+    expect(controller.accelerationCost, isNull);
+    expect(controller.canAccelerate, isFalse);
+    expect(backend.accelerationQuoteCalls, 0);
+    expect(backend.accelerationCalls, 0);
   });
 
   testWidgets('Coffee V2: no quote means no offer and no charge',

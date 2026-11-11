@@ -143,10 +143,15 @@ Açılımın bütünü.
     },
   );
 
+  // 2026-11-10 contract: Tarot is never priced in Gems. Deep Tarot needs
+  // active Premium; the legacy commit is an inert, unjournaled no-op that
+  // never moves a Gem and never creates a "paid" record that could unlock a
+  // reading for a non-member.
   group('gem commit boundary', () {
     late LocalStorage storage;
     late GemWalletService wallet;
     late TarotReadingCharge charge;
+    late TarotReadingCharge nonMember;
     late FakeGemAuthority authority;
 
     setUp(() async {
@@ -154,37 +159,54 @@ Açılımın bütünü.
       storage = LocalStorage(await SharedPreferences.getInstance());
       authority = FakeGemAuthority();
       wallet = authority.wallet(storage);
-      charge = TarotReadingCharge(wallet, storage);
+      charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
+      nonMember =
+          TarotReadingCharge(wallet, storage, premiumActive: () => false);
     });
 
-    test('insufficient gems = no spend', () async {
+    test('non-member with no gems: Deep Tarot refused, nothing spent',
+        () async {
       expect(wallet.balance, 0);
-      expect(await charge.commit('s1'), isFalse);
+      expect(
+        nonMember.canAfford(TarotSpreadType.threeCard, sessionId: 's1'),
+        isFalse,
+      );
+      expect(await nonMember.commit('s1'), isTrue, reason: 'inert no-op');
       expect(wallet.balance, 0);
-      expect(charge.alreadyCharged('s1'), isFalse);
+      expect(nonMember.alreadyCharged('s1'), isFalse);
+      expect(
+        nonMember.canAfford(TarotSpreadType.threeCard, sessionId: 's1'),
+        isFalse,
+        reason: 'the no-op commit must not unlock the reading',
+      );
     });
 
     test('back or cancel before commit = no spend', () async {
       authority.balance = 50;
       await wallet.refresh();
-      expect(wallet.canSpend(TarotEconomy.readingCost), isTrue);
+      expect(TarotEconomy.readingCost, 0);
       expect(wallet.balance, 50);
       expect(charge.alreadyCharged('s-cancel'), isFalse);
     });
 
-    test('successful reading spends exactly 20 gems', () async {
+    test('successful Premium reading spends no gems', () async {
       authority.balance = 50;
       await wallet.refresh();
+      expect(
+        charge.canAfford(TarotSpreadType.threeCard, sessionId: 's-ok'),
+        isTrue,
+      );
       expect(await charge.commit('s-ok'), isTrue);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
+      expect(charge.alreadyCharged('s-ok'), isFalse);
     });
 
-    test('duplicate action spends once', () async {
+    test('duplicate action never spends', () async {
       authority.balance = 50;
       await wallet.refresh();
       expect(await charge.commit('s-dup'), isTrue);
       expect(await charge.commit('s-dup'), isTrue);
-      expect(wallet.balance, 30);
+      expect(wallet.balance, 50);
     });
 
     test('failed reading does not charge', () async {
@@ -194,11 +216,20 @@ Açılımın bütünü.
       expect(charge.alreadyCharged('s-fail'), isFalse);
     });
 
-    test('balance never goes negative', () async {
-      authority.balance = 10;
+    test('gems never buy Deep Tarot; balance never moves or goes negative',
+        () async {
+      authority.balance = 500;
       await wallet.refresh();
-      expect(await charge.commit('s-neg'), isFalse);
-      expect(wallet.balance, 10);
+      expect(
+        nonMember.canAfford(TarotSpreadType.threeCard, sessionId: 's-neg'),
+        isFalse,
+      );
+      expect(
+        nonMember.canAfford(TarotSpreadType.single, sessionId: 's-neg'),
+        isTrue,
+        reason: 'single card stays free for everyone',
+      );
+      expect(wallet.balance, 500);
       expect(wallet.balance, greaterThanOrEqualTo(0));
     });
   });

@@ -30,7 +30,9 @@ void main() {
     authority = FakeGemAuthority(balance: 100);
     wallet = authority.wallet(storage);
     await wallet.refresh();
-    charge = TarotReadingCharge(wallet, storage);
+    // 2026-11-10: Deep Tarot = Premium; the session id stays the provider
+    // idempotency identity, but no Gem is ever debited.
+    charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
     completion = TarotReadingCompletion(charge: charge);
   });
 
@@ -47,7 +49,7 @@ void main() {
 
     final expected = PaidAiOperationId.fromExisting('tarot', session.id);
     expect(keys, [expected, expected]);
-    expect(authority.balance, 80);
+    expect(authority.balance, 100);
   });
 
   test('provider timeout retry does not redraw session or double charge',
@@ -77,14 +79,23 @@ void main() {
     expect(ok, isNotNull);
     expect(session.id, 'session-r8-timeout');
     expect(calls, 2);
-    expect(authority.balance, 80);
+    expect(authority.balance, 100);
   });
 
-  test('explicit new session id is a new economic intent', () async {
-    Future<AiReadingContent> load() async => AiReadingCatalogue.forIndex(0);
+  test('explicit new session id is a new provider intent, never a debit',
+      () async {
+    final keys = <String?>[];
+    Future<AiReadingContent> load() async {
+      keys.add(PaidAiOperationBinder.idempotencyKey);
+      return AiReadingCatalogue.forIndex(0);
+    }
     expect(await completion.complete(_session('s1'), load: load), isNotNull);
     expect(await completion.complete(_session('s2'), load: load), isNotNull);
-    expect(authority.balance, 60);
+    expect(keys, [
+      PaidAiOperationId.fromExisting('tarot', 's1'),
+      PaidAiOperationId.fromExisting('tarot', 's2'),
+    ]);
+    expect(authority.balance, 100);
   });
 }
 

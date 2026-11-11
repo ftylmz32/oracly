@@ -59,7 +59,10 @@ void main() {
     expect(await onboarding.isCompleted(), isFalse);
   });
 
-  test('retry after partial failure grants starter gems once', () async {
+  // 2026-11-10: starter Gems are retired; the onboarding step still runs but
+  // grants nothing. Retry after a partial failure must still complete.
+  test('retry after partial failure completes onboarding; no starter gems',
+      () async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStorage(await SharedPreferences.getInstance());
     final wallet = FakeGemAuthority().wallet(storage);
@@ -88,10 +91,11 @@ void main() {
 
     await attempt();
     expect(await onboarding.isCompleted(), isTrue);
-    expect(wallet.balance, GemEconomy.starterGrant);
+    expect(GemEconomy.surfaced, isFalse);
+    expect(wallet.balance, 0);
 
-    await grant.ensureOnce();
-    expect(wallet.balance, GemEconomy.starterGrant);
+    expect(await grant.ensureOnce(), isFalse);
+    expect(wallet.balance, 0);
   });
 
   test('completeFailed copy is localized', () {

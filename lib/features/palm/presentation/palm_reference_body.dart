@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../../../core/navigation/oracly_routes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../reading_commerce/copy/reading_commerce_copy.dart';
@@ -107,7 +108,9 @@ class PalmReferenceBody extends ConsumerWidget {
             onBack: controller.backToEntry,
           ),
           ),
-          if (controller.needsReadingCredit) const ReadingCreditLink(),
+          if (controller.needsReadingCredit)
+            ReadingCreditLink(onOpen: () => Navigator.of(context).pushNamed(
+              OraclyRoutes.palm, arguments: const {'usePurchasedCredit': true})),
         ],
       ),
     };

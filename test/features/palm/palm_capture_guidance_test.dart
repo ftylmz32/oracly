@@ -150,6 +150,9 @@ void main() {
         );
         expect(hero(PalmHand.right).entry(0, 0), 1);
 
+        // Short screens scroll the landing; reach the selector like a user.
+        await tester.ensureVisible(find.text(PalmCopy.leftHand));
+        await tester.pump();
         await tester.tap(find.text(PalmCopy.leftHand));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -160,6 +163,8 @@ void main() {
           findsWidgets,
         );
 
+        await tester.ensureVisible(find.text(PalmCopy.rightHand));
+        await tester.pump();
         await tester.tap(find.text(PalmCopy.rightHand));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));

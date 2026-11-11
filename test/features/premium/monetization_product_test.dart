@@ -104,8 +104,10 @@ void main() {
     expect(storage.getBool('or_premium_active'), isTrue);
   });
 
-  test('gems charge only implemented tarot; coffee, palm, dream, soulmate stay free', () {
-    expect(TarotEconomy.readingCost, GemEconomy.tarotReading);
+  test('gems charge nothing (Deep Tarot is Premium); coffee, palm, dream, '
+      'soulmate stay free', () {
+    expect(TarotEconomy.readingCost, 0);
+    expect(GemEconomy.surfaced, isFalse);
     expect(CoffeeEconomy.analysisCost, isNull);
     expect(DreamEconomy.analysisCost, isNull);
     expect(PalmEconomy.analysisCost, isNull);

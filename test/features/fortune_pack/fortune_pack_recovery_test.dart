@@ -132,7 +132,7 @@ void main() {
       store.events.add([purchase(PurchaseStatus.purchased)]);
       await flush();
       expect(server.grants, 1);
-      expect(store.finished, 1);
+      expect(store.finished, 0); // Server consume already acknowledges Android.
       expect(changes, 1);
     },
   );
@@ -200,4 +200,16 @@ void main() {
     expect(server.grants, 1);
     expect(disk.data.values.single, '[]');
   });
+  test('startup/login restoration is retried until an account is available', () async {
+    recovery.dispose(); uid = null;
+    var restores = 0;
+    recovery = FortunePackRecovery(store: store, server: server, storage: disk,
+      currentUid: () => uid, platform: 'android', onChanged: () => changes++,
+      restore: () async { restores++; store.events.add([purchase(PurchaseStatus.restored)]); });
+    recovery.start(); await flush(); expect(restores, 0);
+    uid = 'alice'; recovery.retry(); await flush();
+    expect(restores, 1); expect(server.grants, 1); expect(store.finished, 0);
+    recovery.retry(); await flush(); expect(restores, 1);
+  });
+
 }

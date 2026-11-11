@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/config/app_config.dart';
 import 'package:oracly_new/app/oracly_app.dart';
 import 'package:oracly_new/app/providers/app_providers.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
@@ -17,6 +18,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> _pumpApp(WidgetTester tester) async {
   SharedPreferences.setMockInitialValues({'settings_language': 'tr'});
   final storage = LocalStorage(await SharedPreferences.getInstance());
+  await AppConfig.initialize();
+  addTearDown(AppConfig.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [localStorageProvider.overrideWithValue(storage)],

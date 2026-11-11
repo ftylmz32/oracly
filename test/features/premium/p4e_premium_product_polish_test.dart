@@ -20,6 +20,7 @@ import 'package:oracly_new/features/premium/models/premium_purchase_credentials.
 import 'package:oracly_new/features/premium/models/premium_purchase_result.dart';
 import 'package:oracly_new/features/premium/models/premium_verify_result.dart';
 import 'package:oracly_new/features/premium/models/review_access_result.dart';
+import 'package:oracly_new/features/premium/models/review_access_status.dart';
 import 'package:oracly_new/features/premium/presentation/reference/premium_reference_links.dart';
 import 'package:oracly_new/features/premium/services/premium_entitlement_verifier.dart';
 import 'package:oracly_new/features/premium/services/premium_plan_availability.dart';
@@ -347,7 +348,12 @@ class _GrantingReview implements ReviewAccessService {
   @override
   bool get isConfigured => true;
 
+  static final expiry = DateTime.utc(2099).millisecondsSinceEpoch;
+
   @override
   Future<ReviewAccessResult> activate(String code) async =>
-      ReviewAccessResult.granted();
+      ReviewAccessResult.granted(expiresAtMs: expiry);
+
+  @override
+  Future<ReviewAccessStatus> status() async => ReviewAccessStatus.active(expiry);
 }

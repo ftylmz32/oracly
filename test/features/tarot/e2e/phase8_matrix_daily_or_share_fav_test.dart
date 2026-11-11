@@ -97,7 +97,7 @@ void main() {
     ctrl.dispose();
   });
 
-  test('OR / SHARE / FAVORITE after paid — provider 0 charge 0', () async {
+  test('OR / SHARE / FAVORITE after Premium reading — provider 0 charge 0', () async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
@@ -150,7 +150,9 @@ void main() {
     expect(await favs.all(), hasLength(1));
     expect(ai.callCount, paidCalls);
     expect(world.authority.balance, paidBalance);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    // 2026-11-10: Premium Deep Tarot — no Gem record, no debit.
+    expect(world.charge.alreadyCharged(session.id), isFalse);
+    expect(world.authority.balance, 100);
     ctrl.dispose();
   });
 }

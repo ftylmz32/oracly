@@ -52,6 +52,8 @@ class FakeReadingOperationBackend {
   final Map<String, Map<String, String>> _portraitById = {};
   int _counter = 0;
   int accelerationCalls = 0;
+  /// GET .../accelerate (price quote) requests that reached this backend.
+  int accelerationQuoteCalls = 0;
   int accelerationDebitCount = 0;
   int resultFetchCalls = 0;
   int authoritativeBalance = 50;
@@ -152,6 +154,7 @@ class FakeReadingOperationBackend {
     }
     final accelerate = _acceleratePath.firstMatch(path);
     if (method == 'GET' && accelerate != null) {
+      accelerationQuoteCalls++;
       final op = _byId[accelerate.group(1)!];
       if (op == null) {
         return const ReadingOperationWire(statusCode: 404, json: null);
@@ -287,6 +290,13 @@ class FakeReadingOperationBackend {
       return _getInput(input.group(1)!);
     }
     return null;
+  }
+
+  /// The wait is over and the durable worker has claimed the operation
+  /// server-side (no client action, no Gem acceleration) -> `processing`.
+  void startServerSide(String operationId) {
+    immediatelyEligible = true;
+    _byId[operationId]!.status = 'processing';
   }
 
   void completeServerSide(

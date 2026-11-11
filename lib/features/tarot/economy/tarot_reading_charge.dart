@@ -1,4 +1,7 @@
-/// Charges tarot gems once, after a reading is actually committed.
+/// Tarot reading access + legacy charge record. Since 2026-11-10 nothing is
+/// priced in Gems: Deep Tarot (more than one card) requires active Premium,
+/// verified again by the server. The Gem journal below stays inert (cost 0)
+/// so readings recorded by older builds keep their recovery semantics.
 library;
 
 // ignore_for_file: prefer_initializing_formals
@@ -18,15 +21,24 @@ class TarotReadingCharge {
     GemWalletService wallet,
     LocalStorage storage, {
     AnalyticsService? analytics,
-  }) : _wallet = wallet,
-       _ops = PaidAiOperationCoordinator(wallet: wallet, storage: storage),
-       _analytics = analytics;
+    bool Function()? premiumActive,
+    bool Function()? passAvailable,
+  }) : _ops = PaidAiOperationCoordinator(wallet: wallet, storage: storage),
+       _analytics = analytics,
+       _premiumActive = premiumActive,
+       _passAvailable = passAvailable;
 
   static const _key = 'tarot_gem_charged_sessions';
 
-  final GemWalletService _wallet;
   final PaidAiOperationCoordinator _ops;
   final AnalyticsService? _analytics;
+
+  /// Active-Premium check for Deep Tarot. Absent → not Premium (fail closed).
+  final bool Function()? _premiumActive;
+
+  /// The server holds a Deep Tarot pass for this account (last known count).
+  /// Only lets the client TRY; the server reserves the pass or refuses.
+  final bool Function()? _passAvailable;
 
   String _opId(String sessionId) =>
       PaidAiOperationId.fromExisting('tarot', sessionId);
@@ -36,11 +48,14 @@ class TarotReadingCharge {
     return _ops.store.byId(id)?.status == PaidAiOperationStatus.settled;
   }
 
+  /// May this reading be produced? The one-card reading always; Deep Tarot
+  /// only for an active Premium member (or a reading an older build already
+  /// paid for). Never a Gem balance check any more.
   bool canAfford(TarotSpreadType spread, {required String sessionId}) {
     if (alreadyCharged(sessionId)) return true;
-    final cost = TarotEconomy.costFor(spread);
-    if (cost == null || cost <= 0) return true;
-    return _wallet.canSpend(cost);
+    if (!TarotEconomy.requiresPremium(spread)) return true;
+    if (_premiumActive?.call() ?? false) return true;
+    return _passAvailable?.call() ?? false;
   }
 
   /// Same-reading recovery when the wallet can no longer afford [sessionId]:

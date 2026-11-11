@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/config/oracly_runtime_config.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:oracly_new/core/config/app_config.dart';
@@ -28,7 +29,9 @@ void main() {
         'APP_ENV': 'production',
         'API_BASE_URL': 'http://api.oracly.app',
       });
-      expect(cfg.apiBaseUrl, 'https://api.oracly.app');
+      // Rejected override → HTTPS production fallback (the deployed API origin).
+      expect(cfg.apiBaseUrl, OraclyRuntimeConfig.internalBackendBaseUrl);
+      expect(cfg.apiBaseUrl, startsWith('https://'));
     });
 
     test('localhost production override is rejected', () {
@@ -36,7 +39,9 @@ void main() {
         'APP_ENV': 'production',
         'API_BASE_URL': 'http://localhost:8080',
       });
-      expect(cfg.apiBaseUrl, 'https://api.oracly.app');
+      // Rejected override → HTTPS production fallback (the deployed API origin).
+      expect(cfg.apiBaseUrl, OraclyRuntimeConfig.internalBackendBaseUrl);
+      expect(cfg.apiBaseUrl, startsWith('https://'));
     });
 
     test('127.0.0.1 production override is rejected', () {
@@ -44,7 +49,9 @@ void main() {
         'APP_ENV': 'production',
         'API_BASE_URL': 'http://127.0.0.1:8787',
       });
-      expect(cfg.apiBaseUrl, 'https://api.oracly.app');
+      // Rejected override → HTTPS production fallback (the deployed API origin).
+      expect(cfg.apiBaseUrl, OraclyRuntimeConfig.internalBackendBaseUrl);
+      expect(cfg.apiBaseUrl, startsWith('https://'));
     });
 
     test('placeholder production override is locked to HTTPS fallback', () {

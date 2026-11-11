@@ -6,9 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../app/providers/app_providers.dart';
 import '../../../../../core/navigation/oracly_navigation_service.dart';
-import '../../../../gems/services/gem_spend_guard.dart';
 import '../../../domain/models/tarot_spread.dart';
-import '../../../economy/tarot_economy.dart';
+import '../../../economy/tarot_premium_gate.dart';
 import '../../../reading/reading_question.dart';
 import '../../../shared/tarot_scope.dart';
 import '../../../revisit/tarot_revisit_intent.dart';
@@ -24,12 +23,8 @@ abstract final class TarotEntryLaunch {
     required String question,
     TarotRevisitIntent? revisit,
   }) async {
-    final allowed = GemSpendGuard.ensureAffordable(
-      ref,
-      context: context,
-      cost: TarotEconomy.costFor(spread),
-    );
-    if (!allowed) return false;
+    // Deep Tarot is a Premium privilege: non-members see the Premium sheet.
+    if (!await TarotPremiumGate.allow(context, spread)) return false;
 
     OraclyNavigationService.logScreen(ref, 'tarot_home_start');
     if (!context.mounted) return false;

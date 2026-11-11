@@ -18,6 +18,7 @@ import 'package:oracly_new/core/data/repositories/review_access_repository.dart'
 import 'package:oracly_new/core/services/premium_service.dart';
 import 'package:oracly_new/core/storage/in_memory_secure_storage.dart';
 import 'package:oracly_new/features/premium/models/review_access_result.dart';
+import 'package:oracly_new/features/premium/models/review_access_status.dart';
 import 'package:oracly_new/features/premium/presentation/reference/review_access_sheet.dart';
 import 'package:oracly_new/features/premium/providers/premium_providers.dart';
 import 'package:oracly_new/features/premium/services/review_access_service.dart';
@@ -30,6 +31,10 @@ class _FakeReviewAccessService implements ReviewAccessService {
   @override
   Future<ReviewAccessResult> activate(String code) async =>
       ReviewAccessResult.denied('invalid_code');
+
+  @override
+  Future<ReviewAccessStatus> status() async =>
+      ReviewAccessStatus.inactive('none');
 }
 
 void main() {

@@ -12,8 +12,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/widgets/oracly_scaffold.dart';
 import '../../domain/models/tarot_spread.dart';
-import '../../economy/tarot_economy.dart';
-import '../../../gems/services/gem_spend_guard.dart';
+import '../../economy/tarot_premium_gate.dart';
 import '../../shared/constants/tarot_routes.dart';
 import '../../shared/tarot_scope.dart';
 import '../../theme/tarot_tokens.dart';
@@ -41,12 +40,8 @@ class _TarotRitualSpreadScreenState
   static const _options = TarotRitualSpreadScreen.offeredSpreads;
 
   Future<void> _confirm(TarotSpreadType spread) async {
-    final allowed = GemSpendGuard.ensureAffordable(
-      ref,
-      context: context,
-      cost: TarotEconomy.costFor(spread),
-    );
-    if (!allowed || !mounted) return;
+    // Deep Tarot is a Premium privilege: non-members see the Premium sheet.
+    if (!await TarotPremiumGate.allow(context, spread) || !mounted) return;
     TarotScope.of(context).flow.selectSpread(spread);
     ref.read(selectedSpreadProvider.notifier).state = spread.label;
     OraclyNavigationService.openTarotModuleRoute(

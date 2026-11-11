@@ -22,7 +22,9 @@ import 'tarot_e2e_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('USER REINTERPRET — provider ok, second charge 0; versions', () async {
+  // 2026-11-10: Premium Deep Tarot, no Gem charge — reinterpret stays free
+  // and the legacy balance is never touched.
+  test('USER REINTERPRET — provider ok, no Gem charge either time; versions', () async {
     final world = await TarotE2eWorld.create();
     final body = cloneSolThreeForEmptySession();
     final mutant = cloneSolThreeForEmptySession();
@@ -42,15 +44,16 @@ void main() {
       ),
     );
     final paid = await world.completeViaController(ctrl, interp);
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     final original = paid!.fullInterpretation!;
     await ctrl.updateSession(ctrl.session!.copyWith(interpretation: original));
     final balanceAfterPaid = world.authority.balance;
+    expect(balanceAfterPaid, 100);
 
     // _reinterpretWithoutCharge contract: forceRefresh, no TarotReadingCharge.
     final revised = await ctrl.resolveInterpretationContent(forceRefresh: true);
     expect(revised.fullInterpretation, isNot(original));
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(world.authority.balance, balanceAfterPaid);
     expect(ai.callCount, 2);
 

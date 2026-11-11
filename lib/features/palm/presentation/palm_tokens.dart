@@ -12,6 +12,9 @@ abstract final class PalmTokens {
   static const double screenHorizontal = OraclyChrome.screenSide;
   static const double screenTop = OraclyChrome.screenTop;
   static const double gap = AppSpacing.s8;
+
+  /// Landing hero never shrinks below this; shorter screens scroll instead.
+  static const double heroMinHeight = 168;
   static const BorderRadius heroRadius = OraclyChrome.heroRadius;
   static const BorderRadius cardRadius = OraclyChrome.cardRadius;
   static const Color cream = OraclyChrome.cream;

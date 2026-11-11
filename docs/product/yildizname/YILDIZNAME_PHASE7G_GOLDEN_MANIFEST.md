@@ -38,23 +38,23 @@ Never use `--update-goldens` to silence a regression. Normal CI never passes `--
 
 | Filename | Surface | State | Viewport | Purpose | SHA-256 |
 |---|---|---|---|---|---|
-| `final_hub_empty_390.png` | hub | empty | 390×844 | A1 entry without birth | `0827c91d735181b47fffd3d860f7aefe433b9cba73f4adb24ab4f99b1b0cb1e3` |
-| `final_hub_with_birth_390.png` | hub | birth ready | 390×844 | A2 entry with birth | `0d0318f21cb4e48945f7023fe3160d205698bf02259aadccbd6a15232aff34c5` |
-| `final_legacy_live_all_actions_390.png` | legacy live | durable + OR | 390×844 | B1 production actions | `8c81f7b7a7c2d2900b2882f91035aa1807b00a55b10d4bbbe2a8189cc5de1d3b` |
-| `final_legacy_live_capture_failure_390.png` | legacy live | soft fail | 390×844 | B2 no Favorite | `f0d7d2d20ab9404f5095382ced5c43a052d20437b9f20cd00ea19c7ec2a25289` |
-| `final_legacy_artifact_reopen_390.png` | legacy artifact | reopen | 390×844 | B3 historical + reopen | `9b6743aa2bbdd35350d9e0e662d029e24b96eecb6412856ffedf553d0ad345a3` |
-| `final_narrative_reduced_artifact_390.png` | narrative | REDUCED | 390×844 | C1 reduced artifact | `b32b9bc2ed1316937d08cccb40b37e740749d312486bd5aaf5010f96dfee5536` |
-| `final_narrative_reduced_continuity_390.png` | narrative | REDUCED + echo | 390×844 | C2 continuity | `268320ae3b47abe665493555db5db8bc00a7fa1491fde3e5ad5d6cca4102cd15` |
-| `final_narrative_full_rich_390.png` | narrative | FULL rich | 390×844 | D1 primary master | `082808b80a1f99383bf1fb9e881dbc0c90cacefee0359d399865ff1f777ac56d` |
-| `final_narrative_full_rich_deeper_open_390.png` | narrative | FULL deeper open | 390×844 | D2 fact toggle | `b422c8e4490fa2a448bcbad0e838a5ec1295b26bb06c0fcaf42e314f176dbbc8` |
-| `final_narrative_full_continuity_390.png` | narrative | FULL + echo | 390×844 | D3 continuity + historical | `f74e7033ecd7aca82bc3527954ba9c78fca13a39b100a79b62db50a3570a36c8` |
-| `final_narrative_live_ready_390.png` | narrativeLive | live-ready | 390×844 | E1 live presentation | `73602f7d7c26f22308244286391337eefb2ca231f76f02b9062cdc4c2136740f` |
-| `final_narrative_artifact_same_evidence_390.png` | narrativeArtifact | same evidence | 390×844 | E2 artifact + history | `dec761a5194e4479bfa1422ef47522b331cb627900d5451f23d18be03dec5b90` |
-| `final_narrative_full_en_chrome_390.png` | narrative | TR prose / EN chrome | 390×844 | F1 locale control | `b2ea5ed0d72a5f9138efcc65168d6706383e717d9dc11e525c810a439ed95ba4` |
-| `final_narrative_full_ru_chrome_390.png` | narrative | TR prose / RU chrome | 390×844 | F2 locale control | `141e095f49e2a9f3ad6e237ce2ca652c8d2d2bf5a341c40a66c50b28eb28cb5c` |
-| `final_full_compact_320x568.png` | narrative | FULL | 320×568 | G1 compact | `4e7bcc3aeb030673bacb01a4ca424471b759e5896c59d787776fc0a68391d58a` |
-| `final_full_textscale20_360x800.png` | narrative | FULL ts2.0 | 360×800 | G2 textScale | `f4d7761639b7f084a9a081232965c95e5eb731755a2a740a1dc0467e680c9ff1` |
-| `final_full_tablet_768x1024.png` | narrative | FULL | 768×1024 | G3 tablet | `de53ac23652092404b1ad5ed45ce53d0060b5c6215aa3152766c140413ed354b` |
+| `final_hub_empty_390.png` | hub | empty | 390×844 | A1 entry without birth | `c23b3d15e17a9948419363a390b6551aacda122297b30e17adcc8fc5753d3a6b` |
+| `final_hub_with_birth_390.png` | hub | birth ready | 390×844 | A2 entry with birth | `054055d69e0df64bd8abc06adb14e2a989cb378de6606be5ec500fce2d1a4b59` |
+| `final_legacy_live_all_actions_390.png` | legacy live | durable + OR | 390×844 | B1 production actions | `45bc9b2a681eea84a57a02a38965162d37805f0af746bc6ac34fb56935c8c78f` |
+| `final_legacy_live_capture_failure_390.png` | legacy live | soft fail | 390×844 | B2 no Favorite | `543bd36ac87c862c6fbe21922e7705eb9536723359cf1bcc2fe4297696553431` |
+| `final_legacy_artifact_reopen_390.png` | legacy artifact | reopen | 390×844 | B3 historical + reopen | `2bec07878c7a9af27f8bee2dd6cb5b2a21e73cf2f1c23359999cbc5b6ac49143` |
+| `final_narrative_reduced_artifact_390.png` | narrative | REDUCED | 390×844 | C1 reduced artifact | `c7ccfa1036228a353d07ed836eee95b46c8f519a733a5ac03bdbf4143c6e174b` |
+| `final_narrative_reduced_continuity_390.png` | narrative | REDUCED + echo | 390×844 | C2 continuity | `4329f7b9f1f7b746052e1120b2b7374fe7aec6b52abed09ac7d54e244c7a5d4c` |
+| `final_narrative_full_rich_390.png` | narrative | FULL rich | 390×844 | D1 primary master | `1018590f3830641fc5aca607d67d2bc76e331a46d53245f1ac2353ba752e0329` |
+| `final_narrative_full_rich_deeper_open_390.png` | narrative | FULL deeper open | 390×844 | D2 fact toggle | `7572fa387fcf59fa6a397ec697e8c17bfca8dbffa02d66894f88a5516f02ec61` |
+| `final_narrative_full_continuity_390.png` | narrative | FULL + echo | 390×844 | D3 continuity + historical | `61dee0d7497d3d6de5ce0af3e4fe4e0fdd1e9ac78d1c8368c6b1c9a3b94a2f37` |
+| `final_narrative_live_ready_390.png` | narrativeLive | live-ready | 390×844 | E1 live presentation | `37ee37239d27bf6d4f7861a583147bfbdcfc155012af48d424ede948f091171d` |
+| `final_narrative_artifact_same_evidence_390.png` | narrativeArtifact | same evidence | 390×844 | E2 artifact + history | `3123c227a31d85dc5bb0854821cba415f455ddab35262fd053fd12f849cdea6b` |
+| `final_narrative_full_en_chrome_390.png` | narrative | TR prose / EN chrome | 390×844 | F1 locale control | `cc9236672dc4c298cdce0f0cedeef393c6268a5356207a76f1eaa7b831f060c9` |
+| `final_narrative_full_ru_chrome_390.png` | narrative | TR prose / RU chrome | 390×844 | F2 locale control | `8ed157fd30ce232318fdb609416d31cfc8cbcba13a297057b2cb30301ecb33d2` |
+| `final_full_compact_320x568.png` | narrative | FULL | 320×568 | G1 compact | `18d75e9dd058049d7667f1c29453bf96646617a4222b64ed772076fc8504094c` |
+| `final_full_textscale20_360x800.png` | narrative | FULL ts2.0 | 360×800 | G2 textScale | `9730685d7354a47f605a0329c91280bc6ff4203e6b7df482681edba9b309689b` |
+| `final_full_tablet_768x1024.png` | narrative | FULL | 768×1024 | G3 tablet | `3c27393eb550032bc2e4b1605a41afad8952945dcdef636718bc953ef7fde273` |
 
 **PNG count:** 17  
 **Hash count:** 17  
@@ -90,3 +90,7 @@ Only these two final-production masters were refreshed:
 
 - `final_legacy_live_all_actions_390.png` `c0b609ea9df081e71d94328c105266ca663eb0543fa6f6615d48588e5b5bc5e6` → `3094e678edcc230ae92a408479b4a2a708891d2c5f72015b65b2874ff64fae7f`
 - `final_legacy_artifact_reopen_390.png` `1c7a8303b692ac1bceb1d046e35ffd0c7e87be4638e7ae0954027d3b3f472714` → `00515a7479423275e295b40bfcc4822ffd62c34b24106b211e1e504679624ebb`
+
+## Re-baseline 2026-11-11 — gem capsule removed from headers
+
+All changed masters differ from the previous approved bytes only inside the top-right header capsule slot (exact pixel diff, see artifacts/mobile-stage1-20261111/golden-exact-verification.json). Previous PNGs and this file are backed up in artifacts/mobile-stage1-20261111/golden-backup-approved-20261111/.

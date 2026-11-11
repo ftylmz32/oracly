@@ -64,26 +64,34 @@ void main() {
     expect(sink.events.single.value?.containsKey('source'), isFalse);
   });
 
-  test('tarot gem success fires once after first paid commit', () async {
+  // 2026-11-10: Tarot is never priced in Gems, so a Premium Deep Tarot
+  // commit must NOT report a Gem purchase (that would be false revenue data).
+  test('tarot commit never fires a gem purchase event', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStorage(await SharedPreferences.getInstance());
     final authority = FakeGemAuthority(balance: 100);
     final wallet = authority.wallet(storage);
     await wallet.refresh();
-    final charge = TarotReadingCharge(wallet, storage, analytics: analytics);
-    expect(TarotEconomy.costFor(TarotSpreadType.threeCard), greaterThan(0));
+    final charge = TarotReadingCharge(
+      wallet,
+      storage,
+      analytics: analytics,
+      premiumActive: () => true,
+    );
+    expect(TarotEconomy.costFor(TarotSpreadType.threeCard), isNull);
 
     expect(await charge.commit('s1', spread: TarotSpreadType.threeCard), isTrue);
     expect(
       sink.events.where((e) => e.key == ProductAnalyticsEvent.gemPurchaseSuccess),
-      hasLength(1),
+      isEmpty,
     );
 
     expect(await charge.commit('s1', spread: TarotSpreadType.threeCard), isTrue);
     expect(
       sink.events.where((e) => e.key == ProductAnalyticsEvent.gemPurchaseSuccess),
-      hasLength(1),
+      isEmpty,
     );
+    expect(authority.balance, 100);
   });
 
   test('feature_open is metadata only', () {

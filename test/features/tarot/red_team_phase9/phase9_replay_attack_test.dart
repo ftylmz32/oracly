@@ -21,8 +21,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => FeatureFlagRuntime.refreshFromRemote(const {}));
 
-  test('unpaid body + 0 gems — no free paid display', () async {
-    final world = await TarotE2eWorld.create(gems: 0);
+  // 2026-11-10: Deep Tarot = active Premium. A planted Deep Tarot body must
+  // not display for a non-member, whatever their Gem balance.
+  test('planted body + non-member (even with gems) — no free display',
+      () async {
+    final world = await TarotE2eWorld.create(gems: 500, premium: false);
     final session = threeContrastSession(id: 'p9_unpaid_free').copyWith(
       status: ReadingSessionStatus.inProgress,
       flowStep: ReadingFlowStep.reading,
@@ -39,6 +42,7 @@ void main() {
     expect(content, isNull);
     expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(ai.callCount, 0);
+    expect(world.authority.balance, 500);
   });
 
   test('paid + mutant AI — body stable, provider=0', () async {
@@ -74,7 +78,7 @@ void main() {
     ctrl2.dispose();
   });
 
-  test('corrupt body after settlement — no second charge', () async {
+  test('corrupt body after delivery — no charge, no provider call', () async {
     final world = await TarotE2eWorld.create();
     final ai = ScriptedNarrativeAi([
       AiOutcome.success(cloneSolThreeForEmptySession()),
@@ -95,8 +99,9 @@ void main() {
     );
     final again = await world.completeViaController(ctrl, interp);
     expect(again!.fullInterpretation, '## Summary\nmutated after pay');
-    expect(world.charge.alreadyCharged(session.id), isTrue);
+    expect(world.charge.alreadyCharged(session.id), isFalse);
     expect(world.authority.balance, balance);
+    expect(world.authority.balance, 100);
     expect(ai.callCount, 1);
     ctrl.dispose();
   });

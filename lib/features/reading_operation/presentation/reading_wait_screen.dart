@@ -137,7 +137,10 @@ class ReadingWaitScreen extends StatelessWidget {
             // The real boundary is enforced server-side (accelerate() itself
             // refuses to charge past readyAt); this is belt-and-suspenders,
             // not the only protection.
-            if (!processing && !overdueWaiting)
+            // Gem acceleration is retired: the CTA appears only when a
+            // feature actually arms a callback, never as a disabled
+            // Gem-priced button.
+            if (!processing && !overdueWaiting && onAccelerate != null)
               OraclyGoldButton(
                 label: accelerating
                     ? ReadingLiveCopy.processing

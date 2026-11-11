@@ -1,7 +1,6 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
@@ -55,47 +54,22 @@ class _StagedPalm implements PalmAnalysisPort, PalmStagedAnalysisPort {
   }
 }
 
+/// Product decision 2026-11-10: Gem acceleration is retired. Even for an
+/// operation that is still waiting (e.g. created by an older backend), the
+/// Coffee and Palm controllers fetch no quote, arm no CTA, send no
+/// acceleration and apply no Gem balance; the reading resumes as soon as the
+/// server itself says the wait is over. (Replaces the Gem-acceleration
+/// contract this file used to pin.)
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('Coffee acceleration is single-flight, applies only returned balance, and resumes the same operation', () async {
+
+  Future<({CoffeeReadingController controller, FakeReadingOperationBackend backend, _StagedCoffee analysis, List<int> balances})>
+      coffee(String source) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final backend = FakeReadingOperationBackend(immediatelyEligible: false);
     final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: 'coffee-accel-test');
-    final analysis = _StagedCoffee();
-    final balances = <int>[];
-    final controller = CoffeeReadingController(
-      experience: CoffeeExperienceService(store: CoffeeReadingStore(LocalStorage(prefs)), analysis: analysis),
-      images: _Images(File('unused').path), live: runner,
-      acceptAuthoritativeBalance: (value) async => balances.add(value),
-    );
-    addTearDown(controller.dispose);
-    await controller.recoverActive();
-    // No price shown yet -- the CTA must not charge an unseen amount.
-    expect(controller.canAccelerate, isFalse);
-    await Future<void>.delayed(Duration.zero);
-    expect(controller.canAccelerate, isTrue);
-    final first = controller.accelerateWaiting();
-    final duplicate = controller.accelerateWaiting();
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.accelerationCalls, 1);
-    expect(analysis.calls, 1);
-    expect(balances, [40]);
-    analysis.gate.complete();
-    await Future.wait([first, duplicate]);
-    expect(controller.liveState?.kind, ReadingLiveKind.ready);
-    expect(controller.reading?.id, 'accelerated-coffee');
-  });
-
-  test('insufficient Gems keeps Coffee waiting and uses fetched authoritative balance', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false)
-      ..accelerationInsufficient = true
-      ..authoritativeBalance = 7;
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: 'coffee-insufficient');
+    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: source);
     final analysis = _StagedCoffee();
     final balances = <int>[];
     final controller = CoffeeReadingController(
@@ -104,26 +78,16 @@ void main() {
       acceptAuthoritativeBalance: (value) async => balances.add(value),
     );
     addTearDown(controller.dispose);
-    await controller.recoverActive();
-    await Future<void>.delayed(Duration.zero);
-    await controller.accelerateWaiting();
-    expect(controller.liveState?.kind, ReadingLiveKind.waiting);
-    expect(analysis.calls, 0);
-    expect(balances, [7]);
-    // The waiting screen's error banner reads this -- without it, a real
-    // insufficient-Gems failure would leave the UI stuck showing loading
-    // with no way for the user to understand what happened.
-    expect(controller.accelerationError, isNotNull);
-  });
+    return (controller: controller, backend: backend, analysis: analysis, balances: balances);
+  }
 
-  test('insufficient Gems keeps Palm waiting, surfaces a retryable error, and never resubmits the image', () async {
+  Future<({PalmReadingController controller, FakeReadingOperationBackend backend, _StagedPalm analysis, List<int> balances})>
+      palm(String source) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false)
-      ..accelerationInsufficient = true
-      ..authoritativeBalance = 5;
+    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
     final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.palm, sourceRequestId: 'palm-insufficient');
+    await runner.flow.begin(readingType: ReadingType.palm, sourceRequestId: source);
     final analysis = _StagedPalm();
     final balances = <int>[];
     final controller = PalmReadingController(
@@ -132,166 +96,89 @@ void main() {
       acceptAuthoritativeBalance: (value) async => balances.add(value),
     );
     addTearDown(controller.dispose);
-    await controller.recoverActive();
-    expect(controller.canAccelerate, isFalse);
+    return (controller: controller, backend: backend, analysis: analysis, balances: balances);
+  }
+
+  test('Coffee: a waiting operation never fetches a Gem quote, arms no CTA and sends no acceleration', () async {
+    final w = await coffee('coffee-no-accel');
+    await w.controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    expect(controller.accelerationError, isNull);
-    await controller.accelerateWaiting();
-    // Operation stays valid and waiting -- not failed, not a fake success.
-    expect(controller.liveState?.kind, ReadingLiveKind.waiting);
-    expect(analysis.calls, 0);
-    expect(balances, [5]);
-    expect(controller.accelerationError, isNotNull);
-    expect(controller.canAccelerate, isTrue);
+    expect(w.backend.accelerationQuoteCalls, 0);
+    expect(w.controller.accelerationCost, isNull);
+    expect(w.controller.canAccelerate, isFalse);
+    await w.controller.accelerateWaiting();
+    expect(w.backend.accelerationCalls, 0);
+    expect(w.backend.accelerationDebitCount, 0);
+    expect(w.analysis.calls, 0);
+    expect(w.balances, isEmpty);
+    expect(w.controller.liveState?.kind, ReadingLiveKind.waiting);
+    expect(w.controller.accelerationError, isNull);
   });
 
-  test('Palm acceleration is single-flight, applies canonical response, and resumes same right-hand operation', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.palm, sourceRequestId: 'palm-accel-test');
-    final analysis = _StagedPalm();
-    final balances = <int>[];
-    final controller = PalmReadingController(
-      experience: PalmExperienceService(store: PalmReadingStore(LocalStorage(prefs)), analysis: analysis),
-      images: const _Images('unused'), live: runner,
-      acceptAuthoritativeBalance: (value) async => balances.add(value),
-    );
-    addTearDown(controller.dispose);
-    await controller.recoverActive();
+  test('Palm: a waiting operation never fetches a Gem quote, arms no CTA and sends no acceleration', () async {
+    final w = await palm('palm-no-accel');
+    await w.controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    final first = controller.accelerateWaiting();
-    final duplicate = controller.accelerateWaiting();
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.accelerationCalls, 1);
-    expect(balances, [35]);
-    expect(analysis.calls, 1);
-    expect(analysis.seenHand, PalmHand.right);
-    analysis.gate.complete();
-    await Future.wait([first, duplicate]);
-    expect(controller.liveState?.kind, ReadingLiveKind.ready);
-    expect(controller.reading?.id, 'accelerated-palm');
+    expect(w.backend.accelerationQuoteCalls, 0);
+    expect(w.controller.accelerationCost, isNull);
+    expect(w.controller.canAccelerate, isFalse);
+    await w.controller.accelerateWaiting();
+    expect(w.backend.accelerationCalls, 0);
+    expect(w.analysis.calls, 0);
+    expect(w.balances, isEmpty);
+    expect(w.controller.liveState?.kind, ReadingLiveKind.waiting);
+    expect(w.controller.accelerationError, isNull);
   });
 
-  test('Coffee CTA cost is fetched from server authority and matches what accelerate() actually charges', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: 'coffee-cost-preview');
-    final analysis = _StagedCoffee();
-    final balances = <int>[];
-    final controller = CoffeeReadingController(
-      experience: CoffeeExperienceService(store: CoffeeReadingStore(LocalStorage(prefs)), analysis: analysis),
-      images: const _Images('unused'), live: runner,
-      acceptAuthoritativeBalance: (value) async => balances.add(value),
-    );
-    addTearDown(controller.dispose);
-    // Not fetched yet -- never a locally-invented placeholder number.
-    expect(controller.accelerationCost, isNull);
-    await controller.recoverActive();
+  test('Coffee shows the SAME operation\'s result once the server finishes it — no Gems involved', () async {
+    final w = await coffee('coffee-server-eligible');
+    await w.controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    expect(controller.accelerationCost, 10);
-    analysis.gate.complete();
-    await controller.accelerateWaiting();
-    // Same cost the quote showed -- proven against the real charge, not a
-    // separately-maintained client number that could drift.
-    expect(backend.accelerationCalls, 1);
-    expect(balances, [backend.authoritativeBalance]);
+    final operationId = w.controller.liveState!.snapshot!.operationId;
+    // No pending local pointer: Coffee completion is server-owned. The server
+    // ends the wait, its worker runs and completes the operation.
+    w.backend.startServerSide(operationId);
+    w.backend.completeServerSide(
+      operationId,
+      resultId: 'coffee_server_no_gems',
+      result: const {
+        'overall': 'server reading',
+        'love': '', 'career': '', 'money': '', 'nearFuture': '',
+        'takeaway': 'done',
+      },
+    );
+    await w.controller.recoverActive();
+    await Future<void>.delayed(Duration.zero);
+    // Observed as finished by the server (result loading itself is pinned by
+    // server_owned_completion_client_test (A)/(D) on the production wiring).
+    expect(w.controller.liveState?.kind, ReadingLiveKind.ready);
+    expect(w.controller.liveState?.snapshot?.operationId, operationId);
+    expect(w.analysis.calls, 0);
+    expect(w.backend.accelerationCalls, 0);
+    expect(w.balances, isEmpty);
   });
 
-  test('Palm CTA cost is fetched from server authority', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.palm, sourceRequestId: 'palm-cost-preview');
-    final analysis = _StagedPalm();
-    final controller = PalmReadingController(
-      experience: PalmExperienceService(store: PalmReadingStore(LocalStorage(prefs)), analysis: analysis),
-      images: const _Images('unused'), live: runner,
-    );
-    addTearDown(controller.dispose);
-    expect(controller.accelerationCost, isNull);
-    await controller.recoverActive();
+  test('Palm resumes the same right-hand operation once the server ends the wait — no Gems involved', () async {
+    final w = await palm('palm-server-eligible');
+    await w.controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    expect(controller.accelerationCost, 15);
+    w.backend.immediatelyEligible = true;
+    w.analysis.gate.complete();
+    await w.controller.recoverActive();
+    await Future<void>.delayed(Duration.zero);
+    expect(w.analysis.calls, 1);
+    expect(w.analysis.seenHand, PalmHand.right);
+    expect(w.controller.liveState?.kind, ReadingLiveKind.ready);
+    expect(w.backend.accelerationCalls, 0);
+    expect(w.balances, isEmpty);
   });
 
-  test('a price change after the quote blocks the first tap with zero debit; a second explicit tap then charges once', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: 'coffee-price-race');
-    final analysis = _StagedCoffee();
-    final balances = <int>[];
-    final controller = CoffeeReadingController(
-      experience: CoffeeExperienceService(store: CoffeeReadingStore(LocalStorage(prefs)), analysis: analysis),
-      images: const _Images('unused'), live: runner,
-      acceptAuthoritativeBalance: (value) async => balances.add(value),
-    );
-    addTearDown(controller.dispose);
-    await controller.recoverActive();
+  test('a server-side Gem price never reaches the client any more', () async {
+    final w = await coffee('coffee-price-ignored');
+    w.backend.coffeeAccelerationCost = 25;
+    await w.controller.recoverActive();
     await Future<void>.delayed(Duration.zero);
-    // quote 10 -> charge 10 would succeed (baseline authority check).
-    expect(controller.accelerationCost, 10);
-
-    // Deployed policy changes to 15 after the user saw the quote but
-    // before they tap -- simulated the same way the backend test does.
-    backend.coffeeAccelerationCost = 15;
-
-    // First explicit tap still carries the stale (10) price token.
-    await controller.accelerateWaiting();
-    expect(backend.accelerationCalls, 1);
-    // Zero debit: still waiting, no analysis pipeline ever ran, and the
-    // authoritative balance callback reflects the UNCHANGED balance.
-    expect(controller.liveState?.kind, ReadingLiveKind.waiting);
-    expect(analysis.calls, 0);
-    expect(balances, [backend.authoritativeBalance]);
-    // UI updates to the fresh price with no extra round trip.
-    expect(controller.accelerationCost, 15);
-    expect(controller.accelerationError, isNotNull);
-    expect(controller.canAccelerate, isTrue);
-
-    // A second, explicit tap (a brand new user action) now carries the
-    // fresh token and charges 15 exactly once.
-    analysis.gate.complete();
-    await controller.accelerateWaiting();
-    expect(backend.accelerationCalls, 2);
-    expect(controller.liveState?.kind, ReadingLiveKind.ready);
-    expect(controller.reading?.id, 'accelerated-coffee');
-    expect(balances.last, 50 - 15);
-  });
-
-  test('a server-side cost change is reflected in what the client displays', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final backend = FakeReadingOperationBackend(immediatelyEligible: false);
-    final runner = fakeImmediateReadingFeatureRunner(backend: backend);
-    await runner.flow.begin(readingType: ReadingType.coffee, sourceRequestId: 'coffee-cost-change');
-    final controllerA = CoffeeReadingController(
-      experience: CoffeeExperienceService(store: CoffeeReadingStore(LocalStorage(prefs)), analysis: _StagedCoffee()),
-      images: const _Images('unused'), live: runner,
-    );
-    addTearDown(controllerA.dispose);
-    await controllerA.recoverActive();
-    await Future<void>.delayed(Duration.zero);
-    expect(controllerA.accelerationCost, 10);
-
-    // The deployed cost policy changes server-side (simulated here by the
-    // fake backend's own cost, which is what the client always defers to --
-    // it never computes or remembers this number itself).
-    backend.coffeeAccelerationCost = 25;
-    final prefs2 = await SharedPreferences.getInstance();
-    final controllerB = CoffeeReadingController(
-      experience: CoffeeExperienceService(store: CoffeeReadingStore(LocalStorage(prefs2)), analysis: _StagedCoffee()),
-      images: const _Images('unused'), live: runner,
-    );
-    addTearDown(controllerB.dispose);
-    await controllerB.recoverActive();
-    await Future<void>.delayed(Duration.zero);
-    expect(controllerB.accelerationCost, 25);
+    expect(w.controller.accelerationCost, isNull);
+    expect(w.backend.accelerationQuoteCalls, 0);
   });
 }

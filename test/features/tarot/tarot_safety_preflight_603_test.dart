@@ -108,6 +108,7 @@ void main() {
       storage = LocalStorage(await SharedPreferences.getInstance());
       authority = FakeGemAuthority(balance: 0);
       wallet = authority.wallet(storage);
+      // Default: a NON-member (no Premium). Safety must stay free for them.
       charge = TarotReadingCharge(wallet, storage);
       completion = TarotReadingCompletion(charge: charge);
       await wallet.refresh();
@@ -153,7 +154,7 @@ void main() {
       expect(charge.alreadyCharged('safe-rich'), isFalse);
     });
 
-    test('C — normal / insufficient gems fails before load', () async {
+    test('C — normal Deep Tarot / non-member fails before load', () async {
       var loadCalls = 0;
       final content = await completion.complete(
         _drawnSession('normal-poor'),
@@ -168,9 +169,12 @@ void main() {
       expect(charge.alreadyCharged('normal-poor'), isFalse);
     });
 
-    test('D — normal / sufficient gems charges once via load', () async {
+    test('D — normal Deep Tarot / Premium delivers via load, no gem debit',
+        () async {
       authority.balance = 50;
       await wallet.refresh();
+      charge = TarotReadingCharge(wallet, storage, premiumActive: () => true);
+      completion = TarotReadingCompletion(charge: charge);
       var loadCalls = 0;
       final content = await completion.complete(
         _drawnSession('normal-ok'),
@@ -182,8 +186,8 @@ void main() {
       expect(content, isNotNull);
       expect(content!.deliveryKind, TarotReadingDeliveryKind.interpretation);
       expect(loadCalls, 1);
-      expect(wallet.balance, 30);
-      expect(charge.alreadyCharged('normal-ok'), isTrue);
+      expect(wallet.balance, 50);
+      expect(charge.alreadyCharged('normal-ok'), isFalse);
     });
   });
 

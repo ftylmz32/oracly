@@ -10,6 +10,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../shared/widgets/oracly_pressable.dart';
 import '../../../daily_rewards/copy/daily_rewards_copy.dart';
 import '../../../gems/copy/gems_copy.dart';
+import '../../../gems/economy/gem_economy.dart';
 import 'review_access_sheet.dart';
 
 class PremiumReferenceLinks extends StatelessWidget {
@@ -23,26 +24,29 @@ class PremiumReferenceLinks extends StatelessWidget {
       spacing: 10,
       runSpacing: 4,
       children: [
-        _Link(
-          label: GemsCopy.openGemsAction,
-          onTap: () => OraclyNavigationService.openGems(context),
-        ),
-        Text(
-          '·',
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.gold.withValues(alpha: 0.55),
+        // Gem economy retired: no Gems / Daily Rewards links.
+        if (GemEconomy.surfaced) ...[
+          _Link(
+            label: GemsCopy.openGemsAction,
+            onTap: () => OraclyNavigationService.openGems(context),
           ),
-        ),
-        _Link(
-          label: DailyRewardsCopy.screenTitle,
-          onTap: () => OraclyNavigationService.openDailyRewards(context),
-        ),
-        Text(
-          '·',
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.gold.withValues(alpha: 0.55),
+          Text(
+            '·',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.gold.withValues(alpha: 0.55),
+            ),
           ),
-        ),
+          _Link(
+            label: DailyRewardsCopy.screenTitle,
+            onTap: () => OraclyNavigationService.openDailyRewards(context),
+          ),
+          Text(
+            '·',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.gold.withValues(alpha: 0.55),
+            ),
+          ),
+        ],
         _Link(
           label: OraclyL10n.t(L10nKeys.privacy),
           onTap: () => OraclyNavigationService.openPrivacy(context),

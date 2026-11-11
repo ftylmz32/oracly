@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/core/storage/premium_credential_keys.dart';
 import 'package:oracly_new/app/providers/app_providers.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/data/repositories/mock_premium_repository.dart';
@@ -289,8 +290,15 @@ Future<_PremiumHarness> _premiumHarness({
     await premium.activatePlan(PremiumPlanKind.yearly, authoritative: true);
     await premium.savePurchaseCredentials(_creds);
   }
+  final reviewSecure = InMemorySecureStorage();
   if (reviewGranted) {
+    // A proven grant: the flag AND its server expiry (2026-11-11 rule — a
+    // flag without a known expiry is never trusted on its own).
     await storage.setBool(ReviewAccessRepository.grantedKey, true);
+    await reviewSecure.write(
+      PremiumCredentialKeys.reviewAccessExpiresAtMs,
+      '${DateTime.utc(2099).millisecondsSinceEpoch}',
+    );
   }
   final service = PremiumService(
     premium,
@@ -300,7 +308,7 @@ Future<_PremiumHarness> _premiumHarness({
     reviewGranted
         ? ReviewAccessRepository(
             storage,
-            secureStorage: InMemorySecureStorage(),
+            secureStorage: reviewSecure,
           )
         : null,
   );

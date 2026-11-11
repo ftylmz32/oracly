@@ -46,8 +46,8 @@ class FortunePackPurchaseFlow {
       return const FortunePackPurchaseOutcome('product_unavailable');
     }
     if (platform == 'android' &&
-        product is GooglePlayProductDetails &&
-        fortunePlayBuyOption(product) == null) {
+        (product is! GooglePlayProductDetails ||
+            fortunePlayBuyOption(product) == null)) {
       return const FortunePackPurchaseOutcome('product_unavailable');
     }
     final uid = currentUid()?.trim() ?? '';
@@ -159,7 +159,7 @@ class FortunePackPurchaseFlow {
         reason: 'store_finish_pending',
       );
     }
-    if (purchase.pendingCompletePurchase) {
+    if (platform != 'android' && purchase.pendingCompletePurchase) {
       await store.finishTransaction(purchase);
     }
     if (platform == 'ios') {

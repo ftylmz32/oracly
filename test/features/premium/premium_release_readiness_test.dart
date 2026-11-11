@@ -60,8 +60,11 @@ void main() {
     expect(PremiumCopy.planPricePending.toLowerCase(), contains('ma'));
   });
 
-  test('tarot membership gate stays off; gems remain paid ritual cost', () {
-    expect(TarotEconomy.requiresPremium(TarotSpreadType.threeCard), isFalse);
-    expect(TarotEconomy.readingCost, 20);
+  // 2026-11-10 product decision: Deep Tarot is the Premium privilege; one
+  // card stays free; Gems are no longer a price.
+  test('tarot membership gate is on for Deep Tarot only; no gem cost', () {
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.threeCard), isTrue);
+    expect(TarotEconomy.requiresPremium(TarotSpreadType.single), isFalse);
+    expect(TarotEconomy.readingCost, 0);
   });
 }

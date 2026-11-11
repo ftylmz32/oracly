@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 
 import '../../../../core/auth/auth_service.dart';
 import '../../../../core/auth/firebase/firebase_auth_gateway.dart';
+import '../../../premium/services/premium_denial_signal.dart';
 import '../ai_failure.dart';
 import '../soulmate_client_timeout.dart';
 import '../ai_outcome.dart';
@@ -201,7 +202,13 @@ class ProxyAiTransport implements AiTransport {
       final envelope = AiProxyResponseParser.asStringMap(decoded);
       if (envelope != null && envelope['success'] == false) {
         final error = AiProxyResponseParser.asStringMap(envelope['error']);
-        return AiErrorMapper.fromCode(error?['code'] as String?);
+        final code = error?['code'] as String?;
+        // Server Premium gate refused (Deep Tarot / Soulmate / Luna): let the
+        // Premium status re-verify so a stale "Premium" UI heals itself.
+        if (PremiumDenialSignal.isPremiumDenial(response.statusCode, code)) {
+          PremiumDenialSignal.notify();
+        }
+        return AiErrorMapper.fromCode(code);
       }
     } catch (_) {}
     return AiErrorMapper.fromStatus(response.statusCode);

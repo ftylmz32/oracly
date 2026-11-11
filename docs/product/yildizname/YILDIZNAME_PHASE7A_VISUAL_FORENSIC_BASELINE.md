@@ -104,13 +104,13 @@ Filled after `--update-goldens` by hash test parity. See table below.
 
 | Filename | SHA-256 |
 |----------|---------|
-| hub_empty_390.png | `388a99459d98d6280a8412495c2639b40e51e9de9e94c0997be269f66c181937` |
-| hub_with_birth_390.png | `0d0318f21cb4e48945f7023fe3160d205698bf02259aadccbd6a15232aff34c5` |
-| legacy_result_390.png | `ef108d8d33be61c3abcf3f8871dc935dab5c16d589933e193cd5b01fd162e47c` |
-| artifact_legacy_reopen_390.png | `2a5aaebef85db3a32626f90c2c800a0b021493bfd22dbda15718407d5c7633ed` |
-| artifact_narrative_reduced_current_390.png | `f6869eda6aa6679474c539fe27c62fb39ab0a8f5612fe974573edf06c78afff5` |
-| artifact_narrative_full_current_390.png | `79ed3a868eabc535ccd2bfb786ae0054caa6eb4ae57d295c7c8d47c1e6bc25e0` |
-| firewall_result_chrome_control_390.png | `ef108d8d33be61c3abcf3f8871dc935dab5c16d589933e193cd5b01fd162e47c` |
+| hub_empty_390.png | `faf3a8469a71248b027bca4ba8d1c0f73ff363db67c0d5011000beb1486caa2e` |
+| hub_with_birth_390.png | `054055d69e0df64bd8abc06adb14e2a989cb378de6606be5ec500fce2d1a4b59` |
+| legacy_result_390.png | `b65d8d928b72f1718c6b98b0e7cf22a5ae7a1ccbb566b0191be0242aba97a786` |
+| artifact_legacy_reopen_390.png | `9ae9b79f4b9d072cb4417f0f4b5383d329f530b828ea04871e7127bc33869b3a` |
+| artifact_narrative_reduced_current_390.png | `f7b7b35fe79e89dbd3cb94970ac2ce1d129dd9fdd9743ad644258fd418581447` |
+| artifact_narrative_full_current_390.png | `9faee04c660418bfca2da7ebfcdbe14835a050b990d272cea95c5318a5427b7c` |
+| firewall_result_chrome_control_390.png | `b65d8d928b72f1718c6b98b0e7cf22a5ae7a1ccbb566b0191be0242aba97a786` |
 
 Note: `firewall_result_chrome_control_390` intentionally matches `legacy_result_390` (same chrome path) — negative control for silent chrome rewrites.
 
@@ -138,3 +138,7 @@ Hash test also proves a deliberate byte flip fails parity without updating maste
 - [x] Harness + fixtures + goldens + hash + negative control  
 - [x] Production UI untouched  
 - [x] Firewalls / analyze / full flutter (gate run)
+
+## Re-baseline 2026-11-11 — gem capsule removed from headers
+
+All changed masters differ from the previous approved bytes only inside the top-right header capsule slot (exact pixel diff, see artifacts/mobile-stage1-20261111/golden-exact-verification.json). Previous PNGs and this file are backed up in artifacts/mobile-stage1-20261111/golden-backup-approved-20261111/.

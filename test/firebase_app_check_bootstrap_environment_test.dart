@@ -23,7 +23,9 @@ void main() {
     () async {
       OraclyRuntimeConfig.testEnv = const {'APP_ENV': 'internal'};
       await AppConfig.initialize(EnvironmentConfig.fromEnv(const {}));
-      expect(AppConfig.instance.environment, AppEnvironment.development);
+      // Root fix: EnvironmentConfig now reads the dart-define too, so AppConfig
+      // and the App Check bootstrap agree instead of AppConfig staying on dev.
+      expect(AppConfig.instance.environment, AppEnvironment.staging);
 
       expect(
         FirebaseAppCheckBootstrap.resolveEnvironment(),
