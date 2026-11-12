@@ -276,4 +276,69 @@ const kL10nPrivacyControl = <String, L10nTriple>{
     'Continue account deletion',
     'Продолжить удаление аккаунта',
   ),
+  'privacy.control.deletion_code': L10nTriple(
+    'Silme kodu oluştur',
+    'Create deletion code',
+    'Создать код удаления',
+  ),
+  'privacy.control.deletion_code.sub': L10nTriple(
+    'Uygulamayı kaldırırsan hesabını web sayfasından silebilmen için',
+    'So you can delete your account on the web if you uninstall the app',
+    'Чтобы удалить аккаунт через сайт, если удалишь приложение',
+  ),
+  'privacy.control.deletion_code.confirm.title': L10nTriple(
+    'Yeni silme kodu oluşturulsun mu?',
+    'Create a new deletion code?',
+    'Создать новый код удаления?',
+  ),
+  'privacy.control.deletion_code.confirm.body': L10nTriple(
+    'Bu kodu bilen herkes hesabını web sayfasından kalıcı olarak silebilir. Kod yalnızca bir kez gösterilir. Yeni kod oluşturursan önceki kod geçersiz olur.',
+    'Anyone who knows this code can permanently delete your account on the web page. The code is shown only once. Creating a new code makes the previous one invalid.',
+    'Любой, кто знает этот код, может навсегда удалить твой аккаунт на сайте. Код показывается только один раз. Новый код делает предыдущий недействительным.',
+  ),
+  'privacy.control.deletion_code.confirm.action': L10nTriple(
+    'Kod oluştur',
+    'Create code',
+    'Создать код',
+  ),
+  'privacy.control.deletion_code.result.title': L10nTriple(
+    'Silme kodun',
+    'Your deletion code',
+    'Твой код удаления',
+  ),
+  'privacy.control.deletion_code.result.body': L10nTriple(
+    'Bu kodu güvenli bir yere kaydet ve kimseyle paylaşma. Uygulamayı kaldırdıktan sonra hesabını silmek istersen oracly-7f613.web.app/data-deletion sayfasında bu kodu gir. Kod bir daha gösterilmez.',
+    'Save this code somewhere safe and do not share it. If you want to delete your account after uninstalling the app, enter this code at oracly-7f613.web.app/data-deletion. The code will not be shown again.',
+    'Сохрани этот код в надёжном месте и никому его не сообщай. Чтобы удалить аккаунт после удаления приложения, введи код на странице oracly-7f613.web.app/data-deletion. Код больше не будет показан.',
+  ),
+  'privacy.control.deletion_code.copy': L10nTriple(
+    'Kopyala',
+    'Copy',
+    'Копировать',
+  ),
+  'privacy.control.deletion_code.copied': L10nTriple(
+    'Kod kopyalandı.',
+    'Code copied.',
+    'Код скопирован.',
+  ),
+  'privacy.control.deletion_code.done': L10nTriple(
+    'Kaydettim',
+    'I saved it',
+    'Я сохранил(а)',
+  ),
+  'privacy.control.deletion_code.error': L10nTriple(
+    'Kod şu anda oluşturulamadı. Lütfen daha sonra tekrar dene.',
+    'The code could not be created right now. Please try again later.',
+    'Сейчас не удалось создать код. Попробуй позже.',
+  ),
+  'privacy.control.deletion_code.busy': L10nTriple(
+    'Hesap silme işlemi sürüyor; yeni kod oluşturulamaz.',
+    'Account deletion is in progress; a new code cannot be created.',
+    'Идёт удаление аккаунта; новый код создать нельзя.',
+  ),
+  'privacy.control.deletion_code.limit': L10nTriple(
+    'Bugün çok fazla kod oluşturuldu. Yarın tekrar dene.',
+    'Too many codes were created today. Please try again tomorrow.',
+    'Сегодня создано слишком много кодов. Попробуй завтра.',
+  ),
 };

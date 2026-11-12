@@ -10,6 +10,7 @@ import '../../discovery_journal/providers/discovery_journal_providers.dart';
 import '../../favorite_moments/providers/favorite_moments_providers.dart';
 import '../../premium/models/personalization_models.dart';
 import '../models/privacy_control_snapshot.dart';
+import '../services/account_deletion_code_service.dart';
 import '../services/privacy_control_service.dart';
 import '../services/privacy_control_snapshot_builder.dart';
 import '../../reading_operation/providers/reading_live_provider.dart';
@@ -46,6 +47,13 @@ final accountDeletionServiceProvider = Provider<AccountDeletionService>((ref) {
     },
   );
 });
+
+/// v13 — one-time web deletion code for this signed-in account.
+final accountDeletionCodeServiceProvider = Provider<AccountDeletionCodeService>(
+  (ref) => AccountDeletionCodeService(
+    send: ref.watch(readingOperationSenderProvider),
+  ),
+);
 
 final privacyControlSnapshotProvider = FutureProvider<PrivacyControlSnapshot>((
   ref,

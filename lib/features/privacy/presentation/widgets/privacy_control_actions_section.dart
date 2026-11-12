@@ -15,6 +15,7 @@ import '../../copy/privacy_control_copy.dart';
 import '../../providers/privacy_control_providers.dart';
 import '../../services/privacy_data_refresh.dart';
 import 'privacy_account_deletion_tile.dart';
+import 'privacy_deletion_code_tile.dart';
 
 class PrivacyControlActionsSection extends ConsumerWidget {
   const PrivacyControlActionsSection({super.key});
@@ -95,6 +96,7 @@ class PrivacyControlActionsSection extends ConsumerWidget {
           index: 3,
           child: _AnalyticsToggle(),
         ),
+        const PrivacyDeletionCodeTile(),
         const PrivacyAccountDeletionTile(),
       ],
     );

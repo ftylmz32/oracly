@@ -51,6 +51,28 @@ abstract final class PrivacyControlCopy {
   static String get successFavorites => _t('privacy.control.success.favorites');
   static String get successMemory => _t('privacy.control.success.memory');
 
+  static String get deletionCode => _t('privacy.control.deletion_code');
+  static String get deletionCodeSub => _t('privacy.control.deletion_code.sub');
+  static String get deletionCodeConfirmTitle =>
+      _t('privacy.control.deletion_code.confirm.title');
+  static String get deletionCodeConfirmBody =>
+      _t('privacy.control.deletion_code.confirm.body');
+  static String get deletionCodeConfirmAction =>
+      _t('privacy.control.deletion_code.confirm.action');
+  static String get deletionCodeResultTitle =>
+      _t('privacy.control.deletion_code.result.title');
+  static String get deletionCodeResultBody =>
+      _t('privacy.control.deletion_code.result.body');
+  static String get deletionCodeCopy => _t('privacy.control.deletion_code.copy');
+  static String get deletionCodeCopied =>
+      _t('privacy.control.deletion_code.copied');
+  static String get deletionCodeDone => _t('privacy.control.deletion_code.done');
+  static String get deletionCodeError =>
+      _t('privacy.control.deletion_code.error');
+  static String get deletionCodeBusy => _t('privacy.control.deletion_code.busy');
+  static String get deletionCodeLimit =>
+      _t('privacy.control.deletion_code.limit');
+
   static String get deleteAccount => _t('privacy.control.delete.account');
   static String get deleteAccountSub => _t('privacy.control.delete.account.sub');
   static String get confirmDeleteTitle =>

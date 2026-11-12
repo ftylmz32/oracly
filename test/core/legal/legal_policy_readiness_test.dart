@@ -127,9 +127,11 @@ void main() {
       terms.toString(),
       'https://github.com/ftylmz32/oracly/blob/main/docs/terms-of-use.md',
     );
+    // v13: the deletion link opens the web page that also accepts a
+    // deletion code (uninstalled-app path), not the GitHub document.
     expect(
       dataDeletion.toString(),
-      'https://github.com/ftylmz32/oracly/blob/main/docs/data-deletion.md',
+      'https://oracly-7f613.web.app/data-deletion/',
     );
     for (final uri in [privacy, terms, dataDeletion]) {
       expect(uri.scheme, 'https');
