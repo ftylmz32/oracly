@@ -93,6 +93,16 @@ abstract final class ProductFeatureFlags {
     defaultValue: false,
   );
 
+  /// v13 web account deletion code tile in the Privacy Control Center.
+  ///
+  /// HARD-OFF release gate, deliberately NOT a [FeatureFlagDefinition] and NOT
+  /// in [catalog]: remote config, debug overrides and defaults can never turn
+  /// it on. The backend issue/redeem endpoints and the web form do not exist
+  /// yet (release blockers RB-001, RB-002); enabling requires a reviewed code
+  /// change after both close. Hides only that tile — in-app account deletion
+  /// and the data deletion link are unaffected.
+  static const bool accountDeletionCodeEnabled = false;
+
   static const catalog = <FeatureFlagDefinition>[
     tarot7Card,
     tarotNarrativeV2,

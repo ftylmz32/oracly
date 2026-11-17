@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/app_providers.dart';
 import '../../../../core/copy/transparency_copy.dart';
+import '../../../../core/feature_flags/product_feature_flags.dart';
 import '../../../../features/premium/models/personalization_models.dart';
 import '../../../../features/premium/presentation/widgets/settings_tiles.dart';
 import '../../../../shared/ui/oracly_dialog.dart';
@@ -96,7 +97,9 @@ class PrivacyControlActionsSection extends ConsumerWidget {
           index: 3,
           child: _AnalyticsToggle(),
         ),
-        const PrivacyDeletionCodeTile(),
+        // Hard-off until RB-001/RB-002 close; not remotely switchable.
+        if (ProductFeatureFlags.accountDeletionCodeEnabled)
+          const PrivacyDeletionCodeTile(),
         const PrivacyAccountDeletionTile(),
       ],
     );
