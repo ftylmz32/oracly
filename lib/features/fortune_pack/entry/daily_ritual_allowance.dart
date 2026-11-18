@@ -13,6 +13,18 @@ import '../../../core/api/api_endpoints.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/reading_typography.dart';
 
+class RitualRewardProgress {
+  const RitualRewardProgress({
+    required this.confirmed,
+    required this.completed,
+  });
+
+  static const unconfirmed = RitualRewardProgress(confirmed: false, completed: 0);
+
+  final bool confirmed;
+  final int completed;
+}
+
 class DailyRitualAllowance {
   const DailyRitualAllowance({
     required this.confirmed,
@@ -20,6 +32,8 @@ class DailyRitualAllowance {
     required this.palmRemaining,
     required this.rewardAds,
     required this.rewardCompleted,
+    this.coffeeReward = RitualRewardProgress.unconfirmed,
+    this.palmReward = RitualRewardProgress.unconfirmed,
   });
 
   const DailyRitualAllowance.unconfirmed()
@@ -27,13 +41,17 @@ class DailyRitualAllowance {
       coffeeRemaining = null,
       palmRemaining = null,
       rewardAds = 0,
-      rewardCompleted = 0;
+      rewardCompleted = 0,
+      coffeeReward = RitualRewardProgress.unconfirmed,
+      palmReward = RitualRewardProgress.unconfirmed;
 
   final bool confirmed;
   final int? coffeeRemaining;
   final int? palmRemaining;
   final int rewardAds;
   final int rewardCompleted;
+  final RitualRewardProgress coffeeReward;
+  final RitualRewardProgress palmReward;
 
   bool get rewardsReady => rewardAds <= 0 || rewardCompleted >= rewardAds;
 }
@@ -61,19 +79,27 @@ final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
       coffeeRemaining: _remaining(body['coffee']),
       palmRemaining: _remaining(body['palm']),
       rewardAds: body['rewardAds'] is int ? body['rewardAds'] as int : 0,
-      rewardCompleted: body['rewardCompleted'] is int
-          ? body['rewardCompleted'] as int
-          : 0,
+      rewardCompleted: body['rewardCompleted'] is int ? body['rewardCompleted'] as int : 0,
+      coffeeReward: _reward(body['rewards'], 'coffee'),
+      palmReward: _reward(body['rewards'], 'palm'),
     );
   } catch (_) {
     return const DailyRitualAllowance.unconfirmed();
   }
 });
 
+RitualRewardProgress _reward(Object? rewards, String kind) {
+  if (rewards is! Map) return RitualRewardProgress.unconfirmed;
+  final row = rewards[kind];
+  if (row is! Map || row['confirmed'] != true || row['completed'] is! int) {
+    return RitualRewardProgress.unconfirmed;
+  }
+  return RitualRewardProgress(confirmed: true, completed: row['completed'] as int);
+}
+
 int? _remaining(Object? value) {
-  if (value is Map && value['remaining'] is int)
-    return value['remaining'] as int;
-  return null;
+  if (value is! Map || value['remaining'] is! int) return null;
+  return value['remaining'] as int;
 }
 
 class DailyRitualAllowanceLine extends ConsumerWidget {

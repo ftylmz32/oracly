@@ -24,6 +24,7 @@ class PalmLandingView extends StatelessWidget {
     required this.onGallery,
     this.cameraEnabled = true,
     this.analysisAvailable = true,
+    this.freeAccess,
   });
 
   final PalmHand hand;
@@ -32,6 +33,7 @@ class PalmLandingView extends StatelessWidget {
   final VoidCallback onGallery;
   final bool cameraEnabled;
   final bool analysisAvailable;
+  final Widget? freeAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +44,10 @@ class PalmLandingView extends StatelessWidget {
           ChamberHeaderLead(text: PalmCopy.landingLine),
           SizedBox(height: PalmTokens.gap),
           const DailyRitualAllowanceLine(kind: 'palm'),
+          if (freeAccess != null) ...[
+            SizedBox(height: PalmTokens.gap),
+            freeAccess ?? const SizedBox.shrink(),
+          ],
           SizedBox(height: PalmTokens.gap),
           Expanded(
             child: PalmHeroSlot(

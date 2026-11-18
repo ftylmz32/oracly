@@ -91,6 +91,7 @@ flutter:
     - lib/assets/images/tarot_hero.webp
     - lib/assets/brand/
     - lib/assets/images/home/
+    - lib/assets/images/free_fortune/
     - lib/assets/images/companion/
     - lib/assets/images/astrology/
     - lib/assets/images/astrology/zodiac/

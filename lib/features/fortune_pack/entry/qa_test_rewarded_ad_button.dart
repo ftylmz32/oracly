@@ -1,111 +1,119 @@
-/// Debug-only Google test rewarded ad. Proves the AdMob SDK path without
-/// touching daily quota or Premium policy. Hidden in release.
+/// Debug-only Google test ads. No credit and no reading starts here.
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../../core/theme/reading_typography.dart';
 import '../../../shared/widgets/oracly_pressable.dart';
-import '../../ads/services/ads_paid_event_log.dart';
+import '../../ads/ads_request_policy.dart';
+import '../../ads/debug/debug_ad_attempt.dart';
+import '../../ads/debug/debug_fullscreen_show.dart';
+import '../../ads/debug/debug_native_show.dart';
+import '../../ads/providers/ads_providers.dart';
+import '../../premium/providers/premium_providers.dart';
 
-const _androidTestRewarded = 'ca-app-pub-3940256099942544/5224354917';
+class DebugAdMobTestColumn extends ConsumerStatefulWidget {
+  const DebugAdMobTestColumn({super.key, required this.paidReading});
 
-class QaTestRewardedAdButton extends StatefulWidget {
-  const QaTestRewardedAdButton({super.key});
+  final bool paidReading;
 
   @override
-  State<QaTestRewardedAdButton> createState() => _QaTestRewardedAdButtonState();
+  ConsumerState<DebugAdMobTestColumn> createState() =>
+      _DebugAdMobTestColumnState();
 }
 
-class _QaTestRewardedAdButtonState extends State<QaTestRewardedAdButton> {
+class _DebugAdMobTestColumnState extends ConsumerState<DebugAdMobTestColumn>
+    with WidgetsBindingObserver {
+  final _attempt = DebugAdAttempt();
   var _busy = false;
   String? _note;
-  RewardedAd? _ad;
+  NativeAd? _native;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
-    _ad?.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _native?.dispose();
     super.dispose();
   }
 
-  Future<void> _show() async {
-    if (_busy || kReleaseMode) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _attempt.onLifecycle(state);
+    if (!_attempt.abandonedBeforeShow || !_busy || !mounted) return;
+    _native?.dispose();
+    _native = null;
+    setState(() {
+      _busy = false;
+      _note = adsObservationNote(DebugAdObservation.interrupted);
+    });
+  }
+
+  Future<void> _run(OraclyDebugAdFormat format) async {
+    if (_busy || kReleaseMode || widget.paidReading) return;
+    if (ref.read(premiumStatusProvider).isPremium) return;
     setState(() {
       _busy = true;
-      _note = 'Test reklamı yükleniyor…';
+      _note = 'Test reklamı hazırlanıyor…';
     });
-    await MobileAds.instance.initialize();
-    await RewardedAd.load(
-      adUnitId: _androidTestRewarded,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) async {
-          _ad = ad;
-          ad.onPaidEvent = (paid, micros, precision, currency) {
-            AdsPaidEventLog.record(
-              placement: 'qa_test_rewarded',
-              adUnitId: _androidTestRewarded,
-              valueMicros: micros,
-              precision: precision,
-              currencyCode: currency,
-            );
-          };
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdDismissedFullScreenContent: (dismissed) {
-              dismissed.dispose();
-              _ad = null;
-              if (mounted) {
-                setState(() {
-                  _busy = false;
-                  _note = 'Test reklamı kapandı. Kota değişmedi.';
-                });
-              }
+    _native?.dispose();
+    _native = null;
+    final gate = ref.read(adsGateProvider);
+    if (!gate.canRequestAds) {
+      await gate.prepare(userInitiated: true);
+    }
+    if (!mounted) return;
+    final open = ref.read(adsGateProvider).canRequestAds;
+    _attempt.begin();
+    final observation = format == OraclyDebugAdFormat.native
+        ? await showDebugNativeAd(
+            canRequestAds: open,
+            premium: ref.read(premiumStatusProvider).isPremium,
+            paidReading: widget.paidReading,
+            abandoned: () => _attempt.abandonedBeforeShow,
+            onVisible: (ad) {
+              if (mounted) setState(() => _native = ad);
             },
-            onAdFailedToShowFullScreenContent: (failed, err) {
-              failed.dispose();
-              _ad = null;
-              if (mounted) {
-                setState(() {
-                  _busy = false;
-                  _note = 'Test reklamı gösterilemedi.';
-                });
-              }
-            },
+          )
+        : await showDebugFullscreenAd(
+            format: format,
+            canRequestAds: open,
+            premium: ref.read(premiumStatusProvider).isPremium,
+            paidReading: widget.paidReading,
+            abandoned: () => _attempt.abandonedBeforeShow,
+            markShowing: () => _attempt.showing = true,
           );
-          await ad.show(onUserEarnedReward: (ad, reward) {
-            if (mounted) setState(() => _note = 'Test ödülü alındı (kota yok).');
-          });
-        },
-        onAdFailedToLoad: (err) {
-          if (!mounted) return;
-          setState(() {
-            _busy = false;
-            _note = 'Test reklamı yüklenemedi: ${err.message}';
-          });
-        },
-      ),
-    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _note = adsObservationNote(observation);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (kReleaseMode) return const SizedBox.shrink();
+    if (kReleaseMode || widget.paidReading) return const SizedBox.shrink();
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        OraclyPressable(
-          onTap: _busy ? null : _show,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Center(
-              child: Text(
-                _busy ? 'Bekleniyor…' : 'QA: Google test reklamı',
-                style: ReadingTypography.sectionLabel(fontSize: 12),
-              ),
-            ),
-          ),
+        _button('Ödüllü test reklamı', OraclyDebugAdFormat.rewarded),
+        _button('Geçiş test reklamı', OraclyDebugAdFormat.interstitial),
+        _button(
+          'Ödüllü geçiş testi',
+          OraclyDebugAdFormat.rewardedInterstitial,
         ),
+        _button('Açılış test reklamı', OraclyDebugAdFormat.appOpen),
+        _button('Yerel test reklamı', OraclyDebugAdFormat.native),
+        if (_native != null)
+          SizedBox(height: 90, child: AdWidget(ad: _native!)),
         if (_note != null)
           Text(
             _note!,
@@ -113,6 +121,18 @@ class _QaTestRewardedAdButtonState extends State<QaTestRewardedAdButton> {
             textAlign: TextAlign.center,
           ),
       ],
+    );
+  }
+
+  Widget _button(String label, OraclyDebugAdFormat format) {
+    return OraclyPressable(
+      onTap: _busy ? null : () => _run(format),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Center(
+          child: Text(label, style: ReadingTypography.sectionLabel(fontSize: 12)),
+        ),
+      ),
     );
   }
 }

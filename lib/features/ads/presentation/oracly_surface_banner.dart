@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
+import '../ads_debug_units.dart';
 import '../providers/ads_providers.dart';
 import '../services/ads_paid_event_log.dart';
 
 /// Google's published Android test banner. Same test publisher as rewarded tests.
-const oraclyAndroidTestBannerUnit = 'ca-app-pub-3940256099942544/6300978111';
+const oraclyAndroidTestBannerUnit = OraclyDebugAdUnits.androidBanner;
 
 class OraclySurfaceBanner extends ConsumerStatefulWidget {
   const OraclySurfaceBanner({super.key});
@@ -19,15 +21,28 @@ class OraclySurfaceBanner extends ConsumerStatefulWidget {
   ConsumerState<OraclySurfaceBanner> createState() => _OraclySurfaceBannerState();
 }
 
-class _OraclySurfaceBannerState extends ConsumerState<OraclySurfaceBanner> {
+class _OraclySurfaceBannerState extends ConsumerState<OraclySurfaceBanner>
+    with WidgetsBindingObserver {
   BannerAd? _ad;
   var _loaded = false;
   var _wanted = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ad?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _clear();
   }
 
   void _ensure() {
@@ -77,6 +92,9 @@ class _OraclySurfaceBannerState extends ConsumerState<OraclySurfaceBanner> {
   @override
   Widget build(BuildContext context) {
     if (kReleaseMode || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    if (ref.watch(selectedFortuneReadingProvider) != null) {
       return const SizedBox.shrink();
     }
     final allowed = ref.watch(

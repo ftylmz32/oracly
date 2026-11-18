@@ -59,6 +59,8 @@ abstract final class ApiEndpoints {
   static String get ritualQuota => '$_prefix/ritual-quota';
   static String get ritualRewardedComplete =>
       '$_prefix/ritual-quota/rewarded/complete';
+  static String get ritualRewardedAttempt =>
+      '$_prefix/ritual-quota/rewarded/attempt';
   static String get fortunePackVerify => '$_prefix/billing/fortune-packs/verify';
   static String get fortunePackAccountTag => '$_prefix/billing/fortune-packs/account-tag';
   static String get fortunePackRecover => '$_prefix/billing/fortune-packs/recover';

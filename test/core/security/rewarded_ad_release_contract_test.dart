@@ -48,6 +48,7 @@ void main() {
               .whereType<File>()
               .where((f) => f.path.endsWith('.dart'))) {
         final path = file.path.replaceAll('\\', '/');
+        if (path.contains('/features/ads/debug/')) continue;
         final body = file.readAsStringSync().toLowerCase();
         for (final forbidden in [
           'interstitialad',
@@ -81,6 +82,15 @@ void main() {
         } else {
           expect(body.contains('bannerad'), isFalse, reason: path);
         }
+      }
+      final launch = File('lib/app/oracly_app.dart').readAsStringSync().toLowerCase();
+      expect(launch.contains('appopenad'), isFalse);
+      expect(launch.contains('interstitialad'), isFalse);
+      for (final file
+          in Directory('lib/features/ads/debug').listSync().whereType<File>()) {
+        final source = file.readAsStringSync();
+        if (!source.contains('google_mobile_ads')) continue;
+        expect(source, contains('kReleaseMode'));
       }
       final release = File(
         'android/app/src/release/AndroidManifest.xml',

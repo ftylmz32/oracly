@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../core/navigation/oracly_routes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
+import '../../fortune_pack/free_access/free_fortune_access_entry.dart';
 import '../../reading_commerce/copy/reading_commerce_copy.dart';
 import '../../reading_commerce/presentation/reading_credit_link.dart';
 import '../controllers/palm_reading_controller.dart';
@@ -42,6 +44,10 @@ class PalmReferenceBody extends ConsumerWidget {
         controller.startCapture();
         await controller.pickGallery();
       },
+      freeAccess: FreeFortuneAccessEntry(
+        kind: 'palm',
+        paidReading: ref.watch(selectedFortuneReadingProvider) != null,
+      ),
     );
     return switch (controller.phase) {
       PalmPhase.entry => landing,

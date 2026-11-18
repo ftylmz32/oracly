@@ -57,6 +57,20 @@ abstract final class AppAssets {
   static const String homeYildizname = '$_homeRoot/home_yildizname.webp';
   static const String homeCoffee = '$_homeRoot/home_coffee.webp';
   static const String homePalm = '$_homeRoot/home_palm.webp';
+
+  /// Free-reading lobby layers. Text stays in Flutter.
+  static const String freeFortuneSky =
+      '$_imagesRoot/free_fortune/01_kozmik_ay_isigi_arka_plan.png';
+  static const String freeFortuneCup =
+      '$_imagesRoot/free_fortune/02_altin_mor_kahve_fincani.png';
+  static const String freeFortuneHand =
+      '$_imagesRoot/free_fortune/03_tarotlu_el_ve_ametist.png';
+  static const String freeFortuneRidge =
+      '$_imagesRoot/free_fortune/04_ilerleme_karti_dag_silueti.png';
+  static const String freeFortuneGlass =
+      '$_imagesRoot/free_fortune/05_mor_cam_panel.png';
+  static const String freeFortuneCtaFrame =
+      '$_imagesRoot/free_fortune/06_altin_isikli_CTA_cercevesi.png';
   static const String homeSoulMate = '$_homeRoot/home_soulmate.webp';
   static const String homePremium = '$_homeRoot/home_premium.webp';
   static const String homeGemsBanner = '$_homeRoot/home_gems_banner.webp';
