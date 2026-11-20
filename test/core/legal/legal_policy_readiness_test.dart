@@ -121,14 +121,14 @@ void main() {
     );
     expect(
       privacy.toString(),
-      'https://github.com/ftylmz32/oracly/blob/main/docs/privacy-policy.md',
+      'https://oracly-7f613.web.app/privacy-policy/',
     );
     expect(
       terms.toString(),
-      'https://github.com/ftylmz32/oracly/blob/main/docs/terms-of-use.md',
+      'https://oracly-7f613.web.app/terms-of-use/',
     );
-    // v13: the deletion link opens the web page that also accepts a
-    // deletion code (uninstalled-app path), not the GitHub document.
+    // The deletion link opens the Firebase Hosting page. That page has
+    // no deletion-code form.
     expect(
       dataDeletion.toString(),
       'https://oracly-7f613.web.app/data-deletion/',
