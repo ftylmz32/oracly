@@ -9,6 +9,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../ads_debug_units.dart';
 import '../ads_request_policy.dart';
+import '../ritual_rewarded_unit.dart';
 
 Future<DebugAdObservation> showDebugFullscreenAd({
   required OraclyDebugAdFormat format,
@@ -18,6 +19,7 @@ Future<DebugAdObservation> showDebugFullscreenAd({
   required bool Function() abandoned,
   required void Function() markShowing,
   String? serverCustomData,
+  bool ritualQaUnit = false,
 }) async {
   if (kReleaseMode) return DebugAdObservation.blocked;
   if (!adsRequestAllowed(
@@ -28,7 +30,12 @@ Future<DebugAdObservation> showDebugFullscreenAd({
   )) {
     return DebugAdObservation.blocked;
   }
-  final unit = OraclyDebugAdUnits.unit(format, releaseMode: false);
+  final unit = ritualQaUnit && format == OraclyDebugAdFormat.rewarded
+      ? RitualRewardedUnit.forWatch(
+          releaseMode: false,
+          platform: defaultTargetPlatform,
+        )
+      : OraclyDebugAdUnits.unit(format, releaseMode: false);
   if (unit == null) return DebugAdObservation.blocked;
   final done = Completer<DebugAdObservation>();
   var reward = false;

@@ -26,6 +26,17 @@ val localDebugApplicationId = providers
 val releaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("Release", ignoreCase = true)
 }
+val sampleAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
+val oraclyAndroidAdmobAppId = "ca-app-pub-8094570449180229~6192956874"
+val qaAdmobAppId = localProperties.getProperty("oracly.qaAdmobAppId")?.trim().orEmpty()
+if (qaAdmobAppId.isNotEmpty() && qaAdmobAppId != oraclyAndroidAdmobAppId) {
+    throw GradleException("oracly.qaAdmobAppId only accepts the ORACLY Android AdMob app id.")
+}
+val debugAdmobAppId = if (!releaseTaskRequested && qaAdmobAppId == oraclyAndroidAdmobAppId) {
+    oraclyAndroidAdmobAppId
+} else {
+    sampleAdmobAppId
+}
 if (localDebugApplicationId != null) {
     require(localDebugApplicationId == "com.example.oracly_new") {
         "Only the registered local debug applicationId is allowed."
@@ -52,6 +63,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["oraclyAdmobAppId"] = debugAdmobAppId
     }
 
     signingConfigs {

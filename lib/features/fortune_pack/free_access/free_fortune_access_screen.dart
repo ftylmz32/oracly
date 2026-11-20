@@ -73,6 +73,7 @@ class _FreeFortuneAccessScreenState
       ),
       show: (customData) => showDebugFullscreenAd(
         format: OraclyDebugAdFormat.rewarded,
+        ritualQaUnit: true,
         canRequestAds: ref.read(adsGateProvider).canRequestAds,
         premium: ref.read(premiumStatusProvider).isPremium,
         paidReading: widget.paidReading,
