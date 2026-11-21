@@ -58,4 +58,13 @@ void main() {
     expect(release, contains('tools:node="remove"'));
     expect(debug, contains('\${oraclyAdmobAppId}'));
   });
+
+  test('the bundled debug env does not make a free account Premium', () {
+    final lines = File('.env.example')
+        .readAsLinesSync()
+        .map((line) => line.trim())
+        .where((line) => line.startsWith('ORACLY_DEV_PREMIUM='))
+        .toList();
+    expect(lines, ['ORACLY_DEV_PREMIUM=false']);
+  });
 }
