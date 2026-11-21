@@ -64,6 +64,15 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
         allowance == null ||
         !allowance.confirmed ||
         ((allowance.coffeeRemaining ?? 0) > 0 && allowance.rewardsReady);
+    // One photo step for both entries: "Fotoğrafa geç" and the lobby's
+    // "Ücretsiz falı aç". Opening it spends nothing.
+    final photosOpen = coffeePhotoChamberReachable() && !coffeeSpent && freeReady;
+    void openPhotos() {
+      if (!mounted) return;
+      ref.read(selectedFortuneReadingProvider.notifier).state = null;
+      setState(() => _step = _CoffeeFortuneStep.photos);
+    }
+
     return switch (_step) {
       _CoffeeFortuneStep.luna => FortunePackLunaNoteScreen(
         onContinue: () => setState(() => _step = _CoffeeFortuneStep.packs),
@@ -81,15 +90,12 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
             FreeFortuneAccessEntry(
               kind: 'coffee',
               paidReading: ref.watch(selectedFortuneReadingProvider) != null,
+              onReadingOpen: photosOpen ? openPhotos : null,
             ),
-            if (coffeePhotoChamberReachable() && !coffeeSpent && freeReady)
+            if (photosOpen)
               FortunePackGoldButton(
                 label: 'Fotoğrafa geç',
-                onTap: () {
-                  ref.read(selectedFortuneReadingProvider.notifier).state =
-                      null;
-                  setState(() => _step = _CoffeeFortuneStep.photos);
-                },
+                onTap: openPhotos,
               ),
           ],
         ),

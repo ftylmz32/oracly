@@ -24,10 +24,16 @@ class FreeFortuneAccessScreen extends ConsumerStatefulWidget {
     super.key,
     this.paidReading = false,
     this.kind = 'coffee',
+    this.onReadingOpen,
   });
 
   final bool paidReading;
   final String kind;
+
+  /// The host's existing photo step. Called after this lobby closes, only
+  /// when the server reports all six ads. Navigation spends nothing: the
+  /// free grant is admitted later by the server worker.
+  final VoidCallback? onReadingOpen;
 
   @override
   ConsumerState<FreeFortuneAccessScreen> createState() =>
@@ -96,6 +102,16 @@ class _FreeFortuneAccessScreenState
     });
   }
 
+  VoidCallback? _openFor(FreeFortuneProgress progress) {
+    final open = widget.onReadingOpen;
+    if (open == null || widget.paidReading || _busy) return null;
+    if (!progress.readingOpen || progress.preview) return null;
+    return () {
+      Navigator.of(context).pop();
+      open();
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
@@ -130,6 +146,7 @@ class _FreeFortuneAccessScreenState
       note: _note ?? FreeFortuneAccessCopy.statusFor(progress),
       previewSelected: _preview,
       onWatch: kReleaseMode || widget.paidReading || _busy ? null : _watch,
+      onOpen: _openFor(progress),
       onPreview: kReleaseMode ? null : (value) => setState(() => _preview = value),
       onDeveloper: kReleaseMode
           ? null

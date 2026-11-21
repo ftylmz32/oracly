@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +99,77 @@ void main() {
     expect(find.textContaining('QA'), findsNothing);
     expect(tester.getSize(find.byType(FreeFortuneCta)).height, greaterThanOrEqualTo(48));
   });
+  testWidgets('6/6 from the server opens the photo step once; nothing else does', (tester) async {
+    await _size(tester, const Size(411, 901));
+    var opened = 0;
+    Widget host(DailyRitualAllowance allowance, {bool withHandler = true}) => ProviderScope(
+      overrides: [
+        fortunePackEntryBindingProvider.overrideWithValue(const ClosedFortunePackEntryBinding()),
+        dailyRitualAllowanceProvider.overrideWith((ref) async => allowance),
+      ],
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => FreeFortuneAccessScreen(
+                onReadingOpen: withHandler ? () => opened++ : null,
+              ),
+            )),
+            child: const Text('lobby'),
+          ),
+        ),
+      ),
+    );
+    Future<void> openLobby() async {
+      await tester.tap(find.text('lobby'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapCta() async {
+      await tester.tap(find.byType(FreeFortuneCta));
+      await tester.pumpAndSettle();
+    }
+
+    // 5/6: the lobby shows the next ad, never the photo step.
+    await tester.pumpWidget(host(_allowance(5)));
+    await openLobby();
+    expect(find.text(FreeFortuneAccessCopy.openReading), findsNothing);
+    // 6/6 but no host step (palm today): the button stays inert.
+    await tester.pumpWidget(Container());
+    await tester.pumpWidget(host(_allowance(6), withHandler: false));
+    await openLobby();
+    expect(find.text(FreeFortuneAccessCopy.openReading), findsOneWidget);
+    await tapCta();
+    expect(opened, 0);
+    expect(find.byType(FreeFortuneAccessScreen), findsOneWidget);
+    // 6/6 with the photo step: one tap closes the lobby and opens it once.
+    await tester.pumpWidget(Container());
+    await tester.pumpWidget(host(_allowance(6)));
+    await openLobby();
+    await tapCta();
+    expect(opened, 1);
+    expect(find.byType(FreeFortuneAccessScreen), findsNothing);
+    // 6/6 not confirmed by the server (preview): never opens.
+    await tester.pumpWidget(Container());
+    await tester.pumpWidget(host(const DailyRitualAllowance.unconfirmed()));
+    await openLobby();
+    expect(find.text(FreeFortuneAccessCopy.openReading), findsNothing);
+    expect(opened, 1);
+  });
+
+  testWidgets('the chamber passes the same photo step only when it is open', (tester) async {
+    final chamber = File(
+      'lib/features/fortune_pack/entry/coffee_fortune_chamber.dart',
+    ).readAsStringSync();
+    expect(chamber, contains('onReadingOpen: photosOpen ? openPhotos : null'));
+    expect(chamber, contains('if (photosOpen)'));
+    expect(chamber, contains('onTap: openPhotos'));
+    expect(
+      chamber,
+      contains('final photosOpen = coffeePhotoChamberReachable() && !coffeeSpent && freeReady;'),
+    );
+  });
+
   testWidgets('fortune rights opens the lobby instead of QA ads', (tester) async {
     await _size(tester, const Size(400, 1600));
     await tester.pumpWidget(_screen(const CoffeeFortuneChamber()));
@@ -118,6 +191,15 @@ Future<void> _choose(WidgetTester tester, String label) async {
   await tester.tap(find.text(label));
   await tester.pump();
 }
+DailyRitualAllowance _allowance(int completed) => DailyRitualAllowance(
+  confirmed: true,
+  coffeeRemaining: 1,
+  palmRemaining: 2,
+  rewardAds: 6,
+  rewardCompleted: completed,
+  coffeeReward: RitualRewardProgress(confirmed: true, completed: completed),
+);
+
 Future<void> _size(WidgetTester tester, Size size) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));

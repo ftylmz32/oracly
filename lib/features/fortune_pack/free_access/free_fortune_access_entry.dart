@@ -15,10 +15,14 @@ class FreeFortuneAccessEntry extends StatelessWidget {
     super.key,
     required this.paidReading,
     this.kind = 'coffee',
+    this.onReadingOpen,
   });
 
   final bool paidReading;
   final String kind;
+
+  /// Passed to the lobby's "Ücretsiz falı aç"; null keeps it inert.
+  final VoidCallback? onReadingOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +32,10 @@ class FreeFortuneAccessEntry extends StatelessWidget {
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => FreeFortuneAccessScreen(kind: kind),
+            builder: (_) => FreeFortuneAccessScreen(
+              kind: kind,
+              onReadingOpen: onReadingOpen,
+            ),
           ),
         );
       },
