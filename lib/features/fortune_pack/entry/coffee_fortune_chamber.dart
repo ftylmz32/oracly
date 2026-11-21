@@ -63,7 +63,8 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
     final freeReady =
         allowance == null ||
         !allowance.confirmed ||
-        ((allowance.coffeeRemaining ?? 0) > 0 && allowance.rewardsReady);
+        ((allowance.coffeeRemaining ?? 0) > 0 &&
+            allowance.rewardsReadyFor('coffee'));
     // One photo step for both entries: "Fotoğrafa geç" and the lobby's
     // "Ücretsiz falı aç". Opening it spends nothing.
     final photosOpen = coffeePhotoChamberReachable() && !coffeeSpent && freeReady;

@@ -170,6 +170,45 @@ void main() {
     );
   });
 
+  test('coffee and palm readiness follow the verified SSV attempt', () {
+    expect(_allowance(6).rewardsReadyFor('coffee'), isTrue);
+    expect(_allowance(6).rewardsReady, isFalse);
+    expect(_allowance(5).rewardsReadyFor('coffee'), isFalse);
+    expect(_allowance(6).rewardsReadyFor('palm'), isFalse);
+    expect(const DailyRitualAllowance.unconfirmed().rewardsReadyFor('coffee'), isTrue);
+    const unverified = DailyRitualAllowance(
+      confirmed: true,
+      coffeeRemaining: 1,
+      palmRemaining: 2,
+      rewardAds: 6,
+      rewardCompleted: 6,
+      coffeeReward: RitualRewardProgress(confirmed: false, completed: 6),
+    );
+    expect(unverified.rewardsReadyFor('coffee'), isFalse);
+  });
+
+  testWidgets('fortune rights shows "Fotoğrafa geç" only at a verified 6/6', (tester) async {
+    await _size(tester, const Size(400, 1600));
+    Widget chamber(DailyRitualAllowance allowance) => ProviderScope(
+      overrides: [
+        fortunePackEntryBindingProvider.overrideWithValue(const ClosedFortunePackEntryBinding()),
+        dailyRitualAllowanceProvider.overrideWith((ref) async => allowance),
+      ],
+      child: const MaterialApp(home: CoffeeFortuneChamber()),
+    );
+    await tester.pumpWidget(chamber(_allowance(5)));
+    await tester.pump();
+    await tester.tap(find.text('Fal haklarına geç'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fotoğrafa geç'), findsNothing);
+    await tester.pumpWidget(Container());
+    await tester.pumpWidget(chamber(_allowance(6)));
+    await tester.pump();
+    await tester.tap(find.text('Fal haklarına geç'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fotoğrafa geç'), findsOneWidget);
+  });
+
   testWidgets('fortune rights opens the lobby instead of QA ads', (tester) async {
     await _size(tester, const Size(400, 1600));
     await tester.pumpWidget(_screen(const CoffeeFortuneChamber()));
@@ -196,7 +235,9 @@ DailyRitualAllowance _allowance(int completed) => DailyRitualAllowance(
   coffeeRemaining: 1,
   palmRemaining: 2,
   rewardAds: 6,
-  rewardCompleted: completed,
+  // Live server shape: the older daily counter stays 0 for coffee; the
+  // verified SSV attempt lives under rewards.coffee.
+  rewardCompleted: 0,
   coffeeReward: RitualRewardProgress(confirmed: true, completed: completed),
 );
 

@@ -54,6 +54,15 @@ class DailyRitualAllowance {
   final RitualRewardProgress palmReward;
 
   bool get rewardsReady => rewardAds <= 0 || rewardCompleted >= rewardAds;
+
+  /// Coffee and palm: the server's verified SSV attempt (`rewards.<kind>`),
+  /// the same count its grant gate reads. [rewardCompleted] is the older
+  /// daily counter and never moves for these two kinds.
+  bool rewardsReadyFor(String kind) {
+    if (rewardAds <= 0) return true;
+    final reward = kind == 'palm' ? palmReward : coffeeReward;
+    return reward.confirmed && reward.completed >= rewardAds;
+  }
 }
 
 final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
