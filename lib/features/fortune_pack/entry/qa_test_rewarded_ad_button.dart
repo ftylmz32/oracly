@@ -12,6 +12,7 @@ import '../../ads/ads_request_policy.dart';
 import '../../ads/debug/debug_ad_attempt.dart';
 import '../../ads/debug/debug_fullscreen_show.dart';
 import '../../ads/debug/debug_native_show.dart';
+import '../../ads/debug/debug_sample_rewarded.dart';
 import '../../ads/providers/ads_providers.dart';
 import '../../premium/providers/premium_providers.dart';
 
@@ -59,13 +60,23 @@ class _DebugAdMobTestColumnState extends ConsumerState<DebugAdMobTestColumn>
 
   Future<void> _run(OraclyDebugAdFormat format) async {
     if (_busy || kReleaseMode || widget.paidReading) return;
-    if (ref.read(premiumStatusProvider).isPremium) return;
+    final diagnostic = format == OraclyDebugAdFormat.rewarded &&
+        defaultTargetPlatform == TargetPlatform.android;
+    if (!diagnostic && ref.read(premiumStatusProvider).isPremium) return;
     setState(() {
       _busy = true;
       _note = 'Test reklamı hazırlanıyor…';
     });
     _native?.dispose();
     _native = null;
+    if (diagnostic) {
+      _attempt.begin();
+      _settle(await showAndroidDebugSampleRewarded(
+        abandoned: () => _attempt.abandonedBeforeShow,
+        markShowing: () => _attempt.showing = true,
+      ));
+      return;
+    }
     final gate = ref.read(adsGateProvider);
     if (!gate.canRequestAds) {
       await gate.prepare(userInitiated: true);
@@ -91,6 +102,10 @@ class _DebugAdMobTestColumnState extends ConsumerState<DebugAdMobTestColumn>
             abandoned: () => _attempt.abandonedBeforeShow,
             markShowing: () => _attempt.showing = true,
           );
+    _settle(observation);
+  }
+
+  void _settle(DebugAdObservation observation) {
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -106,10 +121,7 @@ class _DebugAdMobTestColumnState extends ConsumerState<DebugAdMobTestColumn>
       children: [
         _button('Ödüllü test reklamı', OraclyDebugAdFormat.rewarded),
         _button('Geçiş test reklamı', OraclyDebugAdFormat.interstitial),
-        _button(
-          'Ödüllü geçiş testi',
-          OraclyDebugAdFormat.rewardedInterstitial,
-        ),
+        _button('Ödüllü geçiş testi', OraclyDebugAdFormat.rewardedInterstitial),
         _button('Açılış test reklamı', OraclyDebugAdFormat.appOpen),
         _button('Yerel test reklamı', OraclyDebugAdFormat.native),
         if (_native != null)

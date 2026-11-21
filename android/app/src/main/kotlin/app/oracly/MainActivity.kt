@@ -18,6 +18,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Debug: SDK test-device check. Release/profile: no-op stub.
+        AdsTestDeviceProbe.register(flutterEngine, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "oracly/debug")
             .setMethodCallHandler { call, result ->
                 if (call.method == "encounterPreview") {

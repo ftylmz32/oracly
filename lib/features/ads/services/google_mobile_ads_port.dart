@@ -4,8 +4,10 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../ritual_rewarded_unit.dart';
 import 'ads_sdk_port.dart';
 
 class GoogleMobileAdsPort implements AdsSdkPort {
@@ -86,6 +88,16 @@ class GoogleMobileAdsPort implements AdsSdkPort {
   @override
   Future<void> initialize() async {
     try {
+      final testDevices = RitualRewardedUnit.testDeviceIds;
+      if (!kReleaseMode &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          RitualRewardedUnit.qaEnabled &&
+          testDevices.isNotEmpty) {
+        // Before initialize and before any load: every request carries it.
+        await MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(testDeviceIds: testDevices),
+        );
+      }
       await MobileAds.instance.initialize();
     } catch (error) {
       throw AdsSdkException('initialize', '$error');

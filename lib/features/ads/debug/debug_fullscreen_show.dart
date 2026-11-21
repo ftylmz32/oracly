@@ -10,6 +10,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../ads_debug_units.dart';
 import '../ads_request_policy.dart';
 import '../ritual_rewarded_unit.dart';
+import 'ads_test_device_probe.dart';
 
 Future<DebugAdObservation> showDebugFullscreenAd({
   required OraclyDebugAdFormat format,
@@ -36,7 +37,19 @@ Future<DebugAdObservation> showDebugFullscreenAd({
           platform: defaultTargetPlatform,
         )
       : OraclyDebugAdUnits.unit(format, releaseMode: false);
-  if (unit == null) return DebugAdObservation.blocked;
+  if (unit == null) {
+    if (ritualQaUnit) debugPrint('[AdsQa] real unit blocked: no test device id');
+    return DebugAdObservation.blocked;
+  }
+  // The real fortune unit is requested only after the SDK itself says this
+  // device + Android user profile gets test ads. Otherwise: no request.
+  if (unit == RitualRewardedUnit.androidQa) {
+    if (!await adsSdkConfirmsTestDevice()) {
+      debugPrint('[AdsQa] real unit blocked: SDK did not confirm test device');
+      return DebugAdObservation.blocked;
+    }
+    if (abandoned()) return DebugAdObservation.interrupted;
+  }
   final done = Completer<DebugAdObservation>();
   var reward = false;
   void finish(DebugAdObservation value) {
