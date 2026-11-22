@@ -9,6 +9,7 @@ import 'coffee_pack_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import '../../coffee/coffee_v3/controllers/coffee_v3_flow_controller.dart';
 import '../../coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
 import '../free_access/free_fortune_access_entry.dart';
@@ -43,20 +44,57 @@ bool coffeeV3RecoveryOwed(CoffeeV3SubmissionRecord? record) =>
     record.isActive &&
     (record.resultPendingAcknowledgement || record.hasAnyAsset);
 
+/// The recovered operation has been handed off ("Yeni fincan"): nothing is
+/// bound and no result is on screen. A recovery entry never passed the
+/// free-reading gate, so it must not continue into a new capture.
+bool coffeeV3RecoveryHandedOff({
+  required bool available,
+  required bool booted,
+  required bool recordActive,
+  required bool hasReading,
+}) => available && booted && !recordActive && !hasReading;
+
 class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
   late _CoffeeFortuneStep _step;
+  ProviderSubscription<CoffeeV3FlowController>? _recovery;
 
   Object? _paidChoice;
   late final _choice = ref.read(selectedFortuneReadingProvider.notifier);
   @override
   void initState() {
     super.initState();
-    _step = widget.operationId != null || _localV3RecoveryOwed()
+    final recovering = widget.operationId == null && _localV3RecoveryOwed();
+    _step = widget.operationId != null || recovering
         ? _CoffeeFortuneStep.photos
         : _CoffeeFortuneStep.luna;
+    if (recovering) _watchRecoveryHandoff();
     Future.microtask(() {
       if (mounted) _choice.state = null;
     });
+  }
+
+  /// After a recovery entry, "Yeni fincan" returns to the fortune rights,
+  /// where the free photo step follows today's server allowance.
+  void _watchRecoveryHandoff() {
+    try {
+      _recovery = ref.listenManual<CoffeeV3FlowController>(
+        coffeeV3FlowControllerProvider,
+        (_, controller) {
+          final done = coffeeV3RecoveryHandedOff(
+            available: controller.available,
+            booted: controller.booted,
+            recordActive: controller.available && controller.record.isActive,
+            hasReading: controller.reading != null,
+          );
+          if (!done || !mounted) return;
+          _recovery?.close();
+          _recovery = null;
+          setState(() => _step = _CoffeeFortuneStep.packs);
+        },
+      );
+    } catch (_) {
+      // Controller unavailable: the photo step keeps its own recovery.
+    }
   }
 
   /// Local read only: no server call, nothing spent or re-sent.
@@ -73,6 +111,7 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
 
   @override
   void dispose() {
+    _recovery?.close();
     final choice = _paidChoice;
     Future.microtask(() {
       if (choice != null && identical(_choice.state, choice)) {

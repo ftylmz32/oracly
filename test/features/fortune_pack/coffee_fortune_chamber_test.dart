@@ -11,13 +11,17 @@ import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_offer_copy.d
 import 'package:oracly_new/features/fortune_pack/offer/fortune_pack_sample_copy.dart';
 
 void main() {
-  testWidgets('coffee opens Luna, then packs with purchase closed', (tester) async {
+  testWidgets('coffee opens Luna, then packs with purchase closed', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(400, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          fortunePackEntryBindingProvider.overrideWithValue(const ClosedFortunePackEntryBinding()),
+          fortunePackEntryBindingProvider.overrideWithValue(
+            const ClosedFortunePackEntryBinding(),
+          ),
           dailyRitualAllowanceProvider.overrideWith(
             (ref) async => const DailyRitualAllowance.unconfirmed(),
           ),
@@ -57,17 +61,17 @@ void main() {
 
   group('a bound Coffee V3 operation is recovered on entry', () {
     Map<String, Object?> slot(String name, {bool withAsset = true}) => {
-          if (withAsset)
-            'asset': {
-              'slot': name,
-              'path': '/data/user/10/app.oracly/files/coffee_v3_work/$name.jpg',
-              'mimeType': 'image/jpeg',
-              'sha256': 'a' * 64,
-              'sizeBytes': 40000,
-            },
-          'confirmed': true,
-          'stageState': withAsset ? 'staged' : 'notStaged',
-        };
+      if (withAsset)
+        'asset': {
+          'slot': name,
+          'path': '/data/user/10/app.oracly/files/coffee_v3_work/$name.jpg',
+          'mimeType': 'image/jpeg',
+          'sha256': 'a' * 64,
+          'sizeBytes': 40000,
+        },
+      'confirmed': true,
+      'stageState': withAsset ? 'staged' : 'notStaged',
+    };
 
     CoffeeV3SubmissionRecord record({
       String? operationId = 'e3aa67b3b3bbf449a5fa4d18638bbc23',
@@ -84,7 +88,11 @@ void main() {
         if (resultPending) 'resultId': 'coffee_$operationId',
         'resultPendingAcknowledgement': resultPending,
         'slots': {
-          for (final name in const ['v3_cup_view_a', 'v3_cup_view_b', 'v3_saucer_view'])
+          for (final name in const [
+            'v3_cup_view_a',
+            'v3_cup_view_b',
+            'v3_saucer_view',
+          ])
             name: slot(name, withAsset: withAssets),
         },
       });
@@ -105,6 +113,59 @@ void main() {
     test('a settled failure keeps the lobby for a new reading', () {
       expect(coffeeV3RecoveryOwed(record(withAssets: false)), isFalse);
     });
+
+    test(
+      '"Yeni fincan" after a recovery returns to the rights, never a capture',
+      () {
+        // Handed off: booted, nothing bound, no result on screen.
+        expect(
+          coffeeV3RecoveryHandedOff(
+            available: true,
+            booted: true,
+            recordActive: false,
+            hasReading: false,
+          ),
+          isTrue,
+        );
+        // Still recovering: bound, or a result is showing, or not booted yet.
+        expect(
+          coffeeV3RecoveryHandedOff(
+            available: true,
+            booted: true,
+            recordActive: true,
+            hasReading: false,
+          ),
+          isFalse,
+        );
+        expect(
+          coffeeV3RecoveryHandedOff(
+            available: true,
+            booted: true,
+            recordActive: false,
+            hasReading: true,
+          ),
+          isFalse,
+        );
+        expect(
+          coffeeV3RecoveryHandedOff(
+            available: true,
+            booted: false,
+            recordActive: false,
+            hasReading: false,
+          ),
+          isFalse,
+        );
+        expect(
+          coffeeV3RecoveryHandedOff(
+            available: false,
+            booted: true,
+            recordActive: false,
+            hasReading: false,
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('a draft or nothing stored keeps the normal entry', () {
       expect(coffeeV3RecoveryOwed(record(operationId: null)), isFalse);
