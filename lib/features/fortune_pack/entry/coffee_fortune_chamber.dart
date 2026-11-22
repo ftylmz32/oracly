@@ -9,6 +9,7 @@ import 'coffee_pack_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import '../../coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
 import '../free_access/free_fortune_access_entry.dart';
 import 'daily_ritual_allowance.dart';
@@ -32,19 +33,42 @@ enum _CoffeeFortuneStep { luna, packs, photos }
 /// Purchase buttons stay closed until a store price exists.
 bool coffeePhotoChamberReachable() => true;
 
+/// A Coffee V3 operation already bound on this device that is still owed to
+/// the person: in flight, or its result not yet acknowledged. It is recovered
+/// on entry instead of behind the new-reading allowance, which may already
+/// show the next Turkey day. A settled failure (upload data released, no
+/// result pending) stays on the lobby, where a new reading acknowledges it.
+bool coffeeV3RecoveryOwed(CoffeeV3SubmissionRecord? record) =>
+    record != null &&
+    record.isActive &&
+    (record.resultPendingAcknowledgement || record.hasAnyAsset);
+
 class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
-  late _CoffeeFortuneStep _step = widget.operationId == null
-      ? _CoffeeFortuneStep.luna
-      : _CoffeeFortuneStep.photos;
+  late _CoffeeFortuneStep _step;
 
   Object? _paidChoice;
   late final _choice = ref.read(selectedFortuneReadingProvider.notifier);
   @override
   void initState() {
     super.initState();
+    _step = widget.operationId != null || _localV3RecoveryOwed()
+        ? _CoffeeFortuneStep.photos
+        : _CoffeeFortuneStep.luna;
     Future.microtask(() {
       if (mounted) _choice.state = null;
     });
+  }
+
+  /// Local read only: no server call, nothing spent or re-sent.
+  bool _localV3RecoveryOwed() {
+    try {
+      return coffeeV3RecoveryOwed(
+        ref.read(coffeeV3SubmissionStoreProvider).load(),
+      );
+    } catch (_) {
+      // Owner/storage unavailable: keep the normal entry.
+      return false;
+    }
   }
 
   @override

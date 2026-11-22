@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/design_system/oracly_app_bar_title.dart';
+import 'package:oracly_new/features/coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/fortune_pack/entry/daily_ritual_allowance.dart';
 import 'package:oracly_new/features/fortune_pack/entry/fortune_pack_entry_binding.dart';
@@ -51,6 +52,63 @@ void main() {
 
   test('the existing photo chamber stays reachable', () {
     expect(coffeePhotoChamberReachable(), isTrue);
+  });
+
+  group('a bound Coffee V3 operation is recovered on entry', () {
+    Map<String, Object?> slot(String name, {bool withAsset = true}) => {
+          if (withAsset)
+            'asset': {
+              'slot': name,
+              'path': '/data/user/10/app.oracly/files/coffee_v3_work/$name.jpg',
+              'mimeType': 'image/jpeg',
+              'sha256': 'a' * 64,
+              'sizeBytes': 40000,
+            },
+          'confirmed': true,
+          'stageState': withAsset ? 'staged' : 'notStaged',
+        };
+
+    CoffeeV3SubmissionRecord record({
+      String? operationId = 'e3aa67b3b3bbf449a5fa4d18638bbc23',
+      bool withAssets = true,
+      bool resultPending = false,
+    }) {
+      return CoffeeV3SubmissionRecord.fromJson({
+        'schemaVersion': 1,
+        'captureContract': 'three_view_v3',
+        'ownerId': 'owner-1',
+        'operationId': ?operationId,
+        if (operationId != null) 'sourceRequestId': 'coffee-v3-1',
+        'intention': 'Önümüzdeki dönem genel olarak',
+        if (resultPending) 'resultId': 'coffee_$operationId',
+        'resultPendingAcknowledgement': resultPending,
+        'slots': {
+          for (final name in const ['v3_cup_view_a', 'v3_cup_view_b', 'v3_saucer_view'])
+            name: slot(name, withAsset: withAssets),
+        },
+      });
+    }
+
+    test('staged operation waiting for its server result opens recovery', () {
+      // Device shape on 2026-11-23: READY on the server, never fetched.
+      expect(coffeeV3RecoveryOwed(record()), isTrue);
+    });
+
+    test('a restored result still to acknowledge opens recovery', () {
+      expect(
+        coffeeV3RecoveryOwed(record(withAssets: false, resultPending: true)),
+        isTrue,
+      );
+    });
+
+    test('a settled failure keeps the lobby for a new reading', () {
+      expect(coffeeV3RecoveryOwed(record(withAssets: false)), isFalse);
+    });
+
+    test('a draft or nothing stored keeps the normal entry', () {
+      expect(coffeeV3RecoveryOwed(record(operationId: null)), isFalse);
+      expect(coffeeV3RecoveryOwed(null), isFalse);
+    });
   });
 }
 
