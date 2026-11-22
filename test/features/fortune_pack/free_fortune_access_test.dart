@@ -168,6 +168,10 @@ void main() {
       chamber,
       contains('final photosOpen = coffeePhotoChamberReachable() && !coffeeSpent && freeReady;'),
     );
+    // A new reading releases an already-failed V3 operation before the photo step.
+    expect(chamber, contains('unawaited(_openNewReadingPhotos());'));
+    expect(chamber, contains('.releaseSettledFailureForNewReading();'));
+    expect(chamber, contains('if (widget.operationId == null) {'));
   });
 
   test('coffee and palm readiness follow the verified SSV attempt', () {

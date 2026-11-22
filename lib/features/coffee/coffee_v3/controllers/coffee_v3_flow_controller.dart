@@ -84,6 +84,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
   int _generation = 0;
   int _readyMisses = 0;
   bool _resultUnfetched = false;
+  final Completer<void> _booted = Completer<void>();
 
   @override
   void dispose() {
@@ -192,6 +193,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
   Future<void> boot() async {
     if (!available) {
       _recovered = true;
+      if (!_booted.isCompleted) _booted.complete();
       _notify();
       return;
     }
@@ -202,6 +204,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
           (slot) => record.slots[slot]?.confirmed == true,
         );
     _recovered = true;
+    if (!_booted.isCompleted) _booted.complete();
     _notify();
     final persistedResultId = record.resultId;
     if (record.resultPendingAcknowledgement && persistedResultId != null) {
@@ -227,6 +230,25 @@ class CoffeeV3FlowController extends ChangeNotifier {
         unawaited(retryStaging());
       }
     }
+  }
+
+  /// A NEW reading entry ("Ücretsiz falı aç" / "Fotoğrafa geç"): a bound
+  /// operation that already settled as a failure (its upload data was
+  /// released by the terminal handler, no result pending) is acknowledged
+  /// so the person lands on a clean three-photo draft. It contacts no
+  /// server, re-sends nothing, and leaves a waiting, processing or
+  /// successful operation (or a result still to fetch) untouched.
+  Future<bool> releaseSettledFailureForNewReading() async {
+    if (!available) return false;
+    if (!_recovered) await _booted.future;
+    if (_disposed || !available) return false;
+    if (reading != null || _resultUnfetched || _stagingInFlight) return false;
+    if (!record.isActive || record.resultPendingAcknowledgement) return false;
+    if (!_terminalHandoffPending) return false;
+    _resumeTimer?.cancel();
+    _generation++;
+    await _acknowledgeAndReset();
+    return true;
   }
 
   void dismissIntro() {

@@ -288,6 +288,83 @@ void main() {
     expect(c.record.sourceRequestId, isNull);
   });
 
+  group('new reading entry after a settled failure', () {
+    test('same session: the failure screen is released to a clean three-photo draft, nothing re-sent',
+        () async {
+      final c = build();
+      final opId = await submitThree(c);
+      await transport.failServerSide(opId);
+      await waitFor(() => c.observeError != null);
+      await waitFor(() => c.heroPath == null);
+      final creates = transport.creates.length;
+      final fetches = transport.exactFetches.length;
+
+      expect(await c.releaseSettledFailureForNewReading(), isTrue);
+      expect(c.observeError, isNull);
+      expect(c.record.isDraft, isTrue);
+      expect(c.record.operationId, isNull);
+      expect(c.stage, CoffeeV3FlowStage.intro);
+      final store = CoffeeV3SubmissionStore(storage, ownerId: 'owner-flow');
+      expect(store.loadAcknowledgedOperationId(), opId);
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(transport.creates, hasLength(creates));
+      expect(transport.exactFetches, hasLength(fetches));
+
+      await captureThree(c);
+      await c.beginSubmission();
+      expect(transport.creates.last.body?['sourceRequestId'], 'coffee-v3-src-2');
+      expect(c.operationId, isNot(opId));
+    });
+
+    test('after restart: a persisted settled failure never reopens the error screen',
+        () async {
+      final c = build();
+      final opId = await submitThree(c);
+      await transport.failServerSide(opId);
+      await waitFor(() => c.heroPath == null);
+      c.dispose();
+      controllers.remove(c);
+
+      final restarted = build();
+      final boot = restarted.boot();
+      expect(await restarted.releaseSettledFailureForNewReading(), isTrue);
+      await boot;
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(restarted.observeError, isNull);
+      expect(restarted.record.isDraft, isTrue);
+      expect(restarted.stage, CoffeeV3FlowStage.intro);
+      expect(transport.creates, hasLength(1));
+    });
+
+    test('a waiting operation is left alone: still bound and observed', () async {
+      final c = build();
+      final opId = await submitThree(c);
+      expect(await c.releaseSettledFailureForNewReading(), isFalse);
+      expect(c.operationId, opId);
+      expect(c.stage, CoffeeV3FlowStage.activeObserving);
+    });
+
+    test('a completed result is left alone until New Cup', () async {
+      final c = build();
+      final opId = await submitThree(c);
+      backend.completeServerSide(opId,
+          resultId: 'coffee-m2-r9', result: m2PublicV1Result(_overall));
+      await waitFor(() => c.record.resultPendingAcknowledgement);
+      expect(await c.releaseSettledFailureForNewReading(), isFalse);
+      expect(c.reading?.id, 'coffee-m2-r9');
+      expect(c.operationId, opId);
+    });
+
+    test('a draft with photos is kept', () async {
+      final c = build();
+      await c.boot();
+      await captureThree(c);
+      expect(await c.releaseSettledFailureForNewReading(), isFalse);
+      expect(c.stage, CoffeeV3FlowStage.finalReview);
+      expect(c.record.slots.values.where((s) => s.asset != null), hasLength(3));
+    });
+  });
+
   test('AZ restart while waiting observes the SAME operation id', () async {
     final c = build();
     final opId = await submitThree(c);

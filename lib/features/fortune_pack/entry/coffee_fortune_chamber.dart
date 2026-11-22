@@ -2,11 +2,14 @@
 /// Purchase stays closed until a store price exists.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'coffee_pack_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
+import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
 import '../free_access/free_fortune_access_entry.dart';
 import 'daily_ritual_allowance.dart';
 import 'paid_fortune_create_mode.dart';
@@ -55,6 +58,23 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
     super.dispose();
   }
 
+  /// A new reading never reopens a Coffee V3 operation that already failed:
+  /// that settled failure is acknowledged first (no server call, nothing
+  /// re-sent), then the photo step opens on a clean draft.
+  Future<void> _openNewReadingPhotos() async {
+    if (widget.operationId == null) {
+      try {
+        await ref
+            .read(coffeeV3FlowControllerProvider)
+            .releaseSettledFailureForNewReading();
+      } catch (_) {
+        // Owner/storage unavailable: the photo step keeps its own recovery.
+      }
+    }
+    if (!mounted) return;
+    setState(() => _step = _CoffeeFortuneStep.photos);
+  }
+
   @override
   Widget build(BuildContext context) {
     final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
@@ -71,7 +91,7 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
     void openPhotos() {
       if (!mounted) return;
       ref.read(selectedFortuneReadingProvider.notifier).state = null;
-      setState(() => _step = _CoffeeFortuneStep.photos);
+      unawaited(_openNewReadingPhotos());
     }
 
     return switch (_step) {
