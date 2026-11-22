@@ -114,7 +114,7 @@ class _FreeFortuneAccessScreenState
 
   @override
   Widget build(BuildContext context) {
-    final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
+    final allowance = ref.watch(dailyRitualAllowanceProvider).today;
     final palm = widget.kind == 'palm';
     final reward = palm
         ? (allowance?.palmReward ?? RitualRewardProgress.unconfirmed)

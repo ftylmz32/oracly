@@ -40,7 +40,8 @@ void main() {
     expect(find.text('FAL HAKLARI'), findsOneWidget);
     expect(find.text(FortunePackOfferCopy.buyClosed), findsNWidgets(3));
     expect(find.textContaining('Önizleme'), findsNothing);
-    expect(find.text('Fotoğrafa geç'), findsOneWidget);
+    // No server confirmation yet: the free photo step stays closed.
+    expect(find.text('Fotoğrafa geç'), findsNothing);
 
     await tester.tap(find.text(FortunePackOfferCopy.sampleLink));
     await tester.pumpAndSettle();

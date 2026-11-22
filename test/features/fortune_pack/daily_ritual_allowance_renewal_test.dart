@@ -1,5 +1,7 @@
-/// The free-reading line must state the real renewal time: the server counts
-/// days in UTC, i.e. 03:00 in Türkiye (UTC+3 all year) — not midnight.
+/// The free-reading line must state the real renewal time: the ritual quota
+/// counts Turkey days (backend `turkeyDayKey`, UTC+3 all year), so it renews
+/// at 00:00 in Türkiye — 21:00 UTC. A reading at 23:45 UTC on 21.11 was
+/// stored on 22.11.
 library;
 
 import 'package:flutter/material.dart';
@@ -28,7 +30,7 @@ Widget _line(String kind) => ProviderScope(
 void main() {
   tearDown(() => OraclyL10n.bind('tr'));
 
-  testWidgets('Turkish line says 03.00 Türkiye time, never midnight', (
+  testWidgets('Turkish line says 00.00 Türkiye time, never 03.00', (
     tester,
   ) async {
     OraclyL10n.bind('tr');
@@ -36,8 +38,8 @@ void main() {
     await tester.pump();
     final text = tester.widget<Text>(find.byType(Text)).data!;
     expect(text, contains('Bugünkü ücretsiz el: 2'));
-    expect(text, contains('03.00'));
-    expect(text.toLowerCase(), isNot(contains('gece yarısı')));
+    expect(text, contains('Türkiye saatiyle 00.00'));
+    expect(text, isNot(contains('03.00')));
   });
 
   testWidgets('palm ads follow that session, not the other fortune', (
@@ -70,7 +72,7 @@ void main() {
     expect(text, isNot(contains('6 / 6')));
   });
 
-  testWidgets('English line says 03:00 Turkey time / 00:00 UTC', (
+  testWidgets('English line says 00:00 Turkey time / 21:00 UTC', (
     tester,
   ) async {
     OraclyL10n.bind('en');
@@ -78,7 +80,7 @@ void main() {
     await tester.pump();
     final text = tester.widget<Text>(find.byType(Text)).data!;
     expect(text, contains('Free coffee reading today: 1'));
-    expect(text, contains('03:00 Turkey time (00:00 UTC)'));
-    expect(text.toLowerCase(), isNot(contains('midnight')));
+    expect(text, contains('00:00 Turkey time (21:00 UTC)'));
+    expect(text, isNot(contains('03:00')));
   });
 }

@@ -101,14 +101,17 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
 
   @override
   Widget build(BuildContext context) {
-    final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
+    // Only today's server answer counts: while it loads, after a network
+    // failure, or once the Turkey day has turned, the free photo step stays
+    // closed. A bound reading is recovered on entry, not through this gate.
+    final allowance = ref.watch(dailyRitualAllowanceProvider).today;
     final coffeeSpent =
         allowance?.confirmed == true && (allowance?.coffeeRemaining ?? 0) <= 0;
     final freeReady =
-        allowance == null ||
-        !allowance.confirmed ||
-        ((allowance.coffeeRemaining ?? 0) > 0 &&
-            allowance.rewardsReadyFor('coffee'));
+        allowance != null &&
+        allowance.confirmed &&
+        (allowance.coffeeRemaining ?? 0) > 0 &&
+        allowance.rewardsReadyFor('coffee');
     // One photo step for both entries: "Fotoğrafa geç" and the lobby's
     // "Ücretsiz falı aç". Opening it spends nothing.
     final photosOpen = coffeePhotoChamberReachable() && !coffeeSpent && freeReady;

@@ -2,6 +2,7 @@
 /// balance stays unconfirmed; this widget never invents a number.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ class DailyRitualAllowance {
     required this.rewardCompleted,
     this.coffeeReward = RitualRewardProgress.unconfirmed,
     this.palmReward = RitualRewardProgress.unconfirmed,
+    this.observedDay,
   });
 
   const DailyRitualAllowance.unconfirmed()
@@ -43,7 +45,8 @@ class DailyRitualAllowance {
       rewardAds = 0,
       rewardCompleted = 0,
       coffeeReward = RitualRewardProgress.unconfirmed,
-      palmReward = RitualRewardProgress.unconfirmed;
+      palmReward = RitualRewardProgress.unconfirmed,
+      observedDay = null;
 
   final bool confirmed;
   final int? coffeeRemaining;
@@ -52,6 +55,26 @@ class DailyRitualAllowance {
   final int rewardCompleted;
   final RitualRewardProgress coffeeReward;
   final RitualRewardProgress palmReward;
+
+  /// Turkey day (device clock) on which this server answer was read. Null
+  /// for a value built in code, which is never treated as stale.
+  final String? observedDay;
+
+  DailyRitualAllowance observedOn(String day) => DailyRitualAllowance(
+    confirmed: confirmed,
+    coffeeRemaining: coffeeRemaining,
+    palmRemaining: palmRemaining,
+    rewardAds: rewardAds,
+    rewardCompleted: rewardCompleted,
+    coffeeReward: coffeeReward,
+    palmReward: palmReward,
+    observedDay: day,
+  );
+
+  /// False once the Turkey day has turned since this answer was read: its
+  /// ads and allowance belong to the previous day.
+  bool isCurrentAt(DateTime now) =>
+      observedDay == null || observedDay == ritualTurkeyDay(now);
 
   bool get rewardsReady => rewardAds <= 0 || rewardCompleted >= rewardAds;
 
@@ -65,9 +88,71 @@ class DailyRitualAllowance {
   }
 }
 
+/// Device clock for the allowance day. Tests replace it.
+@visibleForTesting
+DateTime Function() ritualAllowanceClock = DateTime.now;
+
+/// The server's ritual day: Europe/Istanbul, UTC+3 all year
+/// (`turkeyDayKey` in the backend).
+String ritualTurkeyDay(DateTime at) {
+  final tr = at.toUtc().add(const Duration(hours: 3));
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${tr.year.toString().padLeft(4, '0')}-${two(tr.month)}-${two(tr.day)}';
+}
+
+/// Time left until the next Turkey midnight, when the server opens a new day.
+Duration untilNextRitualDay(DateTime at) {
+  final tr = at.toUtc().add(const Duration(hours: 3));
+  final next = DateTime.utc(tr.year, tr.month, tr.day + 1);
+  return next.difference(tr);
+}
+
+/// Retry after a network failure, so a reconnect is picked up on screen.
+const ritualAllowanceRetryDelay = Duration(seconds: 30);
+
+extension TodayRitualAllowance on AsyncValue<DailyRitualAllowance> {
+  /// The server allowance for the current Turkey day. Null while loading or
+  /// when the held answer was read on an earlier day: an old day's ads never
+  /// open a new reading before the server confirms today.
+  DailyRitualAllowance? get today {
+    final value = asData?.value;
+    if (value == null || !value.isCurrentAt(ritualAllowanceClock())) return null;
+    return value;
+  }
+}
+
+/// Lives for the app process, so it re-reads the server at the next Turkey
+/// midnight, whenever the app returns to the foreground, and shortly after a
+/// network failure. Nothing here spends or writes.
 final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
   ref,
 ) async {
+  final observedAt = ritualAllowanceClock();
+  final midnight = Timer(
+    untilNextRitualDay(observedAt) + const Duration(seconds: 1),
+    ref.invalidateSelf,
+  );
+  ref.onDispose(midnight.cancel);
+  AppLifecycleListener? lifecycle;
+  try {
+    lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  } catch (_) {
+    // No widgets binding (pure Dart use): the midnight timer still runs.
+  }
+  ref.onDispose(() => lifecycle?.dispose());
+  final day = ritualTurkeyDay(observedAt);
+  final result = await _readRitualAllowance(ref);
+  if (result == null) {
+    final retry = Timer(ritualAllowanceRetryDelay, ref.invalidateSelf);
+    ref.onDispose(retry.cancel);
+    return const DailyRitualAllowance.unconfirmed();
+  }
+  return result.observedOn(day);
+});
+
+/// Null only for a network/transport failure (worth a retry). A server
+/// answer that confirms nothing stays unconfirmed without polling.
+Future<DailyRitualAllowance?> _readRitualAllowance(Ref<Object?> ref) async {
   try {
     final token =
         (await ref.read(tokenManagerProvider).getAccessToken())?.trim() ?? '';
@@ -92,10 +177,12 @@ final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
       coffeeReward: _reward(body['rewards'], 'coffee'),
       palmReward: _reward(body['rewards'], 'palm'),
     );
-  } catch (_) {
+  } on FormatException {
     return const DailyRitualAllowance.unconfirmed();
+  } catch (_) {
+    return null;
   }
-});
+}
 
 RitualRewardProgress _reward(Object? rewards, String kind) {
   if (rewards is! Map) return RitualRewardProgress.unconfirmed;
@@ -118,7 +205,7 @@ class DailyRitualAllowanceLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final allowance = ref.watch(dailyRitualAllowanceProvider).asData?.value;
+    final allowance = ref.watch(dailyRitualAllowanceProvider).today;
     return Text(
       _copy(allowance),
       textAlign: TextAlign.center,
@@ -144,8 +231,8 @@ class DailyRitualAllowanceLine extends ConsumerWidget {
               ? 'Bugünkü ücretsiz kahve: $remaining'
               : 'Free coffee reading today: $remaining');
     final renews = turkish
-        ? 'Türkiye saatiyle 03.00’te yenilenir.'
-        : 'Renews at 03:00 Turkey time (00:00 UTC).';
+        ? 'Türkiye saatiyle 00.00’da yenilenir.'
+        : 'Renews at 00:00 Turkey time (21:00 UTC).';
     if (allowance.rewardAds <= 0) return '$label. $renews';
     final reward = kind == 'palm' ? allowance.palmReward : allowance.coffeeReward;
     if (!reward.confirmed) return '$label. $renews';
