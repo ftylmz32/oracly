@@ -61,6 +61,15 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="oracly" android:host="share"/>
             </intent-filter>
+            <!-- Reading-completion pushes set click_action FLUTTER_NOTIFICATION_CLICK
+                 (backend reading-notifications.ts). Without this filter Android cannot
+                 resolve the tap (START_INTENT_NOT_RESOLVED) and nothing opens.
+                 firebase_messaging then delivers the message via getInitialMessage /
+                 onMessageOpenedApp; it only trusts messages it stored itself. -->
+            <intent-filter>
+                <action android:name="FLUTTER_NOTIFICATION_CLICK"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
             <meta-data
                 android:name="flutter_deeplinking_enabled"
                 android:value="true" />
