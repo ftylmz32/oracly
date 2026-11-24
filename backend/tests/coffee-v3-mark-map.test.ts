@@ -618,6 +618,9 @@ describe('V2 dark-path guarantee (V, W)', () => {
       'reading/reading-processor-execute.ts',
       'reading/reading-processor.ts',
       'routes/gem-acceleration.ts',
+      // prod-v13 (2026-11-12): the paid create route validates the same gated
+      // three_view_v3 contract (fortune packs; paid V3 enabled 2026-11-25).
+      'routes/paid-reading-operations.ts',
       'routes/reading-operations.ts',
     ]);
   });

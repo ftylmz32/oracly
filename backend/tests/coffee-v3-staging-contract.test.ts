@@ -517,6 +517,9 @@ describe('LIS1/LIS2 V3 ownership boundaries', () => {
       'reading/reading-processor.ts',
       'reading/reading-worker-route.ts',
       'routes/gem-acceleration.ts',
+      // prod-v13 (2026-11-12): the paid create route validates the same gated
+      // three_view_v3 contract (fortune packs; paid V3 enabled 2026-11-25).
+      'routes/paid-reading-operations.ts',
       'routes/reading-operations.ts',
     ]);
     // V3N1: the internal entry runs the narrative successor, which reuses the

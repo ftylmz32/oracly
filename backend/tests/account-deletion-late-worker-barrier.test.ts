@@ -140,6 +140,12 @@ function storageFake(objects: MemoryStagedObjectStore, adapter: DeletionFirestor
           objects.objects.delete(path);
         },
       }),
+      // GCS Bucket#getFiles({ prefix }) — used since v12 to remove an owner's
+      // speech clips (speech-clips/<owner>/...). Lists exactly like GCS.
+      async getFiles(options: { prefix?: string } = {}) {
+        const prefix = options.prefix ?? '';
+        return [[...objects.objects.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name }))];
+      },
     }),
   };
 }
