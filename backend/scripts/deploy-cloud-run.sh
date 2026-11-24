@@ -147,6 +147,25 @@ if gcloud run services describe "$SERVICE" \
   SERVICE_EXISTS=true
 fi
 
+# Store reviewer access (Google Play "App access") must stay ON in every
+# release (prod-v11 shipped with it off). Optional: REVIEW_ACCESS_CODE_HASHES
+# (comma-separated SHA-256 of canonical codes — hashes only, never a code)
+# is added with REVIEW_ACCESS_ENABLED=true and a 30-day sliding window.
+REVIEW_SET_ARGS=()
+if [[ -n "${REVIEW_ACCESS_CODE_HASHES:-}" ]]; then
+  [[ "$REVIEW_ACCESS_CODE_HASHES" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] \
+    || fail "REVIEW_ACCESS_CODE_HASHES must be comma-separated 64-hex hashes (never the code)"
+  ENV_UPDATES+="@REVIEW_ACCESS_ENABLED=true@REVIEW_ACCESS_TTL_DAYS=30@REVIEW_ACCESS_CODE_HASHES=${REVIEW_ACCESS_CODE_HASHES}"
+  REVIEW_SET_ARGS=(--set=REVIEW_ACCESS_ENABLED=true --set=REVIEW_ACCESS_TTL_DAYS=30 "--set=REVIEW_ACCESS_CODE_HASHES=${REVIEW_ACCESS_CODE_HASHES}")
+fi
+command -v node >/dev/null || fail "node missing (review access release gate)"
+if [[ "$SERVICE_EXISTS" == "true" ]]; then
+  echo "Review access release gate (env the new revision will inherit)…"
+  gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
+    | node "$BACKEND_DIR/scripts/check-review-access-release.mjs" "${REVIEW_SET_ARGS[@]}" \
+    || fail "review access would be OFF in this release (see above); nothing was deployed"
+fi
+
 DEPLOY_ARGS=(
   --project="$PROJECT_ID"
   --region="$REGION"
@@ -190,6 +209,11 @@ else
   gcloud run deploy "$SERVICE" "${DEPLOY_ARGS[@]}"
 fi
 
+echo "Review access release gate (the revision just created)…"
+LATEST_REVISION="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.latestCreatedRevisionName)')"
+gcloud run revisions describe "$LATEST_REVISION" --project="$PROJECT_ID" --region="$REGION" --format=json \
+  | node "$BACKEND_DIR/scripts/check-review-access-release.mjs" \
+  || fail "revision $LATEST_REVISION has review access OFF: do NOT move traffic to it"
 echo "Deploy finished. Verify /health and /ready (runbook)."
 echo "Note: a tagged revision at 0% traffic remains reachable via its tag URL."
 echo "Rollback:"

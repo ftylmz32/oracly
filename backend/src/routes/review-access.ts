@@ -103,6 +103,15 @@ export async function registerReviewAccessRoutes(
   );
   const repository = resolveReviewAccessRepository(config, options.repository);
   const clock = options.clock ?? systemClock();
+  // Store review must never be silently off in a live release (prod-v11..v13
+  // were): one loud, alertable line at start-up. Config values only, no code.
+  if (isLocked(config) && (!config.reviewAccessEnabled || config.reviewAccessCodeHashes.length === 0)) {
+    app.log.error({
+      event: 'review_access_off_in_release',
+      reviewAccessEnabled: config.reviewAccessEnabled,
+      configuredCodeHashes: config.reviewAccessCodeHashes.length,
+    }, 'review access is OFF: Google Play / App Store reviewers cannot activate their code');
+  }
 
   app.post<{ Body: ActivateBody }>(
     '/v1/review-access/activate',
