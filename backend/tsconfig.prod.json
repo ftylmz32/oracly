@@ -4,12 +4,5 @@
     "sourceMap": false,
     "declaration": false,
     "declarationMap": false
-  },
-  "exclude": [
-    "tests",
-    "dist",
-    "node_modules",
-    "src/local-qa-entry.ts",
-    "src/billing/fortune-pack-qa-verifier.ts"
-  ]
+  }
 }

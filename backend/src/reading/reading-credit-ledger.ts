@@ -10,6 +10,8 @@
  * Refund returns the same credit to available. A consumed credit stays spent.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
+import { parseStoredRecord, toStoredDocument, type ReadingOperationRecord } from './operation-model.js';
 import type {
   FirestoreDocRefLike,
   FirestoreLike,
@@ -279,6 +281,51 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
       return { ok: true, creditId };
     }
     return { ok: false, reason: credit.state };
+  }
+
+  /** One transaction commits the reading outcome and the existing bound credit.
+   * No client field or product price can select a paid operation. */
+  async settleOperation(
+    input: { ownerUserId: string; operationId: string },
+    apply: (current: ReadingOperationRecord) => ReadingOperationRecord,
+    disposition: 'consume' | 'refund' | 'hold',
+  ): Promise<ReadingOperationRecord | null> {
+    const now = toEpochMs(this.clock.now());
+    return this.firestore.runTransaction(async (tx) => {
+      await assertNoDeletionBarrier(tx, this.firestore, input.ownerUserId);
+      const opRef = this.firestore.collection('readingOperations').doc(input.operationId);
+      const opSnap = await tx.get(opRef);
+      const current = parseStoredRecord(opSnap.data());
+      if (!current || current.ownerUserId !== input.ownerUserId) throw new ReadingCreditUnavailableError();
+      const loaded = await this.loadBound(tx, input.ownerUserId, input.operationId);
+      if (!loaded) return null; // Free, or an already-refunded failed operation.
+      const next = apply(current); // Validates the SAME operation version as the credit write.
+      const result = (await tx.get(this.firestore.collection('readingOperationResults').doc(input.operationId))).data();
+      if (disposition === 'consume' && (!result || result.ownerUserId !== input.ownerUserId ||
+          result.operationId !== input.operationId || result.readingType !== current.readingType ||
+          result.resultId !== next.resultId)) throw new ReadingCreditUnavailableError();
+      // A delayed failure/cancel cannot refund a result that was already persisted.
+      if (disposition === 'refund' && result) throw new ReadingCreditUnavailableError();
+      const state = loaded.credit.state;
+      if (disposition === 'refund') {
+        if (state !== 'reserved') throw new ReadingCreditUnavailableError();
+        await this.writeAvailable(tx, loaded, input.ownerUserId, now, 'refund');
+      } else if (disposition === 'hold') {
+        if (state !== 'reserved' && state !== 'held_unknown') throw new ReadingCreditUnavailableError();
+        if (state === 'reserved') {
+          tx.set(loaded.creditRef, { ...loaded.credit, state: 'held_unknown', updatedAtMs: now });
+          this.audit(tx, { ...input, creditId: loaded.credit.creditId, action: 'hold_unknown', atMs: now });
+        }
+      } else {
+        if (state !== 'reserved' && state !== 'consumed') throw new ReadingCreditUnavailableError();
+        if (state === 'reserved') {
+          tx.set(loaded.creditRef, { ...loaded.credit, state: 'consumed', updatedAtMs: now });
+          this.audit(tx, { ...input, creditId: loaded.credit.creditId, action: 'consume', atMs: now });
+        }
+      }
+      tx.set(opRef, { ...opSnap.data(), ...toStoredDocument(next) });
+      return next;
+    });
   }
 
   async consume(input: { ownerUserId: string; operationId: string }): Promise<void> {

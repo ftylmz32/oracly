@@ -136,6 +136,24 @@ export type AppConfig = {
   reviewAccessCodeHash: string | null;
   reviewAccessRateLimitMax: number;
   reviewAccessRateLimitWindowMs: number;
+  /** Read-only status checks per identity per window (separate bucket). */
+  reviewAccessStatusRateLimitMax: number;
+  /**
+   * Hard kill switch for reviewer access (REVIEW_ACCESS_ENABLED). Default
+   * OFF: no grant is issued and no stored grant opens Premium unless an
+   * operator explicitly enables it for a review window.
+   */
+  reviewAccessEnabled: boolean;
+  /** All configured single-account code hashes (legacy hash included). */
+  reviewAccessCodeHashes: string[];
+  /** Grant lifetime; clamped to 1–30 days (REVIEW_ACCESS_TTL_DAYS, default 14). */
+  reviewAccessTtlMs: number;
+  /** Wrong codes per identity before lockout (default 5). */
+  reviewAccessMaxFailures: number;
+  /** Lockout after too many wrong codes (REVIEW_ACCESS_LOCKOUT_HOURS, default 24). */
+  reviewAccessLockoutMs: number;
+  /** Wrong codes across ALL identities per hour before activation pauses. */
+  reviewAccessGlobalMaxFailuresPerHour: number;
   /**
    * True in production/staging (always), or when explicitly opted into for
    * local Firestore integration testing. When true, purchase-token binding
@@ -168,6 +186,13 @@ export type AppConfig = {
   aiDailySpendCapMicros: number | null;
   /** When true, every AI reservation is refused before the provider. */
   aiSpendKillSwitch: boolean;
+  /**
+   * Deep Tarot access (DEEP_TAROT_ACCESS_MODE): legacy_gems (default — the
+   * pre-2026-11-10 Gem price, unchanged for current users), migration_pause
+   * (Gem → pass snapshot window), premium_or_pass (final). Unknown values
+   * fall back to legacy_gems, never to an open gate.
+   */
+  deepTarotAccessMode: 'legacy_gems' | 'migration_pause' | 'premium_or_pass';
   readingTaskServiceAccount: string | null;
   /**
    * Candidate-only diagnostic: stop the durable worker after staged GCS
@@ -235,8 +260,6 @@ export type AppConfig = {
    * This flag does not set a price and does not close the free routes.
    */
   paidReadingCreditsRequired: boolean;
-  /** Completed rewarded views required before a daily free reading. 0–6. */
-  freeReadingRewardAds: number;
   paidFortuneDailyBudgetUsdMicros: number | null;
   paidFortuneCallReserveUsdMicros: number | null;
   fortuneCohortCutoffAtMs: number | null;
@@ -252,12 +275,8 @@ export type AppConfig = {
   fortunePacksListed: boolean;
   playRtdnAudience: string | null;
   playRtdnPushServiceAccount: string | null;
-  billingAckQueue: string | null;
-  billingAckTargetUrl: string | null;
-  billingAckAudience: string | null;
-  billingAckServiceAccount: string | null;
-  billingAckLocation: string;
 };
+
 
 const DEFAULT_ALLOWED = ['gpt-4o', 'gpt-4o-mini'];
 
@@ -494,6 +513,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       86_400_000,
     ),
     reviewAccessCodeHash: normalizeHash(env.REVIEW_ACCESS_CODE_HASH),
+    reviewAccessEnabled: parseBool(env.REVIEW_ACCESS_ENABLED, false),
+    reviewAccessStatusRateLimitMax: clampInt(
+      env.REVIEW_ACCESS_STATUS_RATE_LIMIT_MAX,
+      60,
+      1,
+      600,
+    ),
+    reviewAccessCodeHashes: parseReviewCodeHashes(
+      env.REVIEW_ACCESS_CODE_HASHES,
+      env.REVIEW_ACCESS_CODE_HASH,
+    ),
+    reviewAccessTtlMs: clampInt(env.REVIEW_ACCESS_TTL_DAYS, 14, 1, 30) * 86_400_000,
+    reviewAccessMaxFailures: clampInt(env.REVIEW_ACCESS_MAX_FAILURES, 5, 1, 20),
+    reviewAccessLockoutMs:
+      clampInt(env.REVIEW_ACCESS_LOCKOUT_HOURS, 24, 1, 168) * 3_600_000,
+    reviewAccessGlobalMaxFailuresPerHour: clampInt(
+      env.REVIEW_ACCESS_GLOBAL_MAX_FAILURES_PER_HOUR,
+      30,
+      5,
+      1000,
+    ),
     reviewAccessRateLimitMax: clampInt(
       env.REVIEW_ACCESS_RATE_LIMIT_MAX,
       8,
@@ -522,6 +562,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     aiDailySpendCapMicros:
       parseUsdMicros(env.AI_DAILY_SPEND_CAP_USD) ?? (locked ? 5_000_000 : null),
     aiSpendKillSwitch: parseBool(env.AI_SPEND_KILL_SWITCH, false),
+    deepTarotAccessMode: parseDeepTarotAccessMode(env.DEEP_TAROT_ACCESS_MODE),
     readingTaskServiceAccount:
       nonEmpty(env.READING_TASK_SERVICE_ACCOUNT),
     readingWorkerStopAfterStaged: parseBool(
@@ -539,7 +580,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     readingTrialEnabled: parseBool(env.ORACLY_READING_TRIAL_ENABLED, false),
     readingBillingQa,
     paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
-    freeReadingRewardAds: clampInt(env.ORACLY_FREE_READING_REWARD_ADS, 0, 0, 6),
     paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),
     paidFortuneCallReserveUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_CALL_RESERVE_USD),
     fortuneCohortCutoffAtMs: parseUtcCutoff(env.ORACLY_FORTUNE_COHORT_CUTOFF_AT),
@@ -555,13 +595,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fortunePacksListed: parseBool(env.ORACLY_FORTUNE_PACKS_LISTED, false),
     playRtdnAudience: nonEmpty(env.ORACLY_PLAY_RTDN_AUDIENCE),
     playRtdnPushServiceAccount: nonEmpty(env.ORACLY_PLAY_RTDN_PUSH_SERVICE_ACCOUNT),
-    billingAckQueue: nonEmpty(env.ORACLY_BILLING_ACK_QUEUE),
-    billingAckTargetUrl: nonEmpty(env.ORACLY_BILLING_ACK_TARGET_URL),
-    billingAckAudience: nonEmpty(env.ORACLY_BILLING_ACK_AUDIENCE),
-    billingAckServiceAccount: nonEmpty(env.ORACLY_BILLING_ACK_SERVICE_ACCOUNT),
-    billingAckLocation: nonEmpty(env.ORACLY_BILLING_ACK_LOCATION) ?? 'europe-west1',
   };
 }
+
 
 /** A positive integer (milliseconds), or null when unset/invalid. Never
  * honored in production/staging — see `readingWaitOverrideMs` above. */
@@ -571,6 +607,28 @@ function positiveIntOrNull(value: string | undefined): number | null {
 }
 
 /** Lowercased 64-hex-char SHA-256 digest, or null when unset/malformed. */
+function parseDeepTarotAccessMode(
+  value: string | undefined,
+): 'legacy_gems' | 'migration_pause' | 'premium_or_pass' {
+  const v = (value ?? '').trim().toLowerCase();
+  if (v === 'premium_or_pass' || v === 'migration_pause') return v;
+  return 'legacy_gems';
+}
+
+function parseReviewCodeHashes(
+  list: string | undefined,
+  legacy: string | undefined,
+): string[] {
+  const out = new Set<string>();
+  for (const raw of (list ?? '').split(',')) {
+    const hash = normalizeHash(raw);
+    if (hash) out.add(hash);
+  }
+  const single = normalizeHash(legacy);
+  if (single) out.add(single);
+  return [...out];
+}
+
 function normalizeHash(value: string | undefined): string | null {
   const trimmed = nonEmpty(value)?.toLowerCase() ?? null;
   if (!trimmed) return null;

@@ -24,9 +24,53 @@ import {
   admitRitualQuota,
   type RitualHold,
 } from './ritual-daily-quota.js';
-import { failRitualQuota, finishRitualQuota } from './ritual-daily-quota-settle.js';
-import { spendReservationScope } from '../ai/spend-context.js';
+import {
+  failRitualQuota,
+  finishRitualQuota,
+  releaseRitualQuotaForOperation,
+} from './ritual-daily-quota-settle.js';
+import { READING_SPEND_WAIT_BUDGET_MS, spendReservationScope, spendWaitAllowance } from '../ai/spend-context.js';
 import { ErrorCode, ProxyError } from '../errors.js';
+import { ReadingOperationError } from './operation-service.js';
+
+const SAFE_DIAGNOSTIC = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** Only short machine codes reach logs; never prose, observations or user text. */
+function safeDiagnostic(value: unknown): string | undefined {
+  return typeof value === 'string' && SAFE_DIAGNOSTIC.test(value) ? value : undefined;
+}
+
+/**
+ * A completed provider pipeline whose output was refused by the existing
+ * quality / contract gates. The provider DID answer, so this is definitive:
+ * retrying could only mean a second paid call, which this worker never makes.
+ */
+function isDefinitiveOutputRejection(error: unknown): error is ProxyError {
+  return error instanceof ProxyError &&
+    (error.code === ErrorCode.qualityUnavailable || error.code === ErrorCode.invalidResponse);
+}
+
+/**
+ * Server record only: a reserved fortune credit bound to THIS operation,
+ * owner and reading type (ReadingFlow.usesPaidCredit). No request field can
+ * make an operation paid. An inconsistent binding is treated as not paid,
+ * so the free daily policy still applies (fail closed).
+ */
+async function resolvePaidCredit(
+  flow: ReadingFlow,
+  operation: ClaimedOp,
+  log: WorkerStageLogger,
+): Promise<boolean> {
+  try {
+    return await flow.usesPaidCredit(operation.ownerUserId, operation.operationId);
+  } catch (error) {
+    if (error instanceof ReadingOperationError && error.code === 'credit_required') {
+      log.info({ event: 'paid_credit_unverified', operationId: operation.operationId, feature: operation.readingType });
+      return false;
+    }
+    throw error;
+  }
+}
 
 type ClaimedOp = {
   operationId: string;
@@ -214,20 +258,40 @@ export async function executeClaimedReading(input: {
         input.stagedImages.delete({ ownerUserId: operation.ownerUserId, operationId });
     }
 
+    // Resolved before any provider-stage claim: a transient read failure here
+    // is an ordinary retry that can never strand an in-flight checkpoint.
+    const paidCredit = await resolvePaidCredit(input.flow, operation, log);
     logWorkerStage(log, 'provider_started', { operationId, feature });
     logWorkerStage(log, 'validation_started', { operationId, feature });
     let data: Record<string, unknown>;
     let generationTrace = input.generationTrace;
     let ritualHold: RitualHold | null = null;
+    // Returns a free-reading hold an earlier delivery took but never settled.
+    const releaseEarlierRitualHold = async () => {
+      if (paidCredit || !input.ritualQuota?.store) return;
+      await releaseRitualQuotaForOperation(input.ritualQuota.store, operation.ownerUserId, feature, operationId);
+    };
     try {
       const checkpoint = input.providerStages
         ? await input.providerStages.claimAttempt(operationId, operation.ownerUserId, input.generationTrace)
         : undefined;
       generationTrace = checkpoint?.generationTrace ?? generationTrace;
       if (checkpoint?.state === 'provider_outcome_unknown') {
-        log.error({ event: 'provider_outcome_unknown', operationId, feature, attemptId: checkpoint.attemptId });
+        log.error({ event: 'provider_outcome_unknown', operationId, feature, attemptId: checkpoint.attemptId, paidCredit });
         // Conservative release policy: ambiguity is terminal for this logical
-        // operation. failFinal invokes the existing authoritative Gem refund.
+        // operation and NEVER starts a second provider call. failFinal owns
+        // the authoritative credit / Gem refund; the free daily hold the
+        // first delivery took is returned too (the user received nothing).
+        await releaseEarlierRitualHold();
+        await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' });
+        await cleanupAfterSuccess();
+        return 'failed';
+      }
+      if (checkpoint?.state === 'rejected_terminal') {
+        // Replay of a definitive output rejection whose terminal write did not
+        // finish: settle it the same way, no provider call.
+        log.info({ event: 'provider_rejected_terminal_replayed', operationId, feature, errorCode: safeDiagnostic(checkpoint.providerErrorCode) });
+        await releaseEarlierRitualHold();
         await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' });
         await cleanupAfterSuccess();
         return 'failed';
@@ -236,7 +300,13 @@ export async function executeClaimedReading(input: {
         data = checkpoint.output;
       } else {
         if (checkpoint && !checkpoint.initiate) throw new Error('provider_stage_not_initiable');
-        const ritual = input.ritualQuota
+        // A server-reserved paid credit pays for this reading: the FREE daily
+        // ritual quota is neither checked nor charged. Free operations keep
+        // the existing policy unchanged.
+        if (paidCredit) {
+          log.info({ event: 'ritual_quota_skipped_paid_credit', operationId, feature });
+        }
+        const ritual = input.ritualQuota && !paidCredit
           ? await admitRitualQuota({
               config: input.ritualQuota.config,
               store: input.ritualQuota.store,
@@ -264,18 +334,21 @@ export async function executeClaimedReading(input: {
             : ritual.body) as Record<string, unknown>;
         } else if (isCoffeeV3) {
           // Internal entry only; the public AI request shape can never select V3.
-          data = await spendReservationScope.run(`reading-operation:${operationId}:coffee-v3`, () => {
-            if (!input.ai.coffeeV3) throw new Error('coffee_v3_entry_unavailable');
-            return input.ai.coffeeV3({
-              operationId,
-              identity: operation.ownerUserId,
-              language: operation.language,
-              intention: operation.coffeeIntention!,
-              parentKey: `reading-operation:${operationId}`,
-            });
-          });
+          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () =>
+            spendReservationScope.run(`reading-operation:${operationId}:coffee-v3`, () => {
+              if (!input.ai.coffeeV3) throw new Error('coffee_v3_entry_unavailable');
+              return input.ai.coffeeV3({
+                operationId,
+                identity: operation.ownerUserId,
+                language: operation.language,
+                intention: operation.coffeeIntention!,
+                parentKey: `reading-operation:${operationId}`,
+              });
+            }));
         } else {
-          data = await input.ai.handle(
+          // One shared allowance for this reading's observer / writer / repair:
+          // wait only for other requests' OPEN reservations, never past it.
+          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () => input.ai.handle(
           {
             operation: `${operation.readingType}_analysis`,
             payload: providerPayload,
@@ -286,7 +359,7 @@ export async function executeClaimedReading(input: {
             identity: operation.ownerUserId,
             parentKey: `reading-operation:${operationId}`,
           },
-          );
+          ));
         }
         await input.providerStages?.markCompleted(operationId, operation.ownerUserId, data);
       }
@@ -308,6 +381,33 @@ export async function executeClaimedReading(input: {
         // retake is a NEW operation.
         log.info({ event: 'coffee_v3_terminal_failure', operationId, feature, failureCode: error.failureCode, reason: error.reason });
         await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: error.failureCode });
+        await cleanupAfterSuccess();
+        return 'failed';
+      }
+      if (isDefinitiveOutputRejection(error)) {
+        // The pipeline finished and its existing gates refused the output.
+        // Recorded as rejected_terminal FIRST so no later delivery can start
+        // a second paid call; then the free hold is returned and failFinal
+        // refunds the paid credit / Gems exactly as before. Gates and
+        // thresholds are unchanged — only the outcome is now honest and fast.
+        log.error({
+          event: 'reading_output_rejected',
+          operationId,
+          feature,
+          errorCode: error.code,
+          bindFailure: safeDiagnostic(error.details?.bindFailure),
+          stage: safeDiagnostic(error.details?.stage),
+          paidCredit,
+        });
+        await input.providerStages?.markRejected(operationId, operation.ownerUserId, {
+          retryable: false,
+          providerErrorCode: error.code,
+        });
+        if (ritualHold && input.ritualQuota?.store) {
+          await failRitualQuota(input.ritualQuota.store, operation.ownerUserId, ritualHold);
+          ritualHold = null;
+        }
+        await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' });
         await cleanupAfterSuccess();
         return 'failed';
       }

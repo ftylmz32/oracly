@@ -42,9 +42,12 @@ import {
   failPaidTarot,
   finishPaidTarot,
   tarotBillingActive,
+  usableTarotEnvelope,
   type TarotHold,
 } from '../reading/tarot-billing-gate.js';
-import { isPaidTarot } from '../reading/tarot-billing-id.js';
+import { isPaidTarot, parseTarotBillingId } from '../reading/tarot-billing-id.js';
+import { admitDeepTarot, type DeepTarotPassHold } from '../reading/tarot-premium-gate.js';
+import type { DeepTarotPassLedger } from '../reading/deep-tarot-passes.js';
 import {
   admitFreeTextQuota,
   failFreeTextQuota,
@@ -59,6 +62,7 @@ import {
   failRitualQuota,
   finishRitualQuota,
 } from '../reading/ritual-daily-quota-settle.js';
+import { findAccountDeletedError } from '../account/deletion-barrier.js';
 import { denySoulmateWithoutPremium } from '../reading/soulmate-ai-route-gate.js';
 import type { SoulmateEntitlementGuard } from '../reading/soulmate-entitlement-guard.js';
 import { admitLunaText, type LunaFreeHold } from '../reading/luna-premium-gate.js';
@@ -67,8 +71,11 @@ import {
   authorizeSpeech,
   issueSpeechGrant,
   speechGrantIdFromBody,
+  speechGrantRef,
   speechSignature,
 } from '../reading/luna-speech-gate.js';
+import { discardUnrecordedClip } from '../reading/luna-speech-discard.js';
+import { previewRecordExpiresAtMs } from '../reading/speech-retention.js';
 import { speechClipPath, speechStoreReady, writeSpeechClip } from '../reading/luna-speech-clip.js';
 import { PREVIEW_DAY_MAX, previewRef } from '../reading/luna-speech-preview.js';
 import {
@@ -88,6 +95,8 @@ export type AiRouteOptions = {
   responseReplayRepository?: ResponseReplayRepository;
   gemLedger?: GemLedger;
   gemStore?: FirestoreLike;
+  /** Server-held Deep Tarot passes (Gem → pass migration). */
+  deepTarotPasses?: DeepTarotPassLedger;
   clock?: ServerClock;
   soulmateEntitlement?: SoulmateEntitlementGuard;
   freeTextQuotaStore?: FirestoreLike;
@@ -166,6 +175,7 @@ export async function registerAiRoutes(
       const started = Date.now();
       const requestId = request.requestId;
       let tarotHold: TarotHold | null = null;
+      let passHold: DeepTarotPassHold | null = null;
       let quotaHold: FreeTextHold | null = null;
       let ritualHold: RitualHold | null = null;
       let lunaHold: LunaFreeHold | null = null;
@@ -228,6 +238,32 @@ export async function registerAiRoutes(
         if (soulmateDenied) {
           return reply.code(soulmateDenied.status).send(soulmateDenied.body);
         }
+        // Deep Tarot access by server mode (tarot-premium-gate): Premium, a
+        // reserved server-held pass, or — in legacy_gems — the Gem price
+        // below. Decided before any quota, replay or provider work.
+        const deepTarot = await admitDeepTarot({
+          validated,
+          identity,
+          idempotencyKey: idemKey,
+          config,
+          guard: options.soulmateEntitlement,
+          passes: options.deepTarotPasses,
+          nowMs: toEpochMs(clock.now()),
+        });
+        if (deepTarot.action === 'reply') {
+          return reply.code(deepTarot.status).send(deepTarot.body);
+        }
+        passHold = deepTarot.action === 'pass' ? deepTarot.hold : null;
+        const legacyGems = deepTarot.action === 'legacy';
+        // A request that stops before any provider work (duplicate, in
+        // progress, too expensive, replay hit) gives a FRESH hold back now.
+        const releaseFreshPass = async () => {
+          if (passHold?.fresh && options.deepTarotPasses) {
+            const hold = passHold;
+            passHold = null;
+            await options.deepTarotPasses.release(identity, hold.opKey, null, toEpochMs(clock.now()));
+          }
+        };
         const luna = await admitLunaText({
           config,
           store: options.lunaAccessStore,
@@ -310,10 +346,14 @@ export async function registerAiRoutes(
             await failRitualQuota(ritualStore, identity, hold);
           }
           await settleLuna(false);
+          await releaseFreshPass();
         };
         // Dream: a completed response replays only for the same semantic
         // request (language, narrative, symbols, emotions, memory).
-        const billingOn = tarotBillingActive(config, gemLedger, gemStore);
+        // Gem billing for Deep Tarot is retired (Premium gate above), so a
+        // deep spread takes the SAME replay / duplicate protection as any
+        // other request; no Gem hold or debit is ever created here.
+        const billingOn = legacyGems && tarotBillingActive(config, gemLedger, gemStore);
         const replayKey =
           idemKey && validated.operation === 'dream_analysis'
             ? dreamReplayKey(idemKey, fingerprint)
@@ -323,6 +363,7 @@ export async function registerAiRoutes(
           const claim = await replay.claim(identity, replayKey);
           if (claim.kind === 'completed') {
             await settleLuna(true);
+            await releaseFreshPass();
             if (quotaHold && quotaStore) {
               await finishFreeTextQuota(quotaStore, identity, quotaHold, claim.entry.body);
             }
@@ -340,7 +381,14 @@ export async function registerAiRoutes(
           producerKey = replayKey;
           producerAttempt = claim.attemptId;
         }
+        // Only a Deep Tarot NARRATIVE ATTEMPT 2 (`<op>:nv2:a2`) is exempt from
+        // the content-duplicate window: it legitimately repeats attempt 1's
+        // content after a failure (formerly covered by the Gem hold). An exact
+        // repeat is still guarded; per-key replay protection applies to all.
+        const narrativeRetry =
+          isPaidTarot(validated) && parseTarotBillingId(idemKey)?.attempt === 2;
         if (
+          !narrativeRetry &&
           !(billingOn && isPaidTarot(validated)) &&
           await rejectDuplicate(request, reply, validated.operation, duplicateFingerprint)
         ) {
@@ -351,21 +399,26 @@ export async function registerAiRoutes(
           await releaseUnusedQuota();
           return;
         }
-        const admission = await admitPaidTarot({
-          config,
-          ledger: gemLedger,
-          store: gemStore,
-          clock,
-          validated,
-          identity,
-          idemKey,
-          fingerprint,
-        });
-        if (admission.action === 'reply') {
-          await releaseUnusedQuota();
-          return reply.code(admission.status).send(admission.payload);
+        // legacy_gems: the pre-2026-11-10 Gem admission, unchanged. Other
+        // modes never create a Gem hold (finish/fail below stay no-ops).
+        tarotHold = null;
+        if (legacyGems) {
+          const admission = await admitPaidTarot({
+            config,
+            ledger: gemLedger,
+            store: gemStore,
+            clock,
+            validated,
+            identity,
+            idemKey,
+            fingerprint,
+          });
+          if (admission.action === 'reply') {
+            await releaseUnusedQuota();
+            return reply.code(admission.status).send(admission.payload);
+          }
+          tarotHold = admission.action === 'hold' ? admission.hold : null;
         }
-        tarotHold = admission.action === 'hold' ? admission.hold : null;
         const modelHint = asRecord(request.body)?.model;
         const payload = asRecord(asRecord(request.body)?.payload);
         const imagePayloadPresent =
@@ -400,6 +453,7 @@ export async function registerAiRoutes(
                 toEpochMs(clock.now()),
                 options.speechObjectStore,
                 PREVIEW_DAY_MAX,
+                previewRecordExpiresAtMs(toEpochMs(clock.now())),
               )
             : await claimSpeech(
                 speechStore,
@@ -462,22 +516,33 @@ export async function registerAiRoutes(
               await releaseUnusedQuota();
               return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
             }
-            if (spokenTurn.preview) {
-              await finishSpeechDoc(
-                speechStore,
-                previewRef(speechStore, spokenTurn.grantId),
+            const clipRef = spokenTurn.preview
+              ? previewRef(speechStore, spokenTurn.grantId)
+              : speechGrantRef(speechStore, spokenTurn.grantId);
+            try {
+              if (spokenTurn.preview) {
+                await finishSpeechDoc(speechStore, clipRef, identity, spokenTurn.signature, clipPath);
+              } else {
+                await finishSpeech(
+                  speechStore,
+                  spokenTurn.grantId,
+                  identity,
+                  spokenTurn.signature,
+                  clipPath,
+                );
+              }
+            } catch (finishError) {
+              // Aşama 4C: the clip is written but not recorded — do not leave
+              // an orphan (always removed when the account is being deleted).
+              await discardUnrecordedClip({
+                objects,
+                ref: clipRef,
                 identity,
-                spokenTurn.signature,
+                signature: spokenTurn.signature,
                 clipPath,
-              );
-            } else {
-              await finishSpeech(
-                speechStore,
-                spokenTurn.grantId,
-                identity,
-                spokenTurn.signature,
-                clipPath,
-              );
+                accountDeleted: findAccountDeletedError(finishError) !== null,
+              });
+              throw finishError;
             }
           } else if (spokenTurn.preview) {
             await releaseSpeechDoc(
@@ -498,19 +563,31 @@ export async function registerAiRoutes(
           const data = asRecord(asRecord(result.body)?.data);
           const text = data?.text;
           if (data && typeof text === 'string' && text.trim()) {
-            data.speechGrant = await issueSpeechGrant({
+            const speechGrant = await issueSpeechGrant({
               store: speechStore,
               clock,
               identity,
               kind: validated.operation === 'oracle' ? 'oracle' : 'luna',
               text,
             });
+            if (speechGrant) data.speechGrant = speechGrant;
           }
         }
         if (tarotHold && gemStore) {
           const done = await finishPaidTarot(gemStore, clock, gemLedger ?? null, tarotHold, result.body);
           tarotHold = null;
           if (!done.deliver) return reply.code(done.status).send(done.payload);
+        }
+        if (passHold && options.deepTarotPasses) {
+          // A usable reading uses the pass exactly once; an empty/invalid
+          // envelope returns it (final attempt) or keeps it for attempt 2.
+          const hold = passHold;
+          passHold = null;
+          if (usableTarotEnvelope(result.body)) {
+            await options.deepTarotPasses.consume(identity, hold.opKey, toEpochMs(clock.now()));
+          } else {
+            await options.deepTarotPasses.release(identity, hold.opKey, hold.attempt, toEpochMs(clock.now()));
+          }
         }
         if (replayKey && replayAttempt) await replay.complete(identity, replayKey, replayAttempt, {
           status: result.status, body: result.body, contentType: 'application/json',
@@ -607,7 +684,24 @@ export async function registerAiRoutes(
             // The hold stays open. The same operation id resumes it.
           }
         }
-        const proxy = error instanceof ProxyError ? error : null;
+        if (passHold && options.deepTarotPasses) {
+          const hold = passHold;
+          passHold = null;
+          try {
+            await options.deepTarotPasses.release(
+              request.identityKey ?? 'anon',
+              hold.opKey,
+              hold.attempt,
+              toEpochMs(clock.now()),
+            );
+          } catch {
+            // The hold is released lazily after the operation window.
+          }
+        }
+        // A deleted (or being deleted) account: the quota / speech writers refused it.
+        const proxy = error instanceof ProxyError
+          ? error
+          : findAccountDeletedError(error) ? new ProxyError(ErrorCode.unauthorized, 401) : null;
         const code = proxy?.code ?? ErrorCode.internalError;
         const status = proxy?.httpStatus ?? 200;
         const payload = asRecord(asRecord(request.body)?.payload);

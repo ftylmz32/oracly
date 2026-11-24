@@ -16,6 +16,10 @@ import { Firestore } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import { systemClock, type ServerClock } from './clock.js';
+import { ReviewAccessRepository } from '../review/review-access-repository.js';
+import { DeepTarotPassLedger } from './deep-tarot-passes.js';
+import { ReviewAwarePremiumGuard } from '../review/review-aware-premium-guard.js';
+import { reviewAccessPolicy } from '../routes/review-access.js';
 import { provisionalGemCostPolicy } from './gem-cost-policy.js';
 import { GemLedger } from './gem-ledger.js';
 import { ReadingEntitlementLedger } from './reading-entitlement-ledger.js';
@@ -85,7 +89,12 @@ export type ProductionReadingWiring = {
   providerStages: ProviderStageRepository | null;
   soulmateInputs: ReadingOperationInputService;
   soulmatePortraits: SoulmatePortraitStore;
+  /** Purchase binding OR server-held review grant — every Premium gate. */
   soulmateEntitlement: SoulmateEntitlementGuard;
+  /** Durable reviewer-access store (null → review access stays closed). */
+  reviewAccess: ReviewAccessRepository | null;
+  /** Deep Tarot passes (null → non-members are refused; never opened). */
+  deepTarotPasses: DeepTarotPassLedger | null;
   /** Present only when paid credits are required and Firestore exists. */
   fortuneLedger: FirestoreReadingCreditLedger | null;
 };
@@ -163,7 +172,7 @@ export function createProductionReadingWiring(
     : null;
   const readingEntitlements = firestore ? new ReadingEntitlementLedger(firestore) : null;
   const readingFlow = firestore
-    ? new ReadingFlow(firestore, clock, operations, gemLedger, readingEntitlements)
+    ? new ReadingFlow(firestore, clock, operations, gemLedger, readingEntitlements, fortuneLedger)
     : null;
   const results = firestore ? new ReadingResultRepository(firestore) : null;
   const providerStages = firestore ? new FirestoreProviderStageRepository(firestore) : null;
@@ -179,9 +188,19 @@ export function createProductionReadingWiring(
   const soulmatePortraits: SoulmatePortraitStore = firestore
     ? new GcsSoulmatePortraitStore(stagedObjectStore, firestore)
     : new FailClosedSoulmatePortraitStore();
-  const soulmateEntitlement = createSoulmateEntitlementGuard(
+  const purchaseEntitlement = createSoulmateEntitlementGuard(
     config,
     () => new Firestore({ projectId: config.firebaseProjectId!, databaseId: config.firestoreDatabaseId }),
+  );
+  const reviewAccess = firestore
+    ? new ReviewAccessRepository(firestore, reviewAccessPolicy(config))
+    : null;
+  const deepTarotPasses = firestore ? new DeepTarotPassLedger(firestore) : null;
+  const soulmateEntitlement = new ReviewAwarePremiumGuard(
+    purchaseEntitlement,
+    reviewAccess,
+    config,
+    clock,
   );
   return {
     clock,
@@ -203,6 +222,8 @@ export function createProductionReadingWiring(
     soulmateInputs,
     soulmatePortraits,
     soulmateEntitlement,
+    reviewAccess,
+    deepTarotPasses,
     fortuneLedger,
   };
 }

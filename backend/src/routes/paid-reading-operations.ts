@@ -55,7 +55,7 @@ export async function registerPaidReadingOperationRoute(
 ): Promise<void> {
   const auth = requireAuth(createAuthenticationService(config));
   const appCheck = requireAppCheck(options.appCheck ?? createAppCheckVerifier(config));
-  const credits = options.paidReadingLedger?.mode === 'enforced'
+  const credits = config.paidReadingCreditsRequired && options.paidReadingLedger?.mode === 'enforced'
     ? options.paidReadingLedger
     : null;
   const service = credits && options.repository
@@ -77,6 +77,12 @@ export async function registerPaidReadingOperationRoute(
       const parsed = parsePaidBody(request.body, config.coffeeV3CreationEnabled);
       if (!parsed.ok) return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
       if (!service) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+      // Coffee V3 work is dispatched to READING_TASK_PINNED_TARGET_URL, a
+      // separately pinned revision that does not settle fortune credits.
+      // A paid V3 reading is refused BEFORE any credit is reserved.
+      if (parsed.coffeeCaptureContract != null) {
+        return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+      }
       try {
         const record = await service.create({
           ownerUserId: owner,
@@ -87,6 +93,10 @@ export async function registerPaidReadingOperationRoute(
           coffeeInputContract: parsed.coffeeInputContract,
           coffeeCaptureContract: parsed.coffeeCaptureContract,
           idempotencyScope: 'paid',
+          // The reservation inside create() is the payment: a paid reading is
+          // eligible at once, so there is no wait and nothing to accelerate.
+          // create() throws (no operation) when no credit can be reserved.
+          instant: true,
         });
         await options.flow?.remember(record);
         logSafe(request.log, 'info', 'paid_reading_operation_created', {

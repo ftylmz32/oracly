@@ -1,16 +1,16 @@
 /**
  * Separate daily allowances for free coffee, palm, and dream readings.
- * One identity, one Turkey calendar day, one operation id. Premium and
- * gems are not involved. A stored body replays. A client abort keeps the slot.
+ * One identity, one UTC day, one operation id. Premium and gems are not
+ * involved. A stored body replays. A client abort keeps the slot.
  */
 import { createHash } from 'node:crypto';
+import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope } from '../errors.js';
 import type { ServerClock } from './clock.js';
 import { toEpochMs } from './clock.js';
-import { turkeyDayKey } from './ritual-day.js';
-import { ritualRewardCount } from './ritual-reward-ads.js';
+import { serverDayKey } from './gem-wallet-policy.js';
 
 /** Astrology: one personal reading a day; a second covers a mid-day birth-data change. */
 export const RITUAL_DAILY_LIMIT = { coffee: 1, palm: 2, dream: 3, astrology: 2 } as const;
@@ -95,24 +95,15 @@ export async function admitRitualQuota(input: {
   if (!fullKey || !operationId) {
     return { action: 'reply', status: 200, payload: errorEnvelope(ErrorCode.invalidRequest) };
   }
-  const day = turkeyDayKey(input.clock.now());
-  const requiredAds = input.config.freeReadingRewardAds;
-  if (requiredAds > 0) {
-    const completed = await ritualRewardCount(input.store, input.identity, day);
-    if (completed < requiredAds) {
-      return {
-        action: 'reply',
-        status: 200,
-        payload: errorEnvelope(ErrorCode.rewardedAdRequired),
-      };
-    }
-  }
+  const day = serverDayKey(input.clock.now());
   const now = toEpochMs(input.clock.now());
   const store = input.store;
   const counterRef = store.collection(RITUAL_COUNTERS).doc(docId(`${input.identity}\0${day}\0${kind}`));
   const attemptRef = store.collection(RITUAL_ATTEMPTS).doc(docId(`${input.identity}\0${kind}\0${fullKey}`));
   const limit = RITUAL_DAILY_LIMIT[kind];
   return store.runTransaction(async (tx) => {
+    // A deleted (or being deleted) account gets no new or replayed record.
+    await assertNoDeletionBarrier(tx, store, input.identity);
     const [counterSnap, attemptSnap] = await Promise.all([tx.get(counterRef), tx.get(attemptRef)]);
     const attempt = attemptSnap.data();
     const hold: RitualHold = { kind, operationId, fullKey, day };

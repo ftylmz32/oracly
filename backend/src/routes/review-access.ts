@@ -1,22 +1,37 @@
 /**
- * POST /v1/review-access/activate — Google Play / App Store closed-test
- * reviewer entitlement. Stateless: compares a SHA-256 hash of the submitted
- * code against `config.reviewAccessCodeHash` (server config only — the raw
- * code is never stored server-side or shipped in the app). Never touches
- * `billing/*`, never records a purchase-token binding, never fakes a store
- * receipt. Distinguishable from real paid entitlement by construction: this
- * route has no relationship to catalog product IDs, Apple/Google, or
- * `entitlement-binding.ts`.
+ * POST /v1/review-access/activate — Google Play / App Store reviewer access.
+ *
+ * The submitted code is hashed and compared (timing-safe) with the configured
+ * code hashes. On a match the grant is stored SERVER-SIDE, bound to the
+ * authenticated identity, with an expiry (≤ 30 days); see
+ * `review/review-access-repository.ts` for single-account codes, lockout,
+ * revocation, kill switch and audit. Premium gates read that grant through
+ * `ReviewAwarePremiumGuard` — never a client flag.
+ *
+ * Never touches `billing/*`, never records a purchase binding, never fakes a
+ * store receipt; the response carries only `granted` (+ `reason` on denial).
+ * Auth and App Check are required like every other protected route.
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import type { AppCheckVerifier } from '../auth/app-check.js';
+import { createAppCheckVerifier } from '../auth/app-check.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope } from '../errors.js';
 import { logSafe } from '../logging.js';
-import { createIdentityRateLimit } from '../middleware/rate-limit.js';
+import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
+import { createIdentityRateLimit } from '../middleware/rate-limit.js';
+import type { SharedWindowStore } from '../rate-limit/shared-window-store.js';
+import { systemClock, toEpochMs, type ServerClock } from '../reading/clock.js';
+import { MemoryDocumentStore } from '../reading/memory-document-store.js';
+import {
+  ReviewAccessRepository,
+  type ReviewAccessPolicy,
+  type ReviewStatus,
+} from '../review/review-access-repository.js';
 
 const CODE_MAX = 128;
 
@@ -31,76 +46,233 @@ const activateBodySchema = {
 
 type ActivateBody = { code: string };
 
+export type ReviewAccessRouteOptions = {
+  appCheck?: AppCheckVerifier;
+  repository?: ReviewAccessRepository | null;
+  clock?: ServerClock;
+  sharedWindowStore?: SharedWindowStore;
+};
+
+export function reviewAccessPolicy(config: AppConfig): ReviewAccessPolicy {
+  return {
+    ttlMs: config.reviewAccessTtlMs,
+    maxFailures: config.reviewAccessMaxFailures,
+    failureWindowMs: 86_400_000,
+    lockoutMs: config.reviewAccessLockoutMs,
+    globalMaxFailuresPerHour: config.reviewAccessGlobalMaxFailuresPerHour,
+  };
+}
+
+function isLocked(config: AppConfig): boolean {
+  return config.appEnv === 'production' || config.appEnv === 'staging';
+}
+
+/**
+ * Durable repository, or — outside production/staging only — a process-local
+ * store for local QA. Production/staging without durable storage → null
+ * (the route then answers not_configured and nothing is granted).
+ */
+export function resolveReviewAccessRepository(
+  config: AppConfig,
+  repository: ReviewAccessRepository | null | undefined,
+): ReviewAccessRepository | null {
+  if (repository) return repository;
+  if (isLocked(config)) return null;
+  return new ReviewAccessRepository(new MemoryDocumentStore(), reviewAccessPolicy(config));
+}
+
 export async function registerReviewAccessRoutes(
   app: FastifyInstance,
   config: AppConfig,
+  options: ReviewAccessRouteOptions = {},
 ): Promise<void> {
-  // Mirrors /v1/billing/verify: attach the hook whenever auth is required,
-  // regardless of authMode, so a missing/invalid Firebase configuration
-  // fails closed (401) instead of silently accepting unauthenticated
-  // requests.
+  // Attach the hook whenever auth is required, regardless of authMode, so a
+  // missing/invalid Firebase configuration fails closed (401).
   const authHook = config.authRequired
     ? requireAuth(createAuthenticationService(config))
     : null;
+  const appCheck = requireAppCheck(options.appCheck ?? createAppCheckVerifier(config));
   const rateLimit = createIdentityRateLimit(
     config.reviewAccessRateLimitMax,
     config.reviewAccessRateLimitWindowMs,
+    options.sharedWindowStore,
+    'review_access',
   );
+  const repository = resolveReviewAccessRepository(config, options.repository);
+  const clock = options.clock ?? systemClock();
 
   app.post<{ Body: ActivateBody }>(
     '/v1/review-access/activate',
     {
       schema: { body: activateBodySchema },
-      preHandler: authHook ? [authHook, rateLimit] : [rateLimit],
+      preHandler: authHook ? [authHook, appCheck, rateLimit] : [appCheck, rateLimit],
       attachValidation: true,
     },
     async (request, reply) => {
-      if (request.validationError) {
-        return reply.code(200).send({
-          granted: false,
-          reason: 'invalid_request',
+      const requestId = request.requestId || String(request.id);
+      const log = (outcome: string) =>
+        logSafe(request.log, 'info', 'review_access_activate', {
+          requestId,
+          operation: 'review_access_activate',
+          errorCode: `review_${outcome}`,
+          identityPresent: Boolean(request.authSubject),
         });
+
+      if (request.validationError) {
+        log('invalid_request');
+        return reply.code(200).send({ granted: false, reason: 'invalid_request' });
       }
       const identityKey = request.identityKey?.trim() ?? '';
-      if (authHook && !identityKey) {
+      if (!identityKey) {
         return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       }
-      if (!config.reviewAccessCodeHash) {
-        return reply.code(200).send({
-          granted: false,
-          reason: 'not_configured',
-        });
+      if (config.reviewAccessCodeHashes.length === 0) {
+        log('not_configured');
+        return reply.code(200).send({ granted: false, reason: 'not_configured' });
       }
-      const granted = matchesConfiguredCode(
-        request.body.code,
-        config.reviewAccessCodeHash,
-      );
-      // Never log the raw code — only the boolean outcome and identity
-      // presence, matching the billing_verify logging convention.
-      logSafe(request.log, 'info', 'review_access_activate', {
-        requestId: request.requestId || String(request.id),
-        operation: 'review_access_activate',
-        status: granted ? 200 : 422,
-        identityPresent: Boolean(request.authSubject),
+      if (!config.reviewAccessEnabled) {
+        log('disabled');
+        return reply.code(200).send({ granted: false, reason: 'disabled' });
+      }
+      if (!repository) {
+        log('not_configured');
+        return reply.code(200).send({ granted: false, reason: 'not_configured' });
+      }
+      // Production grants bind to a real Firebase account (uid subject),
+      // never to an opaque/IP-derived identity.
+      if (isLocked(config) && !identityKey.startsWith('sub:')) {
+        log('unsupported_identity');
+        return reply.code(200).send({ granted: false, reason: 'unsupported_identity' });
+      }
+
+      const nowMs = toEpochMs(clock.now());
+      const unavailable = () => {
+        log('unavailable');
+        return reply.code(503).send({ granted: false, reason: 'unavailable' });
+      };
+      let locked: boolean;
+      try {
+        locked = await repository.isLocked(identityKey, nowMs);
+      } catch {
+        return unavailable();
+      }
+      const matched = matchConfiguredCode(request.body.code, config.reviewAccessCodeHashes);
+      if (locked) {
+        // A lockout guards NEW claims only. An identity that already holds
+        // an active grant and presents a valid code is confirmed
+        // idempotently (no new claim, no TTL extension); a wrong code from
+        // it is still refused without consuming anything.
+        let current: ReviewStatus;
+        try {
+          current = await repository.status(identityKey, nowMs);
+        } catch {
+          return unavailable();
+        }
+        if (!(current.active && matched)) {
+          log('locked');
+          return reply.code(200).send({ granted: false, reason: 'locked' });
+        }
+      }
+
+      if (!matched) {
+        let nowLocked: boolean;
+        try {
+          nowLocked = await repository.recordFailure(identityKey, nowMs, requestId);
+        } catch {
+          return unavailable();
+        }
+        log(nowLocked ? 'locked' : 'invalid_code');
+        return reply
+          .code(200)
+          .send({ granted: false, reason: nowLocked ? 'locked' : 'invalid_code' });
+      }
+
+      const outcome = await repository.activate({
+        identityKey,
+        codeHash: matched,
+        nowMs,
+        requestId,
       });
-      return reply.code(200).send(
-        granted
-          ? { granted: true }
-          : { granted: false, reason: 'invalid_code' },
-      );
+      if (outcome.granted) {
+        log(outcome.idempotent ? 'granted_idempotent' : 'granted');
+        // expiresAtMs lets the client stop showing review access on time,
+        // even offline. Older clients read only `granted`.
+        return reply.code(200).send({ granted: true, expiresAtMs: outcome.expiresAtMs });
+      }
+      log(outcome.reason);
+      if (outcome.reason === 'unavailable') {
+        // Transient storage failure: not a verdict on the code.
+        return reply.code(503).send({ granted: false, reason: 'unavailable' });
+      }
+      return reply.code(200).send({ granted: false, reason: outcome.reason });
+    },
+  );
+
+  // GET /v1/review-access/status — read-only state of the CALLER's own grant.
+  // No code, no claim, no audit write; its own rate-limit bucket so status
+  // checks never consume activation attempts. Not affected by the wrong-code
+  // lockout. No query parameters are accepted (no way to name another user).
+  const statusRateLimit = createIdentityRateLimit(
+    config.reviewAccessStatusRateLimitMax,
+    config.reviewAccessRateLimitWindowMs,
+    options.sharedWindowStore,
+    'review_access_status',
+  );
+  app.get(
+    '/v1/review-access/status',
+    {
+      schema: { querystring: { type: 'object', additionalProperties: false, properties: {} } },
+      preHandler: authHook ? [authHook, appCheck, statusRateLimit] : [appCheck, statusRateLimit],
+    },
+    async (request, reply) => {
+      const requestId = request.requestId || String(request.id);
+      const done = (status: number, body: Record<string, unknown>, outcome: string) => {
+        logSafe(request.log, 'info', 'review_access_status', {
+          requestId,
+          operation: 'review_access_status',
+          errorCode: `review_status_${outcome}`,
+          identityPresent: Boolean(request.authSubject),
+        });
+        return reply.code(status).send(body);
+      };
+      const identityKey = request.identityKey?.trim() ?? '';
+      if (!identityKey) {
+        return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+      }
+      // The schema validator strips unknown query keys; refuse them outright so
+      // nobody can believe a uid/user parameter selects another account.
+      const rawQuery = request.raw.url?.split('?')[1] ?? '';
+      if (rawQuery.length > 0) {
+        return done(400, errorEnvelope(ErrorCode.invalidRequest), 'invalid_request');
+      }
+      const off = (reason: string) => ({ active: false, expiresAtMs: null, reason });
+      if (!config.reviewAccessEnabled) return done(200, off('disabled'), 'disabled');
+      if (!repository) return done(200, off('not_configured'), 'not_configured');
+      if (isLocked(config) && !identityKey.startsWith('sub:')) return done(200, off('none'), 'none');
+      let status: ReviewStatus;
+      try {
+        status = await repository.status(identityKey, toEpochMs(clock.now()));
+      } catch {
+        // Storage outage: never "active", never a definitive "inactive".
+        return done(503, off('unavailable'), 'unavailable');
+      }
+      if (status.active) {
+        return done(200, { active: true, expiresAtMs: status.expiresAtMs }, 'active');
+      }
+      return done(200, off(status.reason), status.reason);
     },
   );
 }
 
-function matchesConfiguredCode(
-  submitted: string,
-  configuredHash: string,
-): boolean {
-  const submittedHash = createHash('sha256')
-    .update(submitted.trim())
-    .digest('hex');
-  const a = Buffer.from(submittedHash, 'hex');
-  const b = Buffer.from(configuredHash, 'hex');
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+/** Returns the configured hash the code matches, or null (timing-safe). */
+function matchConfiguredCode(submitted: string, hashes: readonly string[]): string | null {
+  const submittedHash = createHash('sha256').update(submitted.trim()).digest();
+  let found: string | null = null;
+  for (const hex of hashes) {
+    const expected = Buffer.from(hex, 'hex');
+    if (expected.length !== submittedHash.length) continue;
+    // Compare against every hash (no early exit) to keep timing flat.
+    if (timingSafeEqual(submittedHash, expected) && found == null) found = hex;
+  }
+  return found;
 }

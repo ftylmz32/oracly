@@ -27,6 +27,8 @@ import {
   serverDayKey,
 } from '../reading/gem-wallet-policy.js';
 import { tarotSettleKey } from '../reading/tarot-billing-id.js';
+import type { DeepTarotPassLedger } from '../reading/deep-tarot-passes.js';
+import { effectiveDeepTarotMode } from '../reading/tarot-premium-gate.js';
 import {
   markTarotHoldFinal,
   releaseAbandonedTarotHolds,
@@ -57,6 +59,8 @@ export type GemRouteOptions = {
   scheduler?: ReadingTaskScheduler;
   operationRepository?: ReadingOperationRepository;
   stagedImageRepository?: ReadingStagedImageRepository;
+  /** Gem → pass migration state (no Gem spending once it has started). */
+  deepTarotPasses?: DeepTarotPassLedger;
 };
 
 export async function registerGemAccelerationRoutes(
@@ -86,6 +90,19 @@ export async function registerGemAccelerationRoutes(
       const parsed = parseAccelerateBody(request.body);
       if (typeof operationId !== 'string' || !parsed) {
         return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
+      }
+      // Gems are spendable only under effective legacy_gems: never during the
+      // migration window or after Gems were converted to Deep Tarot passes
+      // (old builds simply wait; current builds never accelerate). Unknown
+      // migration state → refuse (nothing debited).
+      let gemMode: string;
+      try {
+        gemMode = await effectiveDeepTarotMode(config, options.deepTarotPasses);
+      } catch {
+        gemMode = 'unknown';
+      }
+      if (gemMode !== 'legacy_gems') {
+        return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
       }
       try {
         let workerRoute: 'legacy' | 'coffee-v3' = 'legacy';
@@ -307,15 +324,44 @@ export async function registerGemAccelerationRoutes(
       if (typeof operationId !== 'string' || !parsePurposeBody(request.body)) {
         return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
       }
-      const canonicalKey = tarotSettleKey(operationId);
+      let settleMode: string;
       try {
-        const result = await ledger.debit({
-          ownerUserId: owner,
-          amount: GEM_TAROT_READING_COST,
-          idempotencyKey: canonicalKey,
-          operationId,
-          reason: 'tarot_reading',
-        });
+        settleMode = await effectiveDeepTarotMode(config, options.deepTarotPasses);
+      } catch {
+        return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+      }
+      if (settleMode === 'legacy_gems') {
+        // legacy_gems: exactly the pre-2026-11-10 settle — an idempotent
+        // replay of the admission debit (same canonical key), never twice.
+        const canonicalKey = tarotSettleKey(operationId);
+        try {
+          const result = await ledger.debit({
+            ownerUserId: owner,
+            amount: GEM_TAROT_READING_COST,
+            idempotencyKey: canonicalKey,
+            operationId,
+            reason: 'tarot_reading',
+          });
+          if (options.billingStore) {
+            await markTarotHoldFinal(options.billingStore, owner, operationId, toEpochMs(clock.now()));
+          }
+          return reply.code(200).send(successEnvelope({
+            balance: result.balance,
+            settled: true,
+            idempotent: result.idempotent,
+            canonicalCost: GEM_TAROT_READING_COST,
+            transactionId: result.transactionId,
+          }));
+        } catch (error) {
+          return sendLedgerError(reply, error);
+        }
+      }
+      // migration_pause / premium_or_pass: Deep Tarot is Premium or a pass
+      // (gated in /v1/ai/complete). An older build still calls this after a
+      // reading: confirm it as settled with NO Gem debit. A hold opened
+      // before this change is finalized so a delivered reading is never
+      // refunded twice; Gem history is never touched.
+      try {
         if (options.billingStore) {
           await markTarotHoldFinal(
             options.billingStore,
@@ -324,12 +370,13 @@ export async function registerGemAccelerationRoutes(
             toEpochMs(clock.now()),
           );
         }
+        const balance = await ledger.balanceOf(owner);
         return reply.code(200).send(successEnvelope({
-          balance: result.balance,
+          balance,
           settled: true,
-          idempotent: result.idempotent,
-          canonicalCost: GEM_TAROT_READING_COST,
-          transactionId: result.transactionId,
+          idempotent: true,
+          canonicalCost: 0,
+          transactionId: null,
         }));
       } catch (error) {
         return sendLedgerError(reply, error);

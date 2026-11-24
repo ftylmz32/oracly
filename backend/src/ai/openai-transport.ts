@@ -4,8 +4,8 @@ import { ErrorCode, fail, ProxyError } from '../errors.js';
 import type { OpenAiFetch, OpenAiMessage } from '../types.js';
 import { assertGeneratedImageBytes } from './image.js';
 import { extractMessageContent } from './extract-message-content.js';
-import { spendReservationScope } from './spend-context.js';
-import type { SpendGuard } from './spend-guard.js';
+import { spendReservationScope, spendWaitAllowance } from './spend-context.js';
+import { isTransientSpendRejection, type SpendGuard } from './spend-guard.js';
 import { quoteChat, quoteChatActual, quoteImage, quoteImageActual } from './spend-quote.js';
 
 export type OpenAiCompleteOptions = {
@@ -17,7 +17,10 @@ export type OpenAiCompleteOptions = {
   temperature?: number;
   /** gpt-5.6 family — omit when unsupported by the model. */
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  /** Stable per attempt. A repeat of the same key does not reserve twice. */
+  /**
+   * Names the logical call. Each provider request still gets its own
+   * reservation (`<key>:call:<id>`), so a repeated request is never free.
+   */
   reservationKey?: string;
   /**
    * Sent as max_completion_tokens and used as the reservation ceiling.
@@ -61,23 +64,71 @@ export function buildChatCompletionBody(
   };
 }
 
+/**
+ * Bounded wait for a reservation that is refused ONLY because other requests'
+ * reservations are still open (each holds its model's full ceiling until it
+ * settles). Only a caller that set `spendWaitAllowance` (the durable reading
+ * worker) waits, and only within that allowance, shared by all its requests.
+ * A reached cap, the kill switch or an unpriced model is never waited on.
+ * Nothing is sent to the provider until a reservation succeeds.
+ */
+const SPEND_WAIT_STEPS_MS = [1_000, 2_000, 4_000, 5_000];
+
+export type SpendWaitOptions = {
+  sleep?: (ms: number) => Promise<void>;
+  nowMs?: () => number;
+};
+
 export class OpenAiTransport {
   constructor(
     private readonly config: AppConfig,
     private readonly fetchImpl: OpenAiFetch = fetch,
     private readonly spend: SpendGuard | null = null,
+    private readonly spendWait: SpendWaitOptions = {},
   ) {}
+
+  private async reserveWithBoundedWait(
+    spend: SpendGuard,
+    input: { key: string; ceilingMicros: number; scope?: string },
+  ): Promise<void> {
+    const allowance = spendWaitAllowance.getStore();
+    const sleep = this.spendWait.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+    const now = this.spendWait.nowMs ?? Date.now;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await spend.reserve(input);
+        return;
+      } catch (error) {
+        if (!allowance || !isTransientSpendRejection(error) || allowance.remainingMs <= 0) throw error;
+        const step = Math.min(
+          SPEND_WAIT_STEPS_MS[Math.min(attempt, SPEND_WAIT_STEPS_MS.length - 1)]!,
+          allowance.remainingMs,
+        );
+        const before = now();
+        await sleep(step);
+        allowance.remainingMs -= Math.max(step, now() - before);
+      }
+    }
+  }
 
   async complete(options: OpenAiCompleteOptions): Promise<string> {
     if (!this.config.openaiApiKey) {
       throw new ProxyError(ErrorCode.noConfiguration);
     }
     const scoped = spendReservationScope.getStore();
-    const reservationKey = options.reservationKey ?? (scoped ? `${scoped}:${options.model}` : `once:${randomUUID()}`);
+    const base = options.reservationKey ?? (scoped ? `${scoped}:${options.model}` : 'once');
+    // One reservation per provider REQUEST. Observer, writer and repair of one
+    // reading share a scope but each is a separate paid call, so each gets its
+    // own key; reserve and settle below reuse this exact key (idempotent).
+    const reservationKey = `${base}:call:${randomUUID()}`;
     if (this.spend) {
       const quote = quoteChat(options.model, options.messages, options.maxCompletionTokens);
       if ('unpriced' in quote) fail(ErrorCode.spendGuard, 503);
-      await this.spend.reserve({ key: reservationKey, ceilingMicros: quote.ceilingMicros });
+      await this.reserveWithBoundedWait(this.spend, {
+        key: reservationKey,
+        ceilingMicros: quote.ceilingMicros,
+        scope: scoped ?? options.reservationKey,
+      });
     }
     const controller = new AbortController();
     const timer = setTimeout(
@@ -151,7 +202,7 @@ export class OpenAiTransport {
     if (this.spend) {
       const quote = quoteImage(model, options?.size ?? this.config.openaiImageSize, options?.quality ?? this.config.openaiImageQuality, prompt.length);
       if ('unpriced' in quote) fail(ErrorCode.spendGuard, 503);
-      await this.spend.reserve({ key: reservationKey, ceilingMicros: quote.ceilingMicros });
+      await this.reserveWithBoundedWait(this.spend, { key: reservationKey, ceilingMicros: quote.ceilingMicros });
     }
     const controller = new AbortController();
     const timer = setTimeout(

@@ -1,4 +1,5 @@
 /** Close or return a ritual-quota hold. A delivered body is never refunded. */
+import { deletionBarrierExists } from '../account/deletion-barrier.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import {
   chargesOf,
@@ -7,6 +8,7 @@ import {
   RITUAL_ATTEMPTS,
   RITUAL_COUNTERS,
   type RitualHold,
+  type RitualKind,
 } from './ritual-daily-quota.js';
 
 async function settle(
@@ -18,6 +20,8 @@ async function settle(
   const counterRef = store.collection(RITUAL_COUNTERS).doc(docId(`${identity}\0${hold.day}\0${hold.kind}`));
   const attemptRef = store.collection(RITUAL_ATTEMPTS).doc(docId(`${identity}\0${hold.kind}\0${hold.fullKey}`));
   await store.runTransaction(async (tx) => {
+    // Deleted owner: keep no text and no counter (the sweep removes the rest).
+    if (await deletionBarrierExists(tx, store, identity)) return;
     const [counterSnap, attemptSnap] = await Promise.all([tx.get(counterRef), tx.get(attemptRef)]);
     const attempt = attemptSnap.data();
     if (!attempt || attempt.identity !== identity || attempt.status === 'final') return;
@@ -61,4 +65,24 @@ export function failRitualQuota(
   hold: RitualHold,
 ): Promise<void> {
   return settle(store, identity, hold, { refund: true });
+}
+
+/**
+ * Returns the hold an EARLIER delivery of this worker operation took, when
+ * that delivery never settled it (e.g. it died mid-provider-call). The day
+ * comes from the stored attempt, never from today's clock, so the right
+ * counter is refunded. Idempotent: a refunded or delivered attempt is left
+ * untouched by settle().
+ */
+export async function releaseRitualQuotaForOperation(
+  store: FirestoreLike,
+  identity: string,
+  kind: RitualKind,
+  operationId: string,
+): Promise<void> {
+  const attempt = (
+    await store.collection(RITUAL_ATTEMPTS).doc(docId(`${identity}\0${kind}\0${operationId}`)).get()
+  ).data();
+  if (!attempt || attempt.identity !== identity || typeof attempt.day !== 'string') return;
+  await failRitualQuota(store, identity, { kind, operationId, fullKey: operationId, day: attempt.day });
 }

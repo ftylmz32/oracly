@@ -7,6 +7,7 @@ import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import type { ServerClock } from './clock.js';
 import { toEpochMs } from './clock.js';
 import { GemLedger, GemLedgerError } from './gem-ledger.js';
+import type { FirestoreReadingCreditLedger } from './reading-credit-ledger.js';
 import type { ReadingEntitlementLedger } from './reading-entitlement-ledger.js';
 import {
   isFailureCode,
@@ -39,7 +40,20 @@ export class ReadingFlow {
     private readonly operations: ReadingOperationService,
     private readonly ledger: GemLedger | null,
     private readonly entitlements: ReadingEntitlementLedger | null = null,
+    private readonly fortuneCredits: FirestoreReadingCreditLedger | null = null,
   ) {}
+
+  /** The durable reservation, never a request flag, authorizes paid execution. */
+  async usesPaidCredit(ownerUserId: string, operationId: string): Promise<boolean> {
+    const credit = await this.fortuneCredits?.inspectByOperation(operationId);
+    if (!credit) return false;
+    const operation = await this.operations.get(ownerUserId, operationId);
+    if (credit.ownerUserId !== ownerUserId || credit.operationId !== operationId ||
+        credit.readingType !== operation.readingType || credit.state !== 'reserved') {
+      throw new ReadingOperationError('credit_required');
+    }
+    return true;
+  }
 
   async remember(record: ReadingOperationRecord): Promise<void> {
     if (record.status !== 'waiting' && record.status !== 'processing') return;
@@ -137,7 +151,13 @@ export class ReadingFlow {
     if (!resultId) throw new ReadingOperationError('invalid');
     const current = await this.operations.get(input.ownerUserId, input.operationId);
     if (current.status === 'waiting') throw new ReadingOperationError('conflict');
-    const attached = await this.operations.attachResult({
+    const paid = await this.fortuneCredits?.settleOperation(input, (record) => {
+      if (record.status === 'ready' && record.resultId === resultId) return record;
+      if (record.status !== 'processing') throw new ReadingOperationError('conflict');
+      return { ...record, status: 'ready', resultId, failureCode: null,
+        updatedAtMs: toEpochMs(this.clock.now()) };
+    }, 'consume');
+    const attached = paid ?? await this.operations.attachResult({
       ownerUserId: input.ownerUserId,
       operationId: input.operationId,
       resultId,
@@ -156,11 +176,18 @@ export class ReadingFlow {
     ownerUserId: string;
     operationId: string;
     failureCode?: FailureCode;
+    creditOutcome?: 'unknown';
   }): Promise<ReadingOperationRecord> {
     const failureCode = input.failureCode ?? 'unavailable';
     if (!isFailureCode(failureCode)) throw new ReadingOperationError('invalid');
     const current = await this.operations.get(input.ownerUserId, input.operationId);
     if (current.status === 'ready') throw new ReadingOperationError('conflict');
+    const paid = await this.fortuneCredits?.settleOperation(input, (record) => {
+      if (record.status === 'ready' || (record.status === 'failed' && record.failureCode !== failureCode)) {
+        throw new ReadingOperationError('conflict');
+      }
+      return { ...record, status: 'failed', failureCode, updatedAtMs: toEpochMs(this.clock.now()) };
+    }, input.creditOutcome === 'unknown' ? 'hold' : 'refund');
     if (current.gemDebitId && this.ledger) {
       try {
         const refunded = await this.ledger.refundFailedAcceleration({
@@ -176,7 +203,7 @@ export class ReadingFlow {
         throw new ReadingOperationError('unavailable');
       }
     }
-    const failed = await this.operations.fail({
+    const failed = paid ?? await this.operations.fail({
       ownerUserId: input.ownerUserId,
       operationId: input.operationId,
       failureCode,

@@ -26,6 +26,7 @@ import { registerRitualQuotaRoute } from './routes/ritual-quota.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
 import { registerReviewAccessRoutes } from './routes/review-access.js';
+import { registerDeepTarotPassRoutes } from './routes/deep-tarot-passes.js';
 import type { BillingProviders } from './billing/types.js';
 import type { EntitlementBindingRepository } from './billing/entitlement-repository.js';
 import {
@@ -51,6 +52,7 @@ import type { ReadingFlow } from './reading/reading-flow.js';
 import type { OpenAiFetch } from './types.js';
 import type { ReadingTaskScheduler } from './reading/reading-task-scheduler.js';
 import type { ReadingResultRepository } from './reading/reading-result-repository.js';
+import type { ProviderStageRepository } from './reading/provider-stage-repository.js';
 import type { ReadingProcessor } from './reading/reading-processor.js';
 import type { SoulmatePortraitStore } from './reading/soulmate-portrait-store.js';
 import type { SoulmateEntitlementGuard } from './reading/soulmate-entitlement-guard.js';
@@ -58,6 +60,9 @@ import { registerReadingWorkerRoutes } from './routes/reading-worker-routes.js';
 import { registerReadingNotificationRoutes } from './routes/reading-notification-routes.js';
 import type { ReadingNotificationTokens } from './reading/reading-notifications.js';
 import { registerAccountDeletionRoute } from './routes/account-deletion.js';
+import { registerAccountDeletionCodeRoutes } from './routes/account-deletion-code.js';
+import type { DeletionCodeStore } from './account/deletion-code.js';
+import type { FirebaseAuthUserDeleter } from './account/firebase-auth-deleter.js';
 import type { AccountDeletionRepository } from './account/account-deletion.js';
 import type { SharedWindowStore } from './rate-limit/shared-window-store.js';
 import type { ResponseReplayRepository } from './middleware/response-replay-repository.js';
@@ -100,11 +105,16 @@ export type BuildOptions = {
   readingStagedImages?: ReadingStagedImageService;
   readingTaskScheduler?: ReadingTaskScheduler;
   readingResults?: ReadingResultRepository;
+  readingProviderStages?: ProviderStageRepository;
   readingProcessor?: ReadingProcessor;
   /** SMD1 — private authenticated Soulmate portrait storage. */
   readingSoulmatePortraits?: SoulmatePortraitStore;
   /** Same premium proof the soulmate worker uses, applied to /v1/ai/complete. */
   soulmateEntitlement?: SoulmateEntitlementGuard;
+  /** Server-held Deep Tarot passes (Gem → pass migration). */
+  deepTarotPasses?: import('./reading/deep-tarot-passes.js').DeepTarotPassLedger;
+  /** Durable reviewer-access store; production passes the Firestore one. */
+  reviewAccessRepository?: import('./review/review-access-repository.js').ReviewAccessRepository | null;
   /** Durable free-text day counter. Same Firestore as the gem ledger. */
   freeTextQuotaStore?: FirestoreLike;
   /** Coffee, palm, and dream daily allowances. Separate from free text. */
@@ -118,6 +128,11 @@ export type BuildOptions = {
   spendGuard?: import('./ai/spend-guard.js').SpendGuard | null;
   readingNotificationTokens?: ReadingNotificationTokens;
   accountDeletionRepository?: AccountDeletionRepository;
+  /** v13 — deletion code store and Firebase Auth user deleter (web deletion). */
+  accountDeletionCodes?: DeletionCodeStore;
+  firebaseAuthUserDeleter?: FirebaseAuthUserDeleter;
+  /** Local QA only — production uses DEFAULT_DELETION_WEB_ORIGINS. */
+  accountDeletionWebOrigins?: string[];
   sharedWindowStore?: SharedWindowStore;
   responseReplayRepository?: ResponseReplayRepository;
   contentReportRepository?: ContentReportRepository;
@@ -146,6 +161,7 @@ export async function buildServer(options: BuildOptions) {
               '*.openaiApiKey',
               '*.purchaseToken',
               'req.body.purchaseToken',
+              'req.body.code',
             ],
             censor: '[redacted]',
           },
@@ -220,7 +236,26 @@ export async function buildServer(options: BuildOptions) {
     repository: options.accountDeletionRepository,
     appCheck,
   });
-  await registerReviewAccessRoutes(app, config);
+  await registerAccountDeletionCodeRoutes(app, config, {
+    repository: options.accountDeletionRepository,
+    codes: options.accountDeletionCodes,
+    authUsers: options.firebaseAuthUserDeleter,
+    webOrigins: options.accountDeletionWebOrigins,
+    appCheck,
+    sharedWindowStore: options.sharedWindowStore,
+  });
+  await registerDeepTarotPassRoutes(app, config, {
+    passes: options.deepTarotPasses,
+    appCheck,
+    clock: options.readingClock,
+    sharedWindowStore: options.sharedWindowStore,
+  });
+  await registerReviewAccessRoutes(app, config, {
+    appCheck,
+    repository: options.reviewAccessRepository,
+    clock: options.readingClock,
+    sharedWindowStore: options.sharedWindowStore,
+  });
   const readingClock = options.readingClock ?? systemClock();
   const readingWaitPolicy = options.readingWaitPolicy ?? provisionalWaitPolicy();
   const readingOperationRepository =
@@ -246,6 +281,7 @@ export async function buildServer(options: BuildOptions) {
     gemStore: options.gemStore,
     clock: readingClock,
     soulmateEntitlement: options.soulmateEntitlement,
+    deepTarotPasses: options.deepTarotPasses,
     freeTextQuotaStore: options.freeTextQuotaStore,
     ritualQuotaStore: options.ritualQuotaStore,
     lunaAccessStore: options.lunaAccessStore,
@@ -285,18 +321,21 @@ export async function buildServer(options: BuildOptions) {
   await registerFortunePackAccessRoute(app, config, {
     ledger: options.fortuneLedger ?? null,
   });
-  await registerRitualQuotaRoute(app, config, {
-    store: options.ritualQuotaStore,
-    clock: readingClock,
-  });
   await registerFortunePackRoutes(app, config, {
     ledger: options.fortuneLedger ?? null,
     verifier: options.fortunePackVerifier,
   });
   await registerFortunePackRecoveryRoute(app, config, {
+    ledger: options.fortuneLedger ?? null,
     operations: readingOperationRepository,
+    results: options.readingResults,
+    stages: options.readingProviderStages,
   });
-  await registerFortunePackNotificationRoutes(app, config);
+  await registerFortunePackNotificationRoutes(app, config, {
+    ledger: options.fortuneLedger ?? null,
+    verifier: options.fortunePackVerifier,
+    sharedWindowStore: options.sharedWindowStore,
+  });
   await registerPaidReadingOperationRoute(app, config, {
     appCheck,
     repository: readingOperationRepository,
@@ -304,6 +343,10 @@ export async function buildServer(options: BuildOptions) {
     policy: readingWaitPolicy,
     flow: options.readingFlow,
     paidReadingLedger: options.fortuneLedger ?? null,
+  });
+  await registerRitualQuotaRoute(app, config, {
+    store: options.ritualQuotaStore,
+    clock: readingClock,
   });
   await registerGemAccelerationRoutes(app, config, {
     appCheck,
@@ -313,6 +356,7 @@ export async function buildServer(options: BuildOptions) {
     scheduler: options.readingTaskScheduler,
     operationRepository: readingOperationRepository,
     stagedImageRepository: options.readingStagedImageRepository,
+    deepTarotPasses: options.deepTarotPasses,
   });
   await registerRewardedAdRoutes(app, config, { appCheck, ledger: options.gemLedger, clock: readingClock, ...options.rewardedAds });
   await registerReadingFlowRoutes(app, config, {

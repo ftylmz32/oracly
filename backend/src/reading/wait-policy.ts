@@ -40,12 +40,21 @@ export type WaitPolicy = {
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Provisional placeholders only — not commercial wait times.
+ * Product decision 2026-11-10 (Gem economy removed): a free daily or a
+ * purchased Coffee / Palm reading carries NO wait penalty and nothing to
+ * accelerate. Like Soulmate (below), it uses the smallest value the policy
+ * allows, so the operation still goes through the real create → stage →
+ * schedule → claim path; real AI processing time is unchanged. Existing
+ * operations keep the readyAt they were created with.
+ */
+const NO_WAIT_PENALTY_MS = 1_000;
+
+/**
  * One duration per reading type, nowhere else.
  */
 export const PROVISIONAL_WAIT_MS: Record<ReadingType, number> = {
-  coffee: 2 * HOUR_MS,
-  palm: 4 * HOUR_MS,
+  coffee: NO_WAIT_PENALTY_MS,
+  palm: NO_WAIT_PENALTY_MS,
   soulmate: 8 * HOUR_MS,
 };
 

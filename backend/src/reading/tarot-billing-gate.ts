@@ -307,6 +307,11 @@ function parseHold(data: Record<string, unknown> | undefined): HoldDoc | null {
   };
 }
 
+/** A delivered Deep Tarot envelope with real content (shared with passes). */
+export function usableTarotEnvelope(envelope: unknown): boolean {
+  return usable(envelope);
+}
+
 function usable(envelope: unknown): boolean {
   if (!envelope || typeof envelope !== 'object') return false;
   const data = (envelope as { data?: unknown }).data;
