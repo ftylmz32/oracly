@@ -10,6 +10,7 @@ import { ErrorCode, errorEnvelope } from '../errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
 import type { FortuneSpendBudget } from '../reading/fortune-spend-budget.js';
+import type { ReviewFortuneCredits } from '../review/review-fortune-credits.js';
 
 export async function registerFortunePackAccessRoute(
   app: FastifyInstance,
@@ -17,6 +18,8 @@ export async function registerFortunePackAccessRoute(
   options: {
     ledger?: FirestoreReadingCreditLedger | null;
     spend?: FortuneSpendBudget;
+    /** Store reviewers only: one review credit when they hold none. */
+    reviewCredits?: ReviewFortuneCredits | null;
   } = {},
 ): Promise<void> {
   const authHook = requireAuth(createAuthenticationService(config));
@@ -39,6 +42,7 @@ export async function registerFortunePackAccessRoute(
       if (!ledger || !identityKey) {
         return reply.code(200).send(closedBody('blocked', true, false));
       }
+      await options.reviewCredits?.ensureCredit(identityKey);
       const summary = await ledger.accountSummary(identityKey);
       const heldOperations = await ledger.listHeldOperations(identityKey);
       // Missing spend budget is not a closed budget — only an enforced

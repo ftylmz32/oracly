@@ -1,21 +1,27 @@
 /**
- * App Store / Google Play reviewer access — SERVER-HELD, expiring, revocable.
+ * App Store / Google Play reviewer access — SERVER-HELD, renewable, revocable.
  *
  * Why this exists: `/v1/review-access/activate` used to be stateless (it
  * compared a code hash and wrote nothing), so the app showed Premium while
  * every server Premium gate (Deep Tarot, Soulmate, Luna) answered 403.
  *
- * Contract:
- *  * A grant is bound to ONE authenticated identity (Firebase uid → identity
- *    key) and to ONE configured code. A code, once claimed, can never be
- *    claimed by another account (single-account codes).
- *  * Every grant expires (TTL ≤ 30 days, enforced again at read time) and can
- *    be revoked server-side (`revokedAtMs`). Expired / revoked grants are
- *    never renewed by re-activating: an operator issues a new code.
- *  * Activation is idempotent: the same identity re-activating an active
- *    grant gets `granted:true` with no TTL extension and no second claim.
+ * Contract (Google Play "App access": reusable, always valid, any location):
+ *  * A configured code is REUSABLE. Any number of independent accounts
+ *    (anonymous Firebase users, other devices, a reinstall) may activate the
+ *    same code. Each activation creates or renews a grant bound to THAT
+ *    authenticated identity only; nothing is shared between accounts.
+ *  * A code has no expiry. It stays valid until an operator removes its hash
+ *    from the configuration (security incident only); removing the hash also
+ *    ends every grant that was activated with it.
+ *  * The per-account grant window slides (TTL ≤ 30 days, enforced again at
+ *    read time): every activation and every status check renews it, and an
+ *    expired grant is renewed by entering the same code again.
+ *  * An operator revocation of ONE account (`revokedAtMs`) is final for that
+ *    account; the code keeps working for everyone else.
  *  * Brute force: per-identity failure counter with lockout, plus a global
- *    failure budget across all identities (multi-account guessing).
+ *    failure budget across all identities (multi-account guessing). Locks
+ *    throttle WRONG codes only; a configured code is always accepted (codes
+ *    carry ≥ 120 bits of entropy, so a lock is not what keeps guessing out).
  *  * Administrative kill switch: env `REVIEW_ACCESS_ENABLED` (hard off) and
  *    the control document `reviewAccessControl/global {disabled:true}`
  *    (no redeploy). Either one denies new grants AND every Premium check.
@@ -49,6 +55,7 @@ export const REVIEW_COLLECTIONS = {
 export const GLOBAL_ATTEMPTS_DOC = 'global-budget';
 export const CONTROL_DOC = 'global';
 const GLOBAL_WINDOW_MS = 3_600_000;
+const DEFAULT_FORTUNE_DAILY_MAX = 20;
 
 export type ReviewAccessPolicy = {
   ttlMs: number;
@@ -56,12 +63,37 @@ export type ReviewAccessPolicy = {
   failureWindowMs: number;
   lockoutMs: number;
   globalMaxFailuresPerHour: number;
+  /**
+   * Hashes of the codes configured RIGHT NOW. A grant activated with a code
+   * that is no longer configured stops working. Omitted (operator tooling)
+   * → the code check is skipped.
+   */
+  activeCodeHashes?: readonly string[];
+  /** Review fortune credits per account per Turkey day (cost guard). */
+  fortuneDailyMax?: number;
 };
+
+/** Turkey has no DST (UTC+3 all year): its calendar day, as YYYY-MM-DD. */
+export function turkeyDayKey(nowMs: number): string {
+  return new Date(nowMs + 3 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Canonical form of a typed reviewer code: case, spaces and hyphens do not
+ * matter (reviewers copy codes from Play Console notes by hand). The
+ * configured hash is SHA-256 of this canonical form.
+ */
+export function normalizeReviewCode(code: string): string {
+  return code.normalize('NFKC').replace(/[\s\-‐-―]/g, '').toUpperCase();
+}
+
+/** SHA-256 hex of the canonical code — what REVIEW_ACCESS_CODE_HASHES holds. */
+export function reviewCodeHash(code: string): string {
+  return createHash('sha256').update(normalizeReviewCode(code)).digest('hex');
+}
 
 export type ReviewDenyReason =
   | 'invalid_code'
-  | 'code_already_used'
-  | 'expired'
   | 'revoked'
   | 'locked'
   | 'disabled'
@@ -75,16 +107,23 @@ type EntitlementDoc = {
   kind?: unknown;
   identityKey?: unknown;
   codeFingerprint?: unknown;
+  firstGrantedAtMs?: unknown;
   grantedAtMs?: unknown;
   expiresAtMs?: unknown;
   revokedAtMs?: unknown;
+  fortuneDay?: unknown;
+  fortuneCount?: unknown;
 };
 
-export type ReviewInactiveReason = 'none' | 'expired' | 'revoked' | 'disabled';
+export type ReviewInactiveReason = 'none' | 'expired' | 'revoked' | 'disabled' | 'code_retired';
 
 export type ReviewStatus =
   | { active: true; expiresAtMs: number }
   | { active: false; expiresAtMs: null; reason: ReviewInactiveReason };
+
+export type ReviewFortuneSlot =
+  | { granted: true; day: string; slot: number }
+  | { granted: false; reason: 'inactive' | 'daily_limit' };
 
 function inactive(reason: ReviewInactiveReason): ReviewStatus {
   return { active: false, expiresAtMs: null, reason };
@@ -98,6 +137,11 @@ export function reviewDocId(identityKey: string): string {
 /** Short fingerprint of a configured code hash — never the code itself. */
 export function codeFingerprint(codeHash: string): string {
   return createHash('sha256').update(`review-code:${codeHash}`).digest('hex').slice(0, 24);
+}
+
+/** Per-account claim record id (code fingerprint × identity). */
+export function reviewClaimDocId(fingerprint: string, identityKey: string): string {
+  return createHash('sha256').update(`review-claim:${fingerprint}:${reviewDocId(identityKey)}`).digest('hex');
 }
 
 /** Pure read-time rule (also re-checks the 30-day ceiling defensively). */
@@ -157,6 +201,33 @@ export class ReviewAccessRepository {
     }
   }
 
+  private ttlMs(): number {
+    return Math.min(Math.max(this.policy.ttlMs, 1), REVIEW_ACCESS_MAX_TTL_MS);
+  }
+
+  /** Fingerprints of the codes configured now; null = not checked (tooling). */
+  private activeFingerprints(): Set<string> | null {
+    const hashes = this.policy.activeCodeHashes;
+    if (!hashes) return null;
+    return new Set(hashes.map((hash) => codeFingerprint(hash)));
+  }
+
+  private codeStillConfigured(data: EntitlementDoc): boolean {
+    const active = this.activeFingerprints();
+    if (!active) return true;
+    return typeof data.codeFingerprint === 'string' && active.has(data.codeFingerprint);
+  }
+
+  private classify(data: EntitlementDoc, identityKey: string, nowMs: number): ReviewStatus {
+    if (data.identityKey !== identityKey || data.kind !== REVIEW_ENTITLEMENT_KIND) return inactive('none');
+    if (data.revokedAtMs != null) return inactive('revoked');
+    if (!this.codeStillConfigured(data)) return inactive('code_retired');
+    if (isReviewEntitlementActive(data, identityKey, nowMs)) {
+      return { active: true, expiresAtMs: data.expiresAtMs as number };
+    }
+    return inactive('expired');
+  }
+
   /**
    * Read-only state of THIS identity's grant (never another one: the id is
    * derived from the authenticated identity). No code, no write, no audit.
@@ -167,13 +238,31 @@ export class ReviewAccessRepository {
     if (await this.readControlDisabled()) return inactive('disabled');
     const snap = await this.ref(REVIEW_COLLECTIONS.entitlements, reviewDocId(identityKey)).get();
     if (!snap.exists) return inactive('none');
-    const data = snap.data() as EntitlementDoc;
-    if (isReviewEntitlementActive(data, identityKey, nowMs)) {
-      return { active: true, expiresAtMs: data.expiresAtMs as number };
-    }
-    if (data.identityKey !== identityKey || data.kind !== REVIEW_ENTITLEMENT_KIND) return inactive('none');
-    if (data.revokedAtMs != null) return inactive('revoked');
-    return inactive('expired');
+    return this.classify(snap.data() as EntitlementDoc, identityKey, nowMs);
+  }
+
+  /**
+   * Status of the caller's own grant, sliding an ACTIVE grant forward once
+   * less than half of its window is left, so a reviewer who keeps using the
+   * app never sees it end. Never creates, never revives an expired, revoked
+   * or retired grant. Storage errors THROW (caller answers 503).
+   */
+  async statusAndRenew(identityKey: string, nowMs: number): Promise<ReviewStatus> {
+    const current = await this.status(identityKey, nowMs);
+    if (!current.active) return current;
+    const ttl = this.ttlMs();
+    if (current.expiresAtMs - nowMs >= ttl / 2) return current;
+    return this.store.runTransaction<ReviewStatus>(async (tx) => {
+      const ref = this.ref(REVIEW_COLLECTIONS.entitlements, reviewDocId(identityKey));
+      const snap = await tx.get(ref);
+      if (!snap.exists) return inactive('none');
+      const latest = this.classify(snap.data() as EntitlementDoc, identityKey, nowMs);
+      if (!latest.active) return latest;
+      const expiresAtMs = nowMs + ttl;
+      tx.update(ref, { grantedAtMs: nowMs, expiresAtMs, renewedAtMs: nowMs });
+      this.audit(tx, 'status_renewed', identityKey, nowMs, { expiresAtMs });
+      return { active: true, expiresAtMs };
+    });
   }
 
   /** Premium-check read path. Any error → false (fail closed). */
@@ -249,7 +338,12 @@ export class ReviewAccessRepository {
     });
   }
 
-  /** Called only AFTER the submitted code matched a configured hash. */
+  /**
+   * Called only AFTER the submitted code matched a configured hash. Creates
+   * a grant for this identity, or renews it (active, expired, or activated
+   * earlier with another still-configured code). Only an operator
+   * revocation of this account refuses a configured code.
+   */
   async activate(input: {
     identityKey: string;
     codeHash: string;
@@ -262,61 +356,83 @@ export class ReviewAccessRepository {
       if (await this.isDisabledByControl()) return { granted: false, reason: 'disabled' };
       return await this.store.runTransaction<ReviewActivateOutcome>(async (tx) => {
         const entRef = this.ref(REVIEW_COLLECTIONS.entitlements, reviewDocId(identityKey));
-        const claimRef = this.ref(REVIEW_COLLECTIONS.codeClaims, fingerprint);
+        // Per-account claim record (audit / account deletion). It never
+        // blocks another account: the code itself is reusable.
+        const claimRef = this.ref(
+          REVIEW_COLLECTIONS.codeClaims,
+          reviewClaimDocId(fingerprint, identityKey),
+        );
         // All reads before any write (Firestore transaction rule).
         const entSnap = await tx.get(entRef);
         const claimSnap = await tx.get(claimRef);
-        const ent = entSnap.exists ? (entSnap.data() as EntitlementDoc) : undefined;
-        const claim = claimSnap.exists ? claimSnap.data() : undefined;
+        const stored = entSnap.exists ? (entSnap.data() as EntitlementDoc) : undefined;
+        const ent = stored && stored.identityKey === identityKey ? stored : undefined;
 
-        const deny = (reason: ReviewDenyReason): ReviewActivateOutcome => {
-          this.audit(tx, `activate_denied_${reason}`, identityKey, nowMs, {
+        if (ent && ent.revokedAtMs != null) {
+          this.audit(tx, 'activate_denied_revoked', identityKey, nowMs, {
             requestId,
             codeFingerprint: fingerprint,
           });
-          return { granted: false, reason };
-        };
-
-        if (claim && claim.identityKey !== identityKey) return deny('code_already_used');
-
-        if (ent) {
-          if (ent.revokedAtMs != null) return deny('revoked');
-          if (isReviewEntitlementActive(ent, identityKey, nowMs)) {
-            this.audit(tx, 'activate_idempotent', identityKey, nowMs, {
-              requestId,
-              codeFingerprint: fingerprint,
-            });
-            return { granted: true, idempotent: true, expiresAtMs: ent.expiresAtMs as number };
-          }
-          return deny('expired');
+          return { granted: false, reason: 'revoked' };
         }
-        // A claim of ours without an entitlement (removed by an operator)
-        // is spent — never silently re-issued.
-        if (claim) return deny('code_already_used');
 
-        const ttl = Math.min(Math.max(this.policy.ttlMs, 1), REVIEW_ACCESS_MAX_TTL_MS);
-        const expiresAtMs = nowMs + ttl;
-        tx.set(claimRef, { identityKey, claimedAtMs: nowMs });
+        const wasActive =
+          ent != null &&
+          ent.codeFingerprint === fingerprint &&
+          isReviewEntitlementActive(ent, identityKey, nowMs);
+        const expiresAtMs = nowMs + this.ttlMs();
         tx.set(entRef, {
           kind: REVIEW_ENTITLEMENT_KIND,
           identityKey,
           codeFingerprint: fingerprint,
+          firstGrantedAtMs: typeof ent?.firstGrantedAtMs === 'number' ? ent.firstGrantedAtMs : nowMs,
           grantedAtMs: nowMs,
           expiresAtMs,
+          renewedAtMs: ent ? nowMs : null,
           revokedAtMs: null,
           revokeReason: null,
+          fortuneDay: typeof ent?.fortuneDay === 'string' ? ent.fortuneDay : null,
+          fortuneCount: typeof ent?.fortuneCount === 'number' ? ent.fortuneCount : 0,
           source: 'activate_route',
         });
-        this.audit(tx, 'activate_granted', identityKey, nowMs, {
+        if (!claimSnap.exists) {
+          tx.set(claimRef, { identityKey, codeFingerprint: fingerprint, claimedAtMs: nowMs });
+        }
+        const event = wasActive ? 'activate_idempotent' : ent ? 'activate_renewed' : 'activate_granted';
+        this.audit(tx, event, identityKey, nowMs, {
           requestId,
           codeFingerprint: fingerprint,
           expiresAtMs,
         });
-        return { granted: true, idempotent: false, expiresAtMs };
+        return { granted: true, idempotent: wasActive, expiresAtMs };
       });
     } catch {
       return { granted: false, reason: 'unavailable' };
     }
+  }
+
+  /**
+   * Reserves one review fortune credit slot for an ACTIVE grant, within the
+   * per-account daily cost guard. The caller issues the credit through the
+   * existing fortune ledger with grant key `review-access:<day>:<slot>`, so a
+   * retried slot never doubles a credit. Storage errors THROW.
+   */
+  async claimFortuneSlot(identityKey: string, nowMs: number): Promise<ReviewFortuneSlot> {
+    if (await this.readControlDisabled()) return { granted: false, reason: 'inactive' };
+    const max = Math.max(1, this.policy.fortuneDailyMax ?? DEFAULT_FORTUNE_DAILY_MAX);
+    const day = turkeyDayKey(nowMs);
+    return this.store.runTransaction<ReviewFortuneSlot>(async (tx) => {
+      const ref = this.ref(REVIEW_COLLECTIONS.entitlements, reviewDocId(identityKey));
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { granted: false, reason: 'inactive' };
+      const data = snap.data() as EntitlementDoc;
+      if (!this.classify(data, identityKey, nowMs).active) return { granted: false, reason: 'inactive' };
+      const used = data.fortuneDay === day && typeof data.fortuneCount === 'number' ? data.fortuneCount : 0;
+      if (used >= max) return { granted: false, reason: 'daily_limit' };
+      tx.update(ref, { fortuneDay: day, fortuneCount: used + 1 });
+      this.audit(tx, 'fortune_credit_slot', identityKey, nowMs, { day, slot: used });
+      return { granted: true, day, slot: used };
+    });
   }
 
   /** Operator revocation. Idempotent; returns whether a grant was revoked. */

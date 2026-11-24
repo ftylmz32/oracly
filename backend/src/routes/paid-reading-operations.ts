@@ -30,6 +30,7 @@ import { ReadingOperationError, ReadingOperationService } from '../reading/opera
 import type { ReadingCreditGate } from '../reading/reading-credit-gate.js';
 import type { ReadingFlow } from '../reading/reading-flow.js';
 import { provisionalWaitPolicy, type WaitPolicy } from '../reading/wait-policy.js';
+import type { ReviewFortuneCredits } from '../review/review-fortune-credits.js';
 
 const REJECTED_KEYS = [
   'fortuneAccess',
@@ -51,6 +52,8 @@ export async function registerPaidReadingOperationRoute(
     policy?: WaitPolicy;
     flow?: ReadingFlow;
     paidReadingLedger?: ReadingCreditGate | null;
+    /** Store reviewers only: one review credit when they hold none. */
+    reviewCredits?: ReviewFortuneCredits | null;
   } = {},
 ): Promise<void> {
   const auth = requireAuth(createAuthenticationService(config));
@@ -83,6 +86,9 @@ export async function registerPaidReadingOperationRoute(
       if (parsed.coffeeCaptureContract != null) {
         return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
       }
+      // A store reviewer with no credit gets one review credit first; the
+      // reservation below is then the same as for a purchased credit.
+      await options.reviewCredits?.ensureCredit(owner);
       try {
         const record = await service.create({
           ownerUserId: owner,

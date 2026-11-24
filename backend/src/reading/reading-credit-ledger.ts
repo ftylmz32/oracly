@@ -111,6 +111,8 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
     ownerUserId: string;
     units: FortunePackSize;
     grantKey: string;
+    /** Audit label of who issued the credit (store reviewer access, tests). */
+    source?: 'unrouted_grant' | 'review_access';
   }): Promise<{ creditIds: string[]; created: boolean }> {
     const ownerUserId = requireOwner(input.ownerUserId);
     const grantKey = input.grantKey.trim();
@@ -172,7 +174,7 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
         units,
         packSize: units,
         creditIds,
-        source: 'unrouted_grant',
+        source: input.source ?? 'unrouted_grant',
         createdAtMs: now,
       });
       return { creditIds, created: true };

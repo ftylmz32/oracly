@@ -1,11 +1,11 @@
 /**
  * POST /v1/review-access/activate — Google Play / App Store reviewer access.
  *
- * The submitted code is hashed and compared (timing-safe) with the configured
- * code hashes. On a match the grant is stored SERVER-SIDE, bound to the
- * authenticated identity, with an expiry (≤ 30 days); see
- * `review/review-access-repository.ts` for single-account codes, lockout,
- * revocation, kill switch and audit. Premium gates read that grant through
+ * The submitted code is canonicalised (case, spaces and hyphens ignored),
+ * hashed and compared (timing-safe) with the configured code hashes. On a
+ * match the grant is stored SERVER-SIDE, bound to the authenticated identity,
+ * with a sliding window (≤ 30 days); see `review/review-access-repository.ts`
+ * for reusable codes, renewal, lockout, revocation, kill switch and audit. Premium gates read that grant through
  * `ReviewAwarePremiumGuard` — never a client flag.
  *
  * Never touches `billing/*`, never records a purchase binding, never fakes a
@@ -13,7 +13,7 @@
  * Auth and App Check are required like every other protected route.
  */
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { AppCheckVerifier } from '../auth/app-check.js';
 import { createAppCheckVerifier } from '../auth/app-check.js';
@@ -29,6 +29,7 @@ import { systemClock, toEpochMs, type ServerClock } from '../reading/clock.js';
 import { MemoryDocumentStore } from '../reading/memory-document-store.js';
 import {
   ReviewAccessRepository,
+  reviewCodeHash,
   type ReviewAccessPolicy,
   type ReviewStatus,
 } from '../review/review-access-repository.js';
@@ -60,6 +61,8 @@ export function reviewAccessPolicy(config: AppConfig): ReviewAccessPolicy {
     failureWindowMs: 86_400_000,
     lockoutMs: config.reviewAccessLockoutMs,
     globalMaxFailuresPerHour: config.reviewAccessGlobalMaxFailuresPerHour,
+    activeCodeHashes: config.reviewAccessCodeHashes,
+    fortuneDailyMax: config.reviewAccessFortuneDailyMax,
   };
 }
 
@@ -150,31 +153,21 @@ export async function registerReviewAccessRoutes(
         log('unavailable');
         return reply.code(503).send({ granted: false, reason: 'unavailable' });
       };
-      let locked: boolean;
-      try {
-        locked = await repository.isLocked(identityKey, nowMs);
-      } catch {
-        return unavailable();
-      }
       const matched = matchConfiguredCode(request.body.code, config.reviewAccessCodeHashes);
-      if (locked) {
-        // A lockout guards NEW claims only. An identity that already holds
-        // an active grant and presents a valid code is confirmed
-        // idempotently (no new claim, no TTL extension); a wrong code from
-        // it is still refused without consuming anything.
-        let current: ReviewStatus;
+      // Wrong codes are throttled by the per-identity and global locks. A
+      // configured code is never refused because of a lock: the locks exist
+      // to slow guessing, and a ≥120-bit code cannot be guessed.
+      if (!matched) {
+        let locked: boolean;
         try {
-          current = await repository.status(identityKey, nowMs);
+          locked = await repository.isLocked(identityKey, nowMs);
         } catch {
           return unavailable();
         }
-        if (!(current.active && matched)) {
+        if (locked) {
           log('locked');
           return reply.code(200).send({ granted: false, reason: 'locked' });
         }
-      }
-
-      if (!matched) {
         let nowLocked: boolean;
         try {
           nowLocked = await repository.recordFailure(identityKey, nowMs, requestId);
@@ -208,9 +201,10 @@ export async function registerReviewAccessRoutes(
     },
   );
 
-  // GET /v1/review-access/status — read-only state of the CALLER's own grant.
-  // No code, no claim, no audit write; its own rate-limit bucket so status
-  // checks never consume activation attempts. Not affected by the wrong-code
+  // GET /v1/review-access/status — state of the CALLER's own grant. No code,
+  // no claim; an active grant past half of its window slides forward (one
+  // audited write) so a reviewer who keeps using the app is never cut off.
+  // Its own rate-limit bucket so status checks never consume activation attempts. Not affected by the wrong-code
   // lockout. No query parameters are accepted (no way to name another user).
   const statusRateLimit = createIdentityRateLimit(
     config.reviewAccessStatusRateLimitMax,
@@ -251,7 +245,7 @@ export async function registerReviewAccessRoutes(
       if (isLocked(config) && !identityKey.startsWith('sub:')) return done(200, off('none'), 'none');
       let status: ReviewStatus;
       try {
-        status = await repository.status(identityKey, toEpochMs(clock.now()));
+        status = await repository.statusAndRenew(identityKey, toEpochMs(clock.now()));
       } catch {
         // Storage outage: never "active", never a definitive "inactive".
         return done(503, off('unavailable'), 'unavailable');
@@ -266,7 +260,7 @@ export async function registerReviewAccessRoutes(
 
 /** Returns the configured hash the code matches, or null (timing-safe). */
 function matchConfiguredCode(submitted: string, hashes: readonly string[]): string | null {
-  const submittedHash = createHash('sha256').update(submitted.trim()).digest();
+  const submittedHash = Buffer.from(reviewCodeHash(submitted), 'hex');
   let found: string | null = null;
   for (const hex of hashes) {
     const expected = Buffer.from(hex, 'hex');

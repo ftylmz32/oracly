@@ -36,6 +36,12 @@ export const SOULMATE_GRACE_TRUST_WINDOW_MS = 3 * 86_400_000;
 
 export interface SoulmateEntitlementGuard {
   isPremiumActive(ownerUserId: string): Promise<boolean>;
+  /**
+   * True only for an account holding an active server-side REVIEWER grant
+   * (store review). Optional: purchase-only guards never implement it, so a
+   * normal user is never treated as a reviewer. Errors → false.
+   */
+  isReviewAccessActive?(ownerUserId: string): Promise<boolean>;
 }
 
 type PurchaseBindingData = {

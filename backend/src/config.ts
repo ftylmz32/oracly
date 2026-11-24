@@ -144,10 +144,25 @@ export type AppConfig = {
    * operator explicitly enables it for a review window.
    */
   reviewAccessEnabled: boolean;
-  /** All configured single-account code hashes (legacy hash included). */
+  /**
+   * All configured reviewer code hashes (legacy hash included). Each code is
+   * REUSABLE: any number of independent accounts may activate it, and it
+   * stays valid until an operator removes its hash (security incident only).
+   * Removing a hash also ends every grant that was activated with it.
+   */
   reviewAccessCodeHashes: string[];
-  /** Grant lifetime; clamped to 1–30 days (REVIEW_ACCESS_TTL_DAYS, default 14). */
+  /**
+   * Per-account grant window; clamped to 1–30 days (REVIEW_ACCESS_TTL_DAYS,
+   * default 30). It SLIDES: every activation and every status check renews
+   * it, and an expired account is renewed by entering the same code again.
+   */
   reviewAccessTtlMs: number;
+  /**
+   * Personal fortune readings a reviewer account may start per Turkey day
+   * without a purchase (REVIEW_ACCESS_FORTUNE_DAILY_MAX, default 20, 1–100).
+   * Cost guard only; one review credit is issued when the account has none.
+   */
+  reviewAccessFortuneDailyMax: number;
   /** Wrong codes per identity before lockout (default 5). */
   reviewAccessMaxFailures: number;
   /** Lockout after too many wrong codes (REVIEW_ACCESS_LOCKOUT_HOURS, default 24). */
@@ -524,7 +539,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.REVIEW_ACCESS_CODE_HASHES,
       env.REVIEW_ACCESS_CODE_HASH,
     ),
-    reviewAccessTtlMs: clampInt(env.REVIEW_ACCESS_TTL_DAYS, 14, 1, 30) * 86_400_000,
+    reviewAccessTtlMs: clampInt(env.REVIEW_ACCESS_TTL_DAYS, 30, 1, 30) * 86_400_000,
+    reviewAccessFortuneDailyMax: clampInt(env.REVIEW_ACCESS_FORTUNE_DAILY_MAX, 20, 1, 100),
     reviewAccessMaxFailures: clampInt(env.REVIEW_ACCESS_MAX_FAILURES, 5, 1, 20),
     reviewAccessLockoutMs:
       clampInt(env.REVIEW_ACCESS_LOCKOUT_HOURS, 24, 1, 168) * 3_600_000,

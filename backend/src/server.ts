@@ -23,6 +23,7 @@ import { registerFortunePackRecoveryRoute } from './routes/fortune-pack-recovery
 import { registerFortunePackNotificationRoutes } from './routes/fortune-pack-notifications.js';
 import { registerPaidReadingOperationRoute } from './routes/paid-reading-operations.js';
 import { registerRitualQuotaRoute } from './routes/ritual-quota.js';
+import { ReviewFortuneCredits } from './review/review-fortune-credits.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
 import { registerReviewAccessRoutes } from './routes/review-access.js';
@@ -318,8 +319,19 @@ export async function buildServer(options: BuildOptions) {
   });
   // Free coffee and palm routes stay open. The paid route uses the ledger
   // only when paid credits are required and Firestore is configured.
+  const reviewCredits =
+    options.fortuneLedger && options.reviewAccessRepository && options.soulmateEntitlement
+      ? new ReviewFortuneCredits(
+          options.fortuneLedger,
+          options.reviewAccessRepository,
+          options.soulmateEntitlement,
+          config,
+          options.readingClock,
+        )
+      : null;
   await registerFortunePackAccessRoute(app, config, {
     ledger: options.fortuneLedger ?? null,
+    reviewCredits,
   });
   await registerFortunePackRoutes(app, config, {
     ledger: options.fortuneLedger ?? null,
@@ -343,6 +355,7 @@ export async function buildServer(options: BuildOptions) {
     policy: readingWaitPolicy,
     flow: options.readingFlow,
     paidReadingLedger: options.fortuneLedger ?? null,
+    reviewCredits,
   });
   await registerRitualQuotaRoute(app, config, {
     store: options.ritualQuotaStore,

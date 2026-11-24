@@ -78,7 +78,12 @@ export async function admitDeepTarot(input: {
     // Migration state unknown: neither sell for Gems nor open — retryable.
     return { action: 'reply', status: 503, body: errorEnvelope(ErrorCode.noConfiguration) };
   }
-  if (mode === 'legacy_gems') return { action: 'legacy' };
+  if (mode === 'legacy_gems') {
+    // Store reviewers read Deep Tarot like Premium members without Gems
+    // (store "App access"). Everyone else keeps the unchanged Gem path.
+    if (await reviewerActive(input.guard, input.identity)) return { action: 'premium' };
+    return { action: 'legacy' };
+  }
 
   if (!input.guard) {
     if (!locked(input.config)) return { action: 'premium' };
@@ -107,6 +112,18 @@ export async function admitDeepTarot(input: {
   }
   if (reservation.kind === 'replay_window') return { action: 'pass', hold: null };
   return { action: 'reply', status: 403, body: errorEnvelope(ErrorCode.premiumRequired) };
+}
+
+async function reviewerActive(
+  guard: SoulmateEntitlementGuard | undefined,
+  identity: string,
+): Promise<boolean> {
+  if (!guard?.isReviewAccessActive) return false;
+  try {
+    return await guard.isReviewAccessActive(identity);
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -30,6 +30,11 @@ export class ReviewAwarePremiumGuard implements SoulmateEntitlementGuard {
       purchased = false;
     }
     if (purchased) return true;
+    return this.isReviewAccessActive(ownerUserId);
+  }
+
+  /** Active server-held reviewer grant only (never a purchase). Fails closed. */
+  async isReviewAccessActive(ownerUserId: string): Promise<boolean> {
     if (!this.config.reviewAccessEnabled || !this.reviews) return false;
     try {
       return await this.reviews.isActive(ownerUserId, toEpochMs(this.clock.now()));

@@ -57,6 +57,8 @@ export async function testApp(
     speechGrantStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     speechObjectStore?: import('../src/reading/staged-object-store.js').ReadingStagedObjectStore;
     fortuneLedger?: import('../src/reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
+    reviewAccessRepository?: import('../src/review/review-access-repository.js').ReviewAccessRepository | null;
+    deepTarotPasses?: import('../src/reading/deep-tarot-passes.js').DeepTarotPassLedger;
   } = {},
 ) {
   const app = await buildServer({
@@ -88,6 +90,8 @@ export async function testApp(
     speechGrantStore: options.speechGrantStore,
     speechObjectStore: options.speechObjectStore,
     fortuneLedger: options.fortuneLedger,
+    reviewAccessRepository: options.reviewAccessRepository,
+    deepTarotPasses: options.deepTarotPasses,
   });
   return app;
 }
