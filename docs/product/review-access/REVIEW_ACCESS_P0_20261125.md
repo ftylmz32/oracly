@@ -47,27 +47,50 @@ always visible on the Premium screen; Deep Tarot is Premium-gated client-side (n
 entry opens from the server access snapshot (`available > 0`); acceleration is retired; ads are off
 for Premium. No client change is required.
 
-## Known pre-existing issue (not changed here — product owner decision)
+## Paid fortunes (fixed 2026-11-25, product-owner approved — commit f2296761)
 
-Turkish-UI Coffee uses the three-photo V3 flow (client flag on in release builds). The v13 paid route
-refuses paid V3 for everyone (503, no credit reserved) because V3 runs on a pinned revision that does not
-settle fortune credits. Paid Coffee from fortune packs therefore fails in Turkish UI for buyers and
-reviewers alike; Palm, and Coffee V2 (non-Turkish UI), work. Fixing it changes the paid pipeline and
-needs separate approval.
+- Root cause: Coffee V3 tasks are pinned to revision `oracly-api-00071-bb2` (tag rc5c1090a0, Oct 20),
+  whose worker predates the fortune-credit ledger; v13 therefore refused every paid V3 (Turkish UI) with 503.
+  Fix: a V3 operation with a bound credit is scheduled to the release worker (stable target), which settles
+  credits; free V3 stays pinned. Ledger unreadable → no task. The V3 interpretation code is byte-identical
+  between 00071 and v13 (118/121 `ai/` modules; the 3 that differ are spend accounting only) and the model
+  env is identical, so output is unchanged.
+- Pre-existing defect found while testing: a settled paid reading never released its active-reading slot
+  (ledger `settleOperation` bypassed `repository.mutate`), so after six paid readings an account hit the
+  6-active cap permanently — a 10-pack buyer could not spend the last four credits. Fixed in the same
+  transaction as the credit write.
+- Review credits carry `origin: review_access`; when review access ends (revoked / expired / code retired /
+  kill switch) unused review credits are revoked before any reservation (fail closed).
+
+## Test status (backend, 2026-11-25)
+
+- 4007 passed, 0 failed, 2 skipped (skips pre-existing). Earlier 16 failures were stale pre-v13 tests
+  (fake bucket without `getFiles`, V3 file allowlists without the v13 paid route); proof and alignment in
+  commit 0a630124. Client (26111103 base): 67 review-access / fortune-pack tests pass.
+
+## No-traffic testing without weakening production
+
+- App Check is verified against Firebase JWKS (bypass off). Seven App Check debug tokens are already
+  registered for app.oracly (incl. `TECNO-KN8-debug-20261121`); a debug build with the debug provider and
+  the tag URL as backend reaches the new revision with real tokens. Paid V3 tasks from the tag revision run
+  on the stable worker (also v13 with settlement), so the test is valid before traffic moves.
+- Existing isolated QA: service `oracly-api-play-qa` with database `oracly-play-qa`
+  (`scripts/deploy-play-qa.sh` on the recovery branch refuses production data and hosts).
 
 ## Deploy runbook (NOT executed — requires product-owner approval)
 
-1. Build the image from `backend/` (Cloud Build, region europe-west1) and tag it `review-p0-20261125`.
-2. `gcloud run deploy oracly-api --image <digest> --region europe-west1 --no-traffic --tag review-p0
-   --update-env-vars REVIEW_ACCESS_ENABLED=true,REVIEW_ACCESS_TTL_DAYS=30,REVIEW_ACCESS_CODE_HASHES=<hash from the protected file>`
-   (`--update-env-vars` only; never `--set-env-vars`, which would wipe the other keys).
-3. Smoke the tag URL (`/health`, unauthenticated review routes answer 401).
+`docker` is not installed here; build the image with Cloud Build from `backend/` at commit 893ee5d1+.
+
+1. `REVIEW_ACCESS_CODE_HASHES=<hash from the protected file> NO_TRAFFIC=true REVISION_TAG=review-p0
+   scripts/deploy-cloud-run.sh` (or the equivalent `gcloud run deploy --no-traffic --tag review-p0
+   --update-env-vars …`). The release gate runs before deploy and on the new revision.
+2. `gcloud run revisions describe <new> --format=json | node scripts/check-review-access-release.mjs
+   --stdin --expect-code-file=<protected file>` → PASS.
+3. Tag URL smoke + debug-build device test (above).
 4. `gcloud run services update-traffic oracly-api --to-tags review-p0=100`.
-5. Real device (Play build): two fresh installs / anonymous accounts activate the same code; Premium,
-   Soulmate, Luna, Deep Tarot, a paid Palm reading; logs show `review_granted`.
-6. Rollback (one command): `gcloud run services update-traffic oracly-api --to-revisions oracly-api-00149-nam=100`.
-7. Play Console → App access: "No login required. Open Premium → 'Review access code' and enter the code
-   below. The code is reusable on any device and account and does not expire." + the code.
+5. Rollback: `gcloud run services update-traffic oracly-api --to-revisions oracly-api-00149-nam=100`.
+6. Play Console App access text: see ANDROID_RELEASE_PREP_26112501.md.
 
 Emergency stop without deploy: `scripts/review-access-admin.ts disable … --apply` (control document).
-One account: `revoke --uid=<firebase uid> --apply`. Compromised code: remove its hash and redeploy.
+One account: `revoke --uid=<firebase uid> --apply`. Compromised code: remove its hash and redeploy
+(gate override `REVIEW_ACCESS_RELEASE_OVERRIDE=security-incident`).
