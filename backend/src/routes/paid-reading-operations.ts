@@ -80,15 +80,16 @@ export async function registerPaidReadingOperationRoute(
       const parsed = parsePaidBody(request.body, config.coffeeV3CreationEnabled);
       if (!parsed.ok) return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
       if (!service) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
-      // Coffee V3 work is dispatched to READING_TASK_PINNED_TARGET_URL, a
-      // separately pinned revision that does not settle fortune credits.
-      // A paid V3 reading is refused BEFORE any credit is reserved.
-      if (parsed.coffeeCaptureContract != null) {
-        return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
-      }
+      // Paid Coffee V3 (three photos) is allowed: the task scheduler sends an
+      // operation with a bound credit to this release's worker, which settles
+      // the credit, instead of the pinned free-V3 revision, which cannot.
       // A store reviewer with no credit gets one review credit first; the
       // reservation below is then the same as for a purchased credit.
-      await options.reviewCredits?.ensureCredit(owner);
+      // Storage trouble here fails closed: no reservation, so an ended review
+      // access can never spend a leftover review credit.
+      if ((await options.reviewCredits?.ensureCredit(owner)) === 'unavailable') {
+        return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+      }
       try {
         const record = await service.create({
           ownerUserId: owner,

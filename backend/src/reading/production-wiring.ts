@@ -176,7 +176,14 @@ export function createProductionReadingWiring(
     : null;
   const results = firestore ? new ReadingResultRepository(firestore) : null;
   const providerStages = firestore ? new FirestoreProviderStageRepository(firestore) : null;
-  const scheduler = createReadingTaskScheduler(config);
+  // A paid Coffee V3 operation (credit bound in the ledger) is processed by
+  // this release's worker, which settles fortune credits (see scheduler).
+  const scheduler = createReadingTaskScheduler(
+    config,
+    fortuneLedger
+      ? async (operationId) => (await fortuneLedger.inspectByOperation(operationId)) != null
+      : undefined,
+  );
   const notificationTokens = firestore ? new ReadingNotificationTokens(firestore) : null;
   const notifier = notificationTokens
     ? new FirebaseReadingCompletionNotifier(config, notificationTokens)

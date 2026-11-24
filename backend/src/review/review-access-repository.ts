@@ -265,6 +265,11 @@ export class ReviewAccessRepository {
     });
   }
 
+  /** Whether this identity ever held a review grant (any state). THROWS. */
+  async hasRecord(identityKey: string): Promise<boolean> {
+    return (await this.ref(REVIEW_COLLECTIONS.entitlements, reviewDocId(identityKey)).get()).exists;
+  }
+
   /** Premium-check read path. Any error → false (fail closed). */
   async isActive(identityKey: string, nowMs: number): Promise<boolean> {
     try {

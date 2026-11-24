@@ -12,6 +12,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
 import { parseStoredRecord, toStoredDocument, type ReadingOperationRecord } from './operation-model.js';
+import {
+  DEFAULT_READING_ADMISSION_LIMITS,
+  readingAdmissionRefs,
+  releaseActiveReadingInTx,
+} from './reading-admission.js';
 import type {
   FirestoreDocRefLike,
   FirestoreLike,
@@ -61,6 +66,8 @@ type CreditDoc = {
   pendingRevocation: boolean;
   createdAtMs: number;
   updatedAtMs: number;
+  /** Set only on store-reviewer credits; purchased credits never carry it. */
+  origin?: 'review_access';
 };
 
 export type CreditView = {
@@ -150,6 +157,7 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
           pendingRevocation: false,
           createdAtMs: now,
           updatedAtMs: now,
+          ...(input.source === 'review_access' ? { origin: 'review_access' as const } : {}),
         };
         tx.set(this.firestore.collection(CREDITS).doc(creditId), credit);
         tx.set(this.firestore.collection(EVENTS).doc(randomBytes(16).toString('hex')), {
@@ -308,6 +316,16 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
           result.resultId !== next.resultId)) throw new ReadingCreditUnavailableError();
       // A delayed failure/cancel cannot refund a result that was already persisted.
       if (disposition === 'refund' && result) throw new ReadingCreditUnavailableError();
+      // A paid operation that leaves waiting/processing gives back its active
+      // reading slot, exactly like the unpaid path (operation-repository
+      // mutate). Without this every settled paid reading kept its slot and
+      // the account hit the active cap after six paid readings. Read here,
+      // before any write (Firestore transaction rule).
+      const leavesActive = isActiveStatus(current.status) && !isActiveStatus(next.status);
+      const admission = leavesActive
+        ? readingAdmissionRefs(this.firestore, input.ownerUserId, DEFAULT_READING_ADMISSION_LIMITS.createRateWindowMs, now).admission
+        : null;
+      const admissionSnap = admission ? await tx.get(admission) : null;
       const state = loaded.credit.state;
       if (disposition === 'refund') {
         if (state !== 'reserved') throw new ReadingCreditUnavailableError();
@@ -325,6 +343,7 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
           this.audit(tx, { ...input, creditId: loaded.credit.creditId, action: 'consume', atMs: now });
         }
       }
+      if (admission && admissionSnap) releaseActiveReadingInTx(tx, now, admissionSnap, admission);
       tx.set(opRef, { ...opSnap.data(), ...toStoredDocument(next) });
       return next;
     });
@@ -954,6 +973,43 @@ export class FirestoreReadingCreditLedger implements ReadingCreditGate {
     });
   }
 
+  /**
+   * Store-reviewer credits still AVAILABLE for this account become revoked
+   * (out of the pool), so ended review access never leaves a free reading.
+   * Purchased credits (no origin) and reserved / held / consumed credits are
+   * never touched: an in-flight reading settles normally, and a refunded one
+   * is swept on the next call. Returns how many were revoked.
+   */
+  async revokeUnusedReviewCredits(ownerUserId: string): Promise<number> {
+    const owner = requireOwner(ownerUserId);
+    const now = toEpochMs(this.clock.now());
+    return this.firestore.runTransaction(async (tx) => {
+      const poolRef = this.firestore.collection(POOLS).doc(docId(`pool\0${owner}`));
+      const available = stringList((await tx.get(poolRef)).data()?.availableIds);
+      const loaded: Array<{ ref: FirestoreDocRefLike; credit: CreditDoc }> = [];
+      for (const creditId of available) {
+        const ref = this.firestore.collection(CREDITS).doc(creditId);
+        const credit = parseCredit((await tx.get(ref)).data());
+        if (credit) loaded.push({ ref, credit });
+      }
+      const review = loaded.filter(({ credit }) =>
+        credit.origin === 'review_access' && credit.ownerUserId === owner && credit.state === 'available');
+      if (review.length === 0) return 0;
+      const revoked = new Set(review.map(({ credit }) => credit.creditId));
+      for (const { ref, credit } of review) {
+        tx.set(ref, { ...credit, state: 'revoked', updatedAtMs: now });
+        this.audit(tx, { ownerUserId: owner, creditId: credit.creditId, action: 'revoke_review_unused', operationId: null, atMs: now });
+      }
+      tx.set(poolRef, {
+        schemaVersion: 1,
+        ownerUserId: owner,
+        availableIds: available.filter((id) => !revoked.has(id)),
+        updatedAtMs: now,
+      });
+      return revoked.size;
+    });
+  }
+
   async availableCount(ownerUserId: string): Promise<number> {
     const snap = await this.firestore.collection(POOLS).doc(docId(`pool\0${requireOwner(ownerUserId)}`)).get();
     return stringList(snap.data()?.availableIds).length;
@@ -1215,6 +1271,10 @@ function parsePurchase(value: Record<string, unknown> | undefined): FortunePurch
   };
 }
 
+function isActiveStatus(status: ReadingOperationRecord['status']): boolean {
+  return status === 'waiting' || status === 'processing';
+}
+
 function parseCredit(value: Record<string, unknown> | undefined): CreditDoc | null {
   if (!value) return null;
   const creditId = asString(value.creditId);
@@ -1246,5 +1306,6 @@ function parseCredit(value: Record<string, unknown> | undefined): CreditDoc | nu
     pendingRevocation: value.pendingRevocation === true,
     createdAtMs: typeof value.createdAtMs === 'number' ? value.createdAtMs : 0,
     updatedAtMs: typeof value.updatedAtMs === 'number' ? value.updatedAtMs : 0,
+    ...(value.origin === 'review_access' ? { origin: 'review_access' as const } : {}),
   };
 }

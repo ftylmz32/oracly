@@ -26,12 +26,19 @@ export class NoopReadingTaskScheduler implements ReadingTaskScheduler {
   }
 }
 
+/**
+ * True when a fortune credit (purchased or store-review) is bound to the
+ * operation in the server ledger. THROWS when the ledger cannot be read.
+ */
+export type PaidOperationLookup = (operationId: string) => Promise<boolean>;
+
 export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
   private readonly auth: Pick<GoogleAuth, 'request'>;
 
   constructor(
     private readonly config: AppConfig,
     auth?: Pick<GoogleAuth, 'request'>,
+    private readonly paidOperation?: PaidOperationLookup,
   ) {
     this.auth = auth ?? new GoogleAuth({
       scopes: ['https://www.googleapis.com/auth/cloud-platform'],
@@ -47,7 +54,21 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
     const project = this.config.firebaseProjectId;
     const queue = this.config.readingTaskQueue;
     const location = this.config.readingTaskLocation;
-    const pinned = input.route === 'coffee-v3';
+    // Free Coffee V3 runs on the pinned revision (READING_TASK_PINNED_*),
+    // whose worker predates the fortune-credit ledger and can never settle a
+    // credit. A PAID V3 operation therefore runs on this release's own worker
+    // (same V3 pipeline, prompts and model pins), which consumes the credit on
+    // delivery and refunds it on failure. Ledger unreadable → fail closed: no
+    // task, so a paid reading can never run where its credit is not settled.
+    let paid = false;
+    if (input.route === 'coffee-v3' && this.paidOperation) {
+      try {
+        paid = await this.paidOperation(input.operationId);
+      } catch {
+        throw new ReadingTaskUnavailable();
+      }
+    }
+    const pinned = input.route === 'coffee-v3' && !paid;
     const target = pinned ? this.config.readingTaskPinnedTargetUrl : this.config.readingTaskTargetUrl;
     const audience = pinned ? this.config.readingTaskPinnedAudience : this.config.readingTaskAudience;
     const serviceAccount = this.config.readingTaskServiceAccount;
@@ -89,7 +110,10 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
   }
 }
 
-export function createReadingTaskScheduler(config: AppConfig): ReadingTaskScheduler {
+export function createReadingTaskScheduler(
+  config: AppConfig,
+  paidOperation?: PaidOperationLookup,
+): ReadingTaskScheduler {
   if (
     config.firebaseProjectId &&
     config.readingTaskQueue &&
@@ -97,7 +121,7 @@ export function createReadingTaskScheduler(config: AppConfig): ReadingTaskSchedu
     config.readingTaskAudience &&
     config.readingTaskServiceAccount
   ) {
-    return new CloudTasksReadingTaskScheduler(config);
+    return new CloudTasksReadingTaskScheduler(config, undefined, paidOperation);
   }
   return new NoopReadingTaskScheduler();
 }

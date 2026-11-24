@@ -31,15 +31,34 @@ export class ReviewFortuneCredits {
     private readonly clock: ServerClock = systemClock(),
   ) {}
 
-  /** Issues one review credit when this reviewer has none. Never throws. */
+  /**
+   * Issues one review credit when this reviewer has none. For an account
+   * whose review access ended (revoked, expired, code retired, kill switch),
+   * any unused review credit is revoked first, so ended access never leaves
+   * a free reading. Never throws; called before every access check and every
+   * paid reservation.
+   */
   async ensureCredit(identityKey: string): Promise<ReviewFortuneIssue> {
     try {
-      if (!this.config.reviewAccessEnabled || !this.guard.isReviewAccessActive) return 'not_reviewer';
-      if (!(await this.guard.isReviewAccessActive(identityKey))) return 'not_reviewer';
+      const active =
+        this.config.reviewAccessEnabled &&
+        this.guard.isReviewAccessActive != null &&
+        (await this.guard.isReviewAccessActive(identityKey));
+      if (!active) {
+        // Only accounts that ever held a review grant can own review credits.
+        if (await this.reviews.hasRecord(identityKey)) {
+          await this.ledger.revokeUnusedReviewCredits(identityKey);
+        }
+        return 'not_reviewer';
+      }
       const summary = await this.ledger.accountSummary(identityKey);
       if (summary.available > 0 || summary.reserved > 0 || summary.held > 0) return 'has_credit';
       const slot = await this.reviews.claimFortuneSlot(identityKey, toEpochMs(this.clock.now()));
-      if (!slot.granted) return slot.reason === 'daily_limit' ? 'daily_limit' : 'not_reviewer';
+      if (!slot.granted) {
+        if (slot.reason === 'daily_limit') return 'daily_limit';
+        await this.ledger.revokeUnusedReviewCredits(identityKey);
+        return 'not_reviewer';
+      }
       await this.ledger.grant({
         ownerUserId: identityKey,
         units: 1,
