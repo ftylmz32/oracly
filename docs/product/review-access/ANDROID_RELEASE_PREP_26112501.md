@@ -1,5 +1,10 @@
 # Android release preparation — 1.0.1+26112501 (2026-11-25)
 
+> **SUPERSEDED 2026-11-25.** The live Play build is 26111102 (1.0.0) = `ba07f793`, proven against the
+> Play Console AAB/APK. The Android release is prepared on branch `release/android-26112501`
+> (worktree `C:/ORACLY/ORACLY_RELEASE_26112501`, docs/release/ANDROID_1.0.1_26112501.md). The client in
+> THIS branch (72802929 base) must not be used for the AAB.
+
 No code, hash, key or secret value appears in this document.
 
 ## Version
