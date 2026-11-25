@@ -1,7 +1,7 @@
-/// The free-reading line must state the real renewal time: the ritual quota
-/// counts Turkey days (backend `turkeyDayKey`, UTC+3 all year), so it renews
-/// at 00:00 in Türkiye — 21:00 UTC. A reading at 23:45 UTC on 21.11 was
-/// stored on 22.11.
+/// The free-reading line must state the real renewal time. The live v13
+/// ritual quota counts UTC days (`renews: 'UTC'`), so on a device in
+/// Türkiye it renews at 03.00 — never "00.00 Türkiye". The time is shown on
+/// the device's own clock and follows the server's `renews` boundary.
 library;
 
 import 'package:flutter/material.dart';
@@ -10,15 +10,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/l10n/l10n.dart';
 import 'package:oracly_new/features/fortune_pack/entry/daily_ritual_allowance.dart';
 
-Widget _line(String kind) => ProviderScope(
+Widget _line(String kind, {Duration boundary = Duration.zero}) => ProviderScope(
   overrides: [
     dailyRitualAllowanceProvider.overrideWith(
-      (ref) async => const DailyRitualAllowance(
+      (ref) async => DailyRitualAllowance(
         confirmed: true,
         coffeeRemaining: 1,
         palmRemaining: 2,
         rewardAds: 0,
         rewardCompleted: 0,
+        boundaryOffset: boundary,
       ),
     ),
   ],
@@ -27,19 +28,44 @@ Widget _line(String kind) => ProviderScope(
   ),
 );
 
-void main() {
-  tearDown(() => OraclyL10n.bind('tr'));
+Future<String> _text(WidgetTester tester, Widget w) async {
+  await tester.pumpWidget(w);
+  await tester.pump();
+  return tester.widget<Text>(find.byType(Text)).data!;
+}
 
-  testWidgets('Turkish line says 00.00 Türkiye time, never 03.00', (
-    tester,
-  ) async {
+void main() {
+  setUp(() {
+    ritualAllowanceClock = () => DateTime.utc(2026, 11, 22, 12);
+    ritualLocalOffset = (_) => const Duration(hours: 3); // Türkiye
+  });
+  tearDown(() {
     OraclyL10n.bind('tr');
-    await tester.pumpWidget(_line('palm'));
-    await tester.pump();
-    final text = tester.widget<Text>(find.byType(Text)).data!;
+    ritualAllowanceClock = DateTime.now;
+    ritualLocalOffset = (utc) => utc.toLocal().timeZoneOffset;
+  });
+
+  testWidgets('Turkish line: UTC contract renews at 03.00 on a Türkiye device', (tester) async {
+    OraclyL10n.bind('tr');
+    final text = await _text(tester, _line('palm'));
     expect(text, contains('Bugünkü ücretsiz el: 2'));
-    expect(text, contains('Türkiye saatiyle 00.00'));
-    expect(text, isNot(contains('03.00')));
+    expect(text, contains('Yenilenme: her gün 03.00 (senin saatinle).'));
+    expect(text, isNot(contains('00.00')));
+    expect(text, isNot(contains('Türkiye saatiyle')));
+  });
+
+  testWidgets('the same line on a device in another time zone', (tester) async {
+    OraclyL10n.bind('tr');
+    ritualLocalOffset = (_) => const Duration(hours: 1); // Berlin (winter)
+    expect(await _text(tester, _line('coffee')), contains('her gün 01.00'));
+    ritualLocalOffset = (_) => const Duration(hours: -5); // New York (winter)
+    expect(await _text(tester, _line('coffee')), contains('her gün 19.00'));
+  });
+
+  testWidgets('a server that reports Europe/Istanbul shows 00.00 in Türkiye', (tester) async {
+    OraclyL10n.bind('tr');
+    final text = await _text(tester, _line('coffee', boundary: const Duration(hours: 3)));
+    expect(text, contains('her gün 00.00'));
   });
 
   testWidgets('palm ads follow that session, not the other fortune', (
@@ -72,15 +98,13 @@ void main() {
     expect(text, isNot(contains('6 / 6')));
   });
 
-  testWidgets('English line says 00:00 Turkey time / 21:00 UTC', (
+  testWidgets('English line: renews daily at 03:00 your time (Türkiye device)', (
     tester,
   ) async {
     OraclyL10n.bind('en');
-    await tester.pumpWidget(_line('coffee'));
-    await tester.pump();
-    final text = tester.widget<Text>(find.byType(Text)).data!;
+    final text = await _text(tester, _line('coffee'));
     expect(text, contains('Free coffee reading today: 1'));
-    expect(text, contains('00:00 Turkey time (21:00 UTC)'));
-    expect(text, isNot(contains('03:00')));
+    expect(text, contains('Renews daily at 03:00 your time.'));
+    expect(text, isNot(contains('Turkey time')));
   });
 }
