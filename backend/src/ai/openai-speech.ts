@@ -79,7 +79,11 @@ async function speechOnce(
 ): Promise<{ audioBase64: string; mimeType: string } | null> {
   if (spend) {
     const quote = quoteSpeech(body.model, body.input.length);
-    if ('unpriced' in quote) fail(ErrorCode.spendGuard, 503);
+    // An unpriced model (mini-TTS: no published output ceiling) is skipped,
+    // not fatal: the chain continues to the priced tts-1-hd fallback. Throwing
+    // here (since 2026-10-20) stopped the chain at the first model, so with the
+    // daily spend guard on every Luna voice request failed with 503.
+    if ('unpriced' in quote) return null;
     await spend.reserve({ key: reservationKey, ceilingMicros: quote.ceilingMicros });
   }
   const controller = new AbortController();
