@@ -148,6 +148,9 @@ void main() {
       expect(after.coffeeReward.completed, 0);
       expect(after.rewardsReadyFor('coffee'), isFalse);
       expect(server.gets, 2);
+      // Dispose before testWidgets' pending-timer check (it runs before
+      // addTearDown); the provider cancels its timers in ref.onDispose.
+      container.dispose();
     }, () => server.client);
   });
 
@@ -159,6 +162,7 @@ void main() {
       // Device slept through midnight; the timer has not fired yet.
       _now = DateTime.utc(2026, 11, 23, 6);
       expect(container.read(dailyRitualAllowanceProvider).today, isNull);
+      container.dispose();
     }, () => server.client);
   });
 
@@ -176,6 +180,7 @@ void main() {
       final up = await _settle(tester, container);
       expect(up!.confirmed, isTrue);
       expect(up.coffeeReward.completed, 6);
+      container.dispose();
     }, () => server.client);
   });
 
@@ -203,6 +208,7 @@ void main() {
       expect(server.gets, 2);
       expect(fresh!.observedDay, '2026-11-23');
       expect(fresh.coffeeReward.completed, 0);
+      container.dispose();
     }, () => server.client);
   });
 
