@@ -94,3 +94,26 @@ for Premium. No client change is required.
 Emergency stop without deploy: `scripts/review-access-admin.ts disable … --apply` (control document).
 One account: `revoke --uid=<firebase uid> --apply`. Compromised code: remove its hash and redeploy
 (gate override `REVIEW_ACCESS_RELEASE_OVERRIDE=security-incident`).
+
+## 2026-11-25 — 0%-traffic production revision (approved) — evidence
+
+No code, hash or token appears here.
+
+- Image: Cloud Build `bdf62940`, `oracly-api@sha256:3d173d8c…` from commit 12a95900. Its dist is
+  byte-identical (277/277) to a local `tsc` build of that commit.
+- Revision `oracly-api-00151-qun`, tag `review-p0`, **0 % traffic**. `oracly-api-00149-nam` keeps
+  100 %. Only REVIEW_ACCESS_ENABLED / _CODE_HASHES / _TTL_DAYS differ; SA, resources and timeout
+  are identical.
+- Release gate: PASS before deploy (inherited env) and on 00151 (`--expect-code-file`). Today's
+  00149 config FAILS the gate.
+- E2E on the tag URL: real anonymous Firebase accounts; App Check from the registered device
+  debug token via `exchangeDebugToken`. 31/32 pass: normal paywalls, reusable code on 3 accounts,
+  wrong code, isolation, Luna text, Deep Tarot, review credit in Firestore, real three-photo paid
+  V3 (task → stable worker 00149, not pinned 00071; result ready, credit consumed), revocation.
+  The 1 failure: Luna voice 503 spend_guard — a production defect since 2026-10-20, fixed locally
+  in 4bc682c0, **not deployed**.
+- Google review 2026-11-18 11:19–11:28 UTC: 10 activations answered 401 while the same device's
+  auth + App Check wallet calls answered 200. Client token defect, fixed in 779c57f7.
+  **A new AAB is required.**
+- Rollback: `gcloud run services update-traffic oracly-api --to-revisions oracly-api-00149-nam=100`
+  (00149 Ready; immutable image and env; also reachable at tag prod-v13).

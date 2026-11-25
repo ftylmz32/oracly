@@ -15,7 +15,9 @@ No code, hash, key or secret value appears in this document.
 
 ## Open decision before building the AAB — which client code ships
 
-The backend fix needs no client change. The client in this branch is exactly `72802929`
+**Update 2026-11-25: a client change IS required.** Commit 779c57f7: reviewer-access calls sent
+no Firebase ID token, and Google review on 2026-11-18 got 401. The release must contain it.
+Apart from that commit and the version bump, the client in this branch is exactly `72802929`
 (RC 26111103). The production dart-defines file was edited on 2026-11-20 14:34 in the recovery
 worktree, so the 2026-11-20 Play build may have been made from the recovery branch, which by
 that date had three more client commits:
@@ -56,3 +58,16 @@ upload date), plus this version bump only.
 1. Backend first (approval): deploy, gate PASS, no-traffic test, traffic move.
 2. Play Console App access text + code.
 3. AAB 26112501 to Play (approval), then reply to the policy notice.
+
+## Build toolchain (verified 2026-11-25)
+
+Flutter 3.44.8 (`C:\src\flutter_3.44.8`). Flutter 3.50 refuses the project's Gradle 9.1.0. Copy
+`android/app/google-services.json` from the recovery worktree (gitignored; same Firebase app).
+
+## Identifying the Play 26111103 source (no guessing)
+
+Local evidence cannot settle it: no release artifact, no Gradle bundleRelease log, and Play API is
+403 here. Since 2026-11-12 production received no call to a recovery-only endpoint and no 404.
+Method: Play Console → App bundle explorer → 26111103 → download the signed universal APK, then
+compare its `libapp.so` strings with markers from 72802929 (web deletion code UI) and
+e56345c9 / cf4d32d5 (UI disabled; shared free-reading lobby, `ritual-quota/rewarded`).
