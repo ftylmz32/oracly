@@ -9,6 +9,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -222,6 +224,11 @@ describe('deploy-cloud-run.sh revision lineage labels (behaviour)', () => {
     repo = mkdtempSync(join(tmpdir(), 'deploy-lineage-'));
     writeFileSync(join(repo, 'Dockerfile'), 'FROM scratch\n');
     writeFileSync(join(repo, 'package-lock.json'), '{}\n');
+    // The review access release gate is part of the deploy contract.
+    mkdirSync(join(repo, 'scripts'));
+    for (const f of ['check-review-access-release.mjs', 'review-access-code.mjs']) {
+      copyFileSync(fileURLToPath(new URL(`../scripts/${f}`, import.meta.url)), join(repo, 'scripts', f));
+    }
     git('init', '-q');
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'fixture');
@@ -252,8 +259,11 @@ describe('deploy-cloud-run.sh revision lineage labels (behaviour)', () => {
       BACKEND_DIR: posix(repo),
       IMAGE: 'example.invalid/oracly-api:test',
       STUB_LOG: posix(log),
+      // Describe calls answer like Cloud Run (service template + revision
+      // shape) so the review access release gate runs for real.
+      STUB_DESCRIBE_JSON: describeJson(overrides.STUB_REVIEW_ENABLED ?? 'true'),
       'BASH_FUNC_gcloud%%':
-        '() { printf "gcloud %s\\n" "$*" >> "$STUB_LOG"; if [ "$1 $2 $3" = "run services describe" ] && [ -n "${STUB_NEW_SERVICE:-}" ]; then return 1; fi; return 0; }',
+        '() { printf "gcloud %s\\n" "$*" >> "$STUB_LOG"; if [ "$1 $2 $3" = "run services describe" ] && [ -n "${STUB_NEW_SERVICE:-}" ] && ! grep -q "run deploy" "$STUB_LOG"; then return 1; fi; case "$*" in *--format=json*) printf "%s" "$STUB_DESCRIBE_JSON";; *latestCreatedRevisionName*) printf "oracly-api-00999-new";; esac; return 0; }',
       'BASH_FUNC_docker%%': '() { printf "docker %s\\n" "$*" >> "$STUB_LOG"; return 0; }',
     });
     for (const [k, v] of Object.entries(overrides)) {
@@ -270,6 +280,21 @@ describe('deploy-cloud-run.sh revision lineage labels (behaviour)', () => {
     const deploy = calls.find((c) => c.startsWith('gcloud run deploy')) ?? '';
     return { status: result.status, stderr: result.stderr ?? '', calls, deploy };
   }
+
+  function describeJson(enabled: string) {
+    const env = [
+      { name: 'REVIEW_ACCESS_ENABLED', value: enabled },
+      { name: 'REVIEW_ACCESS_CODE_HASHES', value: 'a'.repeat(64) },
+    ];
+    return JSON.stringify({ spec: { template: { spec: { containers: [{ env }] } }, containers: [{ env }] } });
+  }
+
+  it('refuses to deploy when review access would be OFF (release gate)', () => {
+    const result = run({ STUB_REVIEW_ENABLED: 'false' });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/review access would be OFF/);
+    expect(result.deploy).toBe('');
+  }, 30_000);
 
   const labels = (source: string, release: string, phase: string) =>
     `--update-labels=source_commit=${source},release_head=${release},oracly_phase=${phase}`;
