@@ -40,6 +40,36 @@ void main() {
     expect(text.toLowerCase(), isNot(contains('gece yarısı')));
   });
 
+  testWidgets('palm ads follow that session, not the other fortune', (
+    tester,
+  ) async {
+    OraclyL10n.bind('tr');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dailyRitualAllowanceProvider.overrideWith(
+            (ref) async => const DailyRitualAllowance(
+              confirmed: true,
+              coffeeRemaining: 1,
+              palmRemaining: 2,
+              rewardAds: 6,
+              rewardCompleted: 0,
+              coffeeReward: RitualRewardProgress(confirmed: true, completed: 0),
+              palmReward: RitualRewardProgress(confirmed: true, completed: 3),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DailyRitualAllowanceLine(kind: 'palm')),
+        ),
+      ),
+    );
+    await tester.pump();
+    final text = tester.widget<Text>(find.byType(Text)).data!;
+    expect(text, contains('3 / 6'));
+    expect(text, isNot(contains('6 / 6')));
+  });
+
   testWidgets('English line says 03:00 Turkey time / 00:00 UTC', (
     tester,
   ) async {

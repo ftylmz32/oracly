@@ -4,17 +4,25 @@ library;
 import 'package:flutter/material.dart';
 
 import 'oracly_runtime_config.dart';
+import 'play_qa_endpoint.dart';
 
 enum ReleaseStartupDecision { allow, blockMisconfiguredRelease }
 
 abstract final class ReleaseStartupGate {
   ReleaseStartupGate._();
 
-  /// Only a release-locked PRODUCTION build is gated, on the existing
-  /// [OraclyRuntimeConfig.missingMandatoryReleaseKeys] contract.
-  /// Development (never release-locked), internal and staging keep their
-  /// current behaviour.
+  /// A release-locked production build still uses the mandatory endpoint
+  /// contract. A Play QA build is also blocked until both of its endpoints
+  /// are present and outside the production host. Development, internal,
+  /// and staging keep their current behaviour.
   static ReleaseStartupDecision evaluate(OraclyRuntimeConfig config) {
+    if (config.environment.isPlayQa) {
+      final proxy = PlayQaEndpoint.accepted(config.aiProxyUrl);
+      final billing = PlayQaEndpoint.accepted(config.billingVerifyUrl);
+      return proxy != null && billing != null
+          ? ReleaseStartupDecision.allow
+          : ReleaseStartupDecision.blockMisconfiguredRelease;
+    }
     if (!config.releaseLocked || !config.environment.isProduction) {
       return ReleaseStartupDecision.allow;
     }

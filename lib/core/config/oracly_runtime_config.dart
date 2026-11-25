@@ -6,6 +6,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app_environment.dart';
 import 'oracly_runtime_keys.dart';
+import 'play_qa_endpoint.dart';
 import 'release_endpoint_policy.dart';
 
 class OraclyRuntimeConfig {
@@ -119,10 +120,14 @@ class OraclyRuntimeConfig {
     return OraclyRuntimeConfig(
       environment: environment,
       releaseLocked: locked,
-      aiProxyUrl: isInternal
+      aiProxyUrl: environment.isPlayQa
+          ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.aiProxyUrl))
+          : isInternal
           ? internalAiProxyUrl
           : endpoint(OraclyRuntimeKeys.aiProxyUrl),
-      billingVerifyUrl: isInternal
+      billingVerifyUrl: environment.isPlayQa
+          ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.billingVerifyUrl))
+          : isInternal
           ? internalBillingVerifyUrl
           : endpoint(OraclyRuntimeKeys.billingVerifyUrl),
       privacyPolicyUrl: _publicDoc(

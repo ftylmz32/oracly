@@ -7,6 +7,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'app_environment.dart';
 import 'oracly_runtime_config.dart';
 import 'oracly_runtime_keys.dart';
+import 'play_qa_endpoint.dart';
 
 /// Resolves API hosts and feature flags from environment variables.
 class EnvironmentConfig {
@@ -66,6 +67,13 @@ class EnvironmentConfig {
     AppEnvironment env,
     Map<String, String> source,
   ) {
+    if (env.isPlayQa) {
+      return PlayQaEndpoint.originOrEmpty(
+        source['API_BASE_URL'] ??
+            source['QA_API_BASE_URL'] ??
+            _baseFromAiProxy(source['ORACLY_AI_PROXY_URL']),
+      );
+    }
     final override = source['API_BASE_URL'];
     var raw = (override != null && override.isNotEmpty)
         ? override
@@ -76,6 +84,7 @@ class EnvironmentConfig {
                   'https://staging-api.oracly.app',
             AppEnvironment.production =>
               source['PROD_API_BASE_URL'] ?? _productionFallback,
+            AppEnvironment.qa => '',
           };
     if (raw.trim().isEmpty && env.isDevelopment && !kReleaseMode) {
       raw =

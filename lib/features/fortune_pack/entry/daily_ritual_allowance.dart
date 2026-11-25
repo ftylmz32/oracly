@@ -134,13 +134,13 @@ class DailyRitualAllowanceLine extends ConsumerWidget {
         : (turkish
               ? 'Bugünkü ücretsiz kahve: $remaining'
               : 'Free coffee reading today: $remaining');
-    // The server counts days in UTC (ritual-daily-quota / serverDayKey);
-    // Türkiye is UTC+3 all year, so the allowance renews at 03:00 there.
     final renews = turkish
         ? 'Türkiye saatiyle 03.00’te yenilenir.'
         : 'Renews at 03:00 Turkey time (00:00 UTC).';
     if (allowance.rewardAds <= 0) return '$label. $renews';
-    final left = (allowance.rewardAds - allowance.rewardCompleted).clamp(0, 6);
+    final reward = kind == 'palm' ? allowance.palmReward : allowance.coffeeReward;
+    if (!reward.confirmed) return '$label. $renews';
+    final left = (allowance.rewardAds - reward.completed).clamp(0, 6);
     final ads = turkish
         ? 'Ücretsiz fal için kalan ödüllü reklam: $left / ${allowance.rewardAds}.'
         : 'Rewarded ads left for free reading: $left / ${allowance.rewardAds}.';

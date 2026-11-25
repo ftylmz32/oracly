@@ -1,0 +1,7 @@
+{
+  "APP_ENV": "qa",
+  "API_BASE_URL": "https://REPLACE_WITH_PLAY_QA_HOST",
+  "ORACLY_AI_PROXY_URL": "https://REPLACE_WITH_PLAY_QA_HOST/v1/ai/complete",
+  "ORACLY_BILLING_VERIFY_URL": "https://REPLACE_WITH_PLAY_QA_HOST/v1/billing/verify",
+  "QA_API_BASE_URL": "https://REPLACE_WITH_PLAY_QA_HOST"
+}
