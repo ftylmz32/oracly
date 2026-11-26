@@ -1162,3 +1162,50 @@ WORKSPACE kirli ağaç: 460 kayıt. HEAD’e göre gerçek içerik farkı 328 do
 P0’daki kaydedilmemiş gece işi (Home Master, niyet, `fortuneSelectionCovers`, gece raporu, yarım P1B) bu daldadır. P1B testi `ritual-reward-ssv.test.ts` içinde 1 düşüşle bitti (`rewarded_ad_required` yerine günlük kota). O kod WORKSPACE’e kopyalanmadı.
 
 Product Owner’ın ilan ettiği ana dizin `C:\ORACLY\WORKSPACE` olarak duruyor. Kasım entegrasyon dalının açık kopyası hâlâ P0 worktree’sindedir. Dal taşınmadı, merge edilmedi, dosya silinmedi.
+
+## Kaynak kurtarma — uygulandı
+
+Tarih: 26 Kasım 2026. Yeni klasör, worktree, `reset --hard`, `clean`, zorla checkout, push ve deploy yok. Geçmiş yeniden yazılmadı.
+
+### Güvenlik commitleri
+
+| Dal | Commit | İçerik |
+|---|---|---|
+| `safety/review-night-20261126` | `ddf27d1dd6c002fb742ed66d5f58e1d4e4d67442` | 110 dosya. Home Master, Niyet, Luna notu, `fortuneSelectionCovers`, gece güvenlik düzeltmeleri, P1B ve regresyon testleri. `android/build/`, `tool/qa/coffee_v2/` ve cihaz görüntüleri dışarıda. |
+| `safety/workspace-coffee-20261126` | `2a88d67d94ccb8d61733e82a48ca59eea6fc60c7` | 425 dosya. Kahve dalının kaydedilmemiş ağacı, 20 silme kaydı ve takipsiz ürün kaynakları. |
+
+Dışarıda bırakılan ve diskte duranlar: `backend_candidate_20261106/`, `tool/dart_defines.internal.json`, `tool/dart_defines.test_backend.json`, golden hata görüntüleri, `tool/qa/coffee_v2/`. Gizli anahtar commit’e girmedi.
+
+`integrate/single-source-20261125` ucu bu işleme kadar `85512481f781e69a1f96dd619f0e0332ee5889a6` idi. WORKSPACE bu dala geçti ve review güvenlik commit’ine fast-forward etti. P0 worktree `safety/review-night-20261126` üzerinde kaldı. `fix/coffee-c21-private-meaning-handoff-20261006` ucu `650223b9144a98dd3a736ff0e45b95faec5db250` olarak duruyor.
+
+### Seçici bütünleştirme
+
+Gece geliştirmeleri fast-forward ile geldi: Niyet, Home Master, Luna notu, Review Access ağacı, `fortuneSelectionCovers`, P1B, gece testleri. `grantsCredit` ve `serverSixStepReady` sabiti `false` kaldı.
+
+A sınıfı `feature_flag_debug_overrides.dart` ve `coffee_cup_hero.dart` satır sonu dışında gece HEAD ile aynı. Kopyalanmadı.
+
+C sınıfı yedi dosyada gece metni duruyor. Kahve güvenlik commit’i bu dosyalarda gece eklerini siliyordu. Home Master’ın gece hali korundu. Kahve hali `2a88d67d` içinde duruyor.
+
+20 silme kahve güvenlik commit’inde kayıtlı. Bunların 18’i `artifacts/true-10-10` görüntüsü. `oracly_gem_icon_painter.dart` ve `premium_reference_benefits_section.dart` entegrasyon ağacında duruyor; yeniden silinmedi. Gece silmesi `home_reference_gems_banner.dart` fast-forward ile geldi.
+
+55 golden PNG kahve güvenlik commit’inde kaldı. Entegrasyon dalının görsellerinin üzerine yazılmadı.
+
+Kahve ağacının Kasım satırlarını silen diğer metin farkları da alınmadı. Bunlar `chat-style.ts`, `service.ts`, astroloji gökyüzü dosyaları, palmiye iniş ekranı, `pubspec.yaml` ve Yıldızname dokümanlarını içerir. Güvenli otomatik birleşmeleri yok. Kaynak `2a88d67d` üzerinde.
+
+### FROZEN
+
+`5c1090a01393c9861df8ac152cf76467cad5f6e9` ile entegrasyon HEAD arasında `tarot-prompts.ts`, `coffee-style.ts`, `dream-prompts.ts`, `palm-style.ts`, `narrative-yildizname-prompts.ts`, `narrative-yildizname-limits.ts` ve `narrative-yildizname-prompt-rules.ts` için satır sonu dışı fark yok. Bu dosyalara 21 Ekim commit’inden sonra, `85512481` dahil, yeni commit değmedi. Onaylı davranış commit’teki testte duruyor: portre 320–440, `WORD ECONOMY`, `NO BACKSTORY`. Kahve çalışma kopyasındaki 400–550 ve kural silmeleri `2a88d67d` içinde kaldı, entegrasyon dalına girmedi.
+
+### P1B
+
+Eski düşüş, altı doğrulanmış reklamdan sonra ikinci kahve işleminin `rewarded_ad_required` beklemesindendi. Sözleşme ayrıdır: günlük kota önce bakılır, reklam hakkı ancak kota dolmadan aranır. Beş reklam `rewarded_ad_required` döner ve günlük sayacı artırmaz. Altıncı reklamdan sonra bir işlem tutar. Aynı kimlik, açık tutma sürerken `rate_limited` döner. İkinci kahve `coffee_daily_quota` döner. Başarısız fal hem kotayı hem reklam hakkını geri verir; yeni işlem yine tutar. İki eşzamanlı kabulden biri tutar. Palm, kendi altı reklamı olmadan `rewarded_ad_required` döner.
+
+`ritual-reward-ssv.test.ts` 8, `ritual-daily-quota.test.ts` 11, `rewarded-ads.test.ts` 3 geçti. Backend `typecheck` ve `build` geçti.
+
+### Son doğrulama
+
+`flutter analyze lib test`: 2002 kayıt, 0 error. Üç uyarı dondurulmuş tarot dosyalarında. Flutter regresyonu 18 test geçti: fal seçim kapsamı, ödül istemcisi, niyet, yirmi yerel ana sayfa geçişi. Analyzer’ın yeniden yazdığı `analysis_options.yaml`, `pubspec.lock` ve üretilmiş registrant dosyaları ürün commit’ine alınmadan geri alındı.
+
+Telefon TECNO KN8 bağlı. Üzerinde P0 dizininden açılmış debug oturumu duruyor. İkinci kurulum başlatılmadı. Telefon WORKSPACE ikilisine geçmedi.
+
+P1C başlatılmadı.

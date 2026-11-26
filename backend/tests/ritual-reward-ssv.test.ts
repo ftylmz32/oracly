@@ -124,8 +124,7 @@ describe('ritual rewarded SSV', () => {
     await app.close();
   });
 
-  it('spends one coffee grant once and returns it when the reading fails', async () => {
-    const { app, store, clock, config } = await setup();
+  async function verifiedCoffee(app: Awaited<ReturnType<typeof setup>>['app'], views: number, tag: string) {
     const opened = await app.inject({
       method: 'POST',
       url: '/v1/ritual-quota/rewarded/attempt',
@@ -133,9 +132,9 @@ describe('ritual rewarded SSV', () => {
       payload: { kind: 'coffee' },
     });
     let custom = opened.json().customData as string;
-    const identity = identityKeyFromSubject('user-a');
-    for (let step = 1; step <= 5; step += 1) {
-      expect((await app.inject({ method: 'GET', url: ssv(custom, `spend-${step}`) })).statusCode).toBe(200);
+    for (let step = 1; step <= views; step += 1) {
+      expect((await app.inject({ method: 'GET', url: ssv(custom, `${tag}-${step}`) })).statusCode).toBe(200);
+      if (step === views) break;
       const next = await app.inject({
         method: 'POST',
         url: '/v1/ritual-quota/rewarded/attempt',
@@ -144,11 +143,30 @@ describe('ritual rewarded SSV', () => {
       });
       custom = next.json().customData as string;
     }
+  }
+
+  it('returns rewarded_ad_required until six verified ads exist', async () => {
+    const { app, store, clock, config } = await setup();
+    await verifiedCoffee(app, 5, 'gate');
+    const identity = identityKeyFromSubject('user-a');
     const five = await admitRitualQuota({
       config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-early',
     });
+    expect(five.action).toBe('reply');
     expect(JSON.stringify(five)).toContain('rewarded_ad_required');
-    expect((await app.inject({ method: 'GET', url: ssv(custom, 'spend-6') })).statusCode).toBe(200);
+    expect(JSON.stringify(five)).not.toContain('coffee_daily_quota');
+    const again = await admitRitualQuota({
+      config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-early2',
+    });
+    expect(JSON.stringify(again)).toContain('rewarded_ad_required');
+    expect((await coffee(app, 'user-a')).completed).toBe(5);
+    await app.close();
+  });
+
+  it('spends one coffee grant once and returns it when the reading fails', async () => {
+    const { app, store, clock, config } = await setup();
+    await verifiedCoffee(app, 6, 'spend');
+    const identity = identityKeyFromSubject('user-a');
     const first = await admitRitualQuota({
       config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0001',
     });
@@ -156,22 +174,60 @@ describe('ritual rewarded SSV', () => {
     const replay = await admitRitualQuota({
       config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0001',
     });
+    expect(replay.action).not.toBe('hold');
     expect(JSON.stringify(replay)).toContain('rate_limited');
-    const second = await admitRitualQuota({
-      config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0002',
-    });
-    expect(second.action).not.toBe('hold');
-    expect(JSON.stringify(second)).toContain('coffee_daily_quota');
+    expect((await coffee(app, 'user-a')).completed).toBe(6);
     if (first.action !== 'hold') throw new Error('expected hold');
     await failRitualQuota(store, identity, first.hold);
     const retried = await admitRitualQuota({
       config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0003',
     });
     expect(retried.action).toBe('hold');
+    expect((await coffee(app, 'user-a')).completed).toBe(6);
+    if (retried.action !== 'hold') throw new Error('expected returned hold');
+    await failRitualQuota(store, identity, retried.hold);
     const palm = await admitRitualQuota({
       config, store, clock, operation: 'palm_analysis', identity, idempotencyKey: 'palm-op-00001',
     });
+    expect(palm.action).toBe('reply');
     expect(JSON.stringify(palm)).toContain('rewarded_ad_required');
+    await app.close();
+  });
+
+  it('answers a second coffee with the daily quota while the first hold stands', async () => {
+    const { app, store, clock, config } = await setup();
+    await verifiedCoffee(app, 6, 'quota');
+    const identity = identityKeyFromSubject('user-a');
+    const first = await admitRitualQuota({
+      config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0001',
+    });
+    expect(first.action).toBe('hold');
+    const second = await admitRitualQuota({
+      config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-0002',
+    });
+    expect(second.action).toBe('reply');
+    expect(JSON.stringify(second)).toContain('coffee_daily_quota');
+    expect(JSON.stringify(second)).not.toContain('rewarded_ad_required');
+    await app.close();
+  });
+
+  it('lets only one of two concurrent coffee admits hold the grant', async () => {
+    const { app, store, clock, config } = await setup();
+    await verifiedCoffee(app, 6, 'race');
+    const identity = identityKeyFromSubject('user-a');
+    const [left, right] = await Promise.all([
+      admitRitualQuota({
+        config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-left1',
+      }),
+      admitRitualQuota({
+        config, store, clock, operation: 'coffee_analysis', identity, idempotencyKey: 'coffee-op-right1',
+      }),
+    ]);
+    const holds = [left, right].filter((item) => item.action === 'hold');
+    expect(holds).toHaveLength(1);
+    const refused = [left, right].find((item) => item.action !== 'hold');
+    expect(JSON.stringify(refused)).toContain('coffee_daily_quota');
+    expect((await coffee(app, 'user-a')).completed).toBe(6);
     await app.close();
   });
 
