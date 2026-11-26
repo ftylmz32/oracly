@@ -29,12 +29,14 @@ class CompanionLiveReply {
     required Future<String?> Function() personality,
     Future<({OrResponseDepth depth, bool spoken})> Function()? lengthPrefs,
     String? Function()? memoryPromptHint,
+    String? Function()? sharedIntention,
   }) : this._(
          bridge,
          styleHint,
          personality,
          lengthPrefs,
          memoryPromptHint,
+         sharedIntention,
        );
 
   const CompanionLiveReply._(
@@ -43,6 +45,7 @@ class CompanionLiveReply {
     this._personality,
     this._lengthPrefs,
     this._memoryPromptHint,
+    this._sharedIntention,
   );
 
   final CompanionAiBridge? _bridge;
@@ -50,6 +53,7 @@ class CompanionLiveReply {
   final Future<String?> Function() _personality;
   final Future<({OrResponseDepth depth, bool spoken})> Function()? _lengthPrefs;
   final String? Function()? _memoryPromptHint;
+  final String? Function()? _sharedIntention;
 
   Future<({CompanionResponse response, bool fromAi})> complete({
     required InsightRequest request,
@@ -101,6 +105,7 @@ class CompanionLiveReply {
         reflection: context,
         discoveryHint: await _styleHint(request.text),
         memoryPromptHint: memHint,
+        sharedIntention: _sharedIntention?.call(),
       ),
       personality: personality,
       depth: depth,

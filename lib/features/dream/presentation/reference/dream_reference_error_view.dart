@@ -4,7 +4,6 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../../core/l10n/l10n.dart';
-import '../../../../core/l10n/l10n_keys.dart';
 import '../../../../core/security/ai_error_sanitizer.dart';
 import '../../../../shared/widgets/oracly_error_state.dart';
 import '../../copy/dream_copy.dart';

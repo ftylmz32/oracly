@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
+import '../../../core/providers/backend_providers.dart' as backend;
 import '../../coffee/providers/coffee_providers.dart';
 import '../../daily_message/data/daily_return_store.dart';
 import '../../favorite_moments/providers/favorite_moments_providers.dart';
@@ -18,6 +19,7 @@ import '../services/discovery_journal_saved.dart';
 
 final discoveryJournalEntriesProvider =
     FutureProvider<List<DiscoveryJournalEntry>>((ref) async {
+  ref.watch(backend.localDataOwnerEpochProvider);
   final readings = await ref.watch(historyServiceProvider).getAll();
   final dreams = await ref.watch(dreamRepositoryProvider).getAll();
   final conversations =

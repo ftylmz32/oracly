@@ -12,11 +12,10 @@ import 'package:oracly_new/features/home/master/home_master_budget.dart';
 import 'package:oracly_new/features/home/master/home_master_composition.dart';
 import 'package:oracly_new/features/home/master/home_master_grid.dart';
 import 'package:oracly_new/features/home/master/home_master_header.dart';
-import 'package:oracly_new/features/home/master/home_master_hero.dart';
+import 'package:oracly_new/features/home/master/home_master_duo.dart';
 import 'package:oracly_new/features/home/master/home_master_or.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
-import 'package:oracly_new/features/home/master/home_master_today.dart';
+import 'package:oracly_new/core/l10n/l10n.dart';
 import 'package:oracly_new/features/home/reference/home_reference_module_tile.dart';
 import 'package:oracly_new/features/home/reference/home_reference_tokens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,18 +67,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
   }
 
-  Finder scrollableInBody() => find.descendant(
+  Finder verticalScroll() => find.descendant(
         of: find.byType(HomeMasterBody),
-        matching: find.byType(Scrollable),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+        ),
       );
 
   void expectHierarchy() {
     expect(find.byType(HomeMasterHeader), findsOneWidget);
-    expect(find.byType(HomeMasterHero), findsOneWidget);
     expect(find.byType(HomeMasterOr), findsOneWidget);
-    expect(find.byType(HomeMasterToday), findsOneWidget);
+    expect(find.byType(HomeMasterDuo), findsOneWidget);
     expect(find.byType(HomeMasterGrid), findsOneWidget);
-    expect(find.byType(HomeMasterPremium), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
+    expect(find.text(OraclyL10n.t('profile.journal_title')), findsOneWidget);
   }
 
   test('preferred layout keeps cinematic floors', () {
@@ -102,11 +103,11 @@ void main() {
     expect(budget.grid, greaterThan(200));
   });
 
-  test('composition prefers scroll over crushing on normal phones', () {
+  test('composition prefers scroll over crushing on short phones', () {
     final composition = HomeMasterComposition.resolve(
-      bodyHeight: 700,
+      bodyHeight: 520,
       navClearance: 118,
-      screenHeightHint: 800,
+      screenHeightHint: 640,
     );
     expect(composition.layout.moduleTileHeight, greaterThanOrEqualTo(104));
     expect(composition.requiresScroll, isTrue);
@@ -125,33 +126,38 @@ void main() {
         findsOneWidget,
       );
 
-      final hero = tester.getSize(find.byType(HomeMasterHero));
-      expect(hero.height, greaterThanOrEqualTo(160));
-
-      final tiles = tester.getSize(find.byType(HomeMasterGrid));
-      expect(tiles.height, greaterThanOrEqualTo(260));
+      final dream = tester.getRect(
+        find.text(HomeDiscoveryCopy.title(OraclyFeatureId.dream)),
+      );
+      final page = tester.getRect(find.byType(HomeMasterPage));
+      expect(dream.top, greaterThanOrEqualTo(0));
+      expect(
+        page.bottom - dream.bottom,
+        greaterThanOrEqualTo(AppLayout.navBarHeight),
+      );
+      final scroll = tester.state<ScrollableState>(verticalScroll());
+      expect(scroll.position.pixels, 0);
     });
   }
 
   for (final size in shortPhones) {
     final label = '${size.width.toInt()}x${size.height.toInt()}';
-    testWidgets('short $label scrolls safely to Premium', (tester) async {
+    testWidgets('short $label scrolls to every discovery', (tester) async {
       await pumpHome(tester, size);
       expect(tester.takeException(), isNull);
       expectHierarchy();
-      expect(find.byType(SingleChildScrollView), findsOneWidget);
+      final scroll = tester.state<ScrollableState>(verticalScroll());
+      expect(scroll.position.maxScrollExtent, greaterThan(1));
 
-      await tester.scrollUntilVisible(
-        find.byType(HomeMasterPremium),
-        80,
-        scrollable: scrollableInBody().first,
-      );
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
       await tester.pump();
       expect(tester.takeException(), isNull);
-      final premium = tester.getRect(find.byType(HomeMasterPremium));
+      final dream = tester.getRect(
+        find.text(HomeDiscoveryCopy.title(OraclyFeatureId.dream)),
+      );
       final page = tester.getRect(find.byType(HomeMasterPage));
       expect(
-        page.bottom - premium.bottom,
+        page.bottom - dream.bottom,
         greaterThanOrEqualTo(AppLayout.navBarHeight),
       );
     });
@@ -161,11 +167,12 @@ void main() {
     await pumpHome(tester, const Size(390, 844), textScale: 1.3);
     expect(tester.takeException(), isNull);
     expectHierarchy();
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    final scroll = tester.state<ScrollableState>(verticalScroll());
+    expect(scroll.position.maxScrollExtent, greaterThan(1));
     await tester.scrollUntilVisible(
-      find.byType(HomeMasterPremium),
+      find.text(HomeDiscoveryCopy.title(OraclyFeatureId.dream)),
       80,
-      scrollable: scrollableInBody().first,
+      scrollable: verticalScroll(),
     );
     await tester.pump();
     expect(tester.takeException(), isNull);

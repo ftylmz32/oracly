@@ -34,6 +34,7 @@ Future<bool> profileSignOut({
   // Auth is gone now. Stop old-owner completion listeners and drop any queued
   // reading target before local wipe/provider refresh can expose a new owner.
   await ReadingPushBootstrap.clearOwnerBinding();
+  if (!context.mounted) return false;
 
   // R5 — wipe account-scoped local state only after successful sign-out.
   // Capture messenger before provider refresh: invalidation rebuilds Profile

@@ -1,7 +1,6 @@
 /// EPIC-011 — Executes pending daily-ritual draw intents on the tarot tab.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

@@ -8,7 +8,8 @@ import 'package:oracly_new/core/design_system/app_layout.dart';
 import 'package:oracly_new/features/home/master/home_master_body.dart';
 import 'package:oracly_new/features/home/master/home_master_bottom_inset.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
+import 'package:oracly_new/features/home/invite/home_invite_card.dart';
+import 'package:oracly_new/features/home/master/home_master_duo.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test_helpers/provider_scope_harness.dart';
@@ -151,7 +152,9 @@ void main() {
 
       final scrollable = find.descendant(
         of: find.byType(HomeMasterBody),
-        matching: find.byType(Scrollable),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+        ),
       );
       if (scrollable.evaluate().isNotEmpty) {
         final position =
@@ -160,9 +163,15 @@ void main() {
         await tester.pump();
       }
 
-      final premium = tester.getRect(find.byType(HomeMasterPremium));
+      final invite = find.byType(HomeInviteCard);
+      final inviteRect = invite.evaluate().isEmpty
+          ? null
+          : tester.getRect(invite);
+      final anchor = inviteRect != null && inviteRect.height > 8
+          ? inviteRect
+          : tester.getRect(find.byType(HomeMasterDuo));
       final page = tester.getRect(find.byType(HomeMasterPage));
-      final gap = page.bottom - premium.bottom;
+      final gap = page.bottom - anchor.bottom;
 
       expect(gap, greaterThanOrEqualTo(AppLayout.navBarHeight));
       expect(

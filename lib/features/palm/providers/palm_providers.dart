@@ -13,12 +13,15 @@ import '../data/palm_reading_store.dart';
 import '../services/openai_palm_analysis.dart';
 import '../services/palm_analysis_port.dart';
 import '../services/palm_experience_service.dart';
+import '../services/palm_image_validator.dart';
 import '../../../core/memory/oracly_memory.dart';
 import '../../../core/providers/backend_providers.dart'
     show localDataOwnerEpochProvider;
 import '../../gems/providers/gem_providers.dart';
 
 final palmReadingStoreProvider = Provider<PalmReadingStore>((ref) {
+  ref.watch(localDataOwnerEpochProvider);
+  PalmImageValidator.clearCache();
   return PalmReadingStore(
     ref.watch(localStorageProvider),
     memory: ref.watch(oraclyMemoryStoreProvider),

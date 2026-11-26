@@ -12,6 +12,8 @@ class FakeGemAuthority {
   String serverDay;
   bool online = true;
   int requests = 0;
+  int settleRequests = 0;
+  Future<void> Function()? beforeSend;
   final Set<String> _posted = <String>{};
 
   static String _dayKey(DateTime value) =>
@@ -29,7 +31,12 @@ class FakeGemAuthority {
     String path,
     Map<String, Object>? body,
   ) async {
+    final wait = beforeSend;
+    if (wait != null) await wait();
     requests += 1;
+    if (path.startsWith('/v1/gems/tarot/') && path.endsWith('/settle')) {
+      settleRequests += 1;
+    }
     if (!online) return null;
     if (path == '/v1/gems/balance') return _ok({'balance': balance});
     if (path == '/v1/gems/starter-grant') {

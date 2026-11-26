@@ -7,11 +7,21 @@ import '../reference/home_reference_module_grid.dart';
 import '../reference/home_viewport_layout.dart';
 
 class HomeMasterGrid extends StatelessWidget {
-  const HomeMasterGrid({super.key, this.layout});
+  const HomeMasterGrid({
+    super.key,
+    this.layout,
+    this.tileHeight,
+    this.dreamHeight,
+  });
 
   final HomeViewportLayout? layout;
+  final double? tileHeight;
+  final double? dreamHeight;
 
   @override
-  Widget build(BuildContext context) =>
-      HomeReferenceModuleGrid(layoutOverride: layout);
+  Widget build(BuildContext context) => HomeReferenceModuleGrid(
+        layoutOverride: layout,
+        tileHeight: tileHeight,
+        dreamHeight: dreamHeight,
+      );
 }

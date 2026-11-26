@@ -1,6 +1,8 @@
 /// Server-aware paid AI lifecycle: provider state local, money authoritative.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/features/gems/models/paid_ai_operation.dart';
@@ -46,6 +48,32 @@ void main() {
     expect(authority.requests, requestsBefore);
     expect(authority.balance, 100);
     expect(ops.store.byId(op.id)?.status, PaidAiOperationStatus.abandoned);
+  });
+
+  test('two overlapping settles debit the server once', () async {
+    final storage = LocalStorage.ephemeral();
+    final authority = FakeGemAuthority(balance: 100);
+    final ops = PaidAiOperationCoordinator(
+      wallet: authority.wallet(storage),
+      storage: storage,
+    );
+    final op = await ops.begin(
+      feature: PaidAiFeature.tarot,
+      ledgerKey: 'tarot',
+      reason: 'tarot',
+      cost: 20,
+      existingId: 'overlap-session',
+    );
+    final release = Completer<void>();
+    authority.beforeSend = () => release.future;
+    final first = ops.completeAfterProvider(op);
+    final second = ops.completeAfterProvider(op);
+    await Future<void>.delayed(Duration.zero);
+    release.complete();
+    expect(await first, isTrue);
+    expect(await second, isTrue);
+    expect(authority.balance, 80);
+    expect(authority.settleRequests, 1);
   });
 
   test('restart reconciles providerOk using server transaction identity', () async {

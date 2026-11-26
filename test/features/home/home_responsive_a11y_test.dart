@@ -6,10 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/accessibility/oracly_a11y.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/navigation/oracly_route_generator.dart';
-import 'package:oracly_new/features/home/master/home_master_hero.dart';
 import 'package:oracly_new/features/home/master/home_master_or.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
 import 'package:oracly_new/features/home/master/home_master_today.dart';
 import 'package:oracly_new/features/home/reference/home_reference_or_flagship.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,13 +52,12 @@ void main() {
       (tester) async {
     await pumpHome(tester);
     expect(tester.takeException(), isNull);
-    expect(find.byType(HomeMasterHero), findsOneWidget);
     expect(find.byType(HomeMasterOr), findsOneWidget);
     expect(find.text(HomeMasterToday.label), findsOneWidget);
     expect(find.textContaining('Kahve'), findsWidgets);
-    expect(find.byType(HomeMasterPremium), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
     expect(find.byType(ListView), findsNothing);
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(find.byType(SingleChildScrollView), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -77,14 +74,14 @@ void main() {
   testWidgets('large phone - Home stack stays calm', (tester) async {
     await pumpHome(tester, size: const Size(430, 932));
     expect(tester.takeException(), isNull);
-    expect(find.byType(HomeMasterHero), findsOneWidget);
+    expect(find.byType(HomeMasterOr), findsOneWidget);
   });
 
   testWidgets('reduced motion keeps Home interactive', (tester) async {
     await pumpHome(tester, disableAnimations: true);
     expect(tester.takeException(), isNull);
     expect(find.byType(HomeMasterOr), findsOneWidget);
-    expect(find.text(HomeReferenceOrFlagship.cta), findsOneWidget);
+    expect(find.text(HomeReferenceOrFlagship.title), findsOneWidget);
   });
 
   testWidgets('long Turkish discovery titles remain present at text scale 1.3',
@@ -94,6 +91,6 @@ void main() {
     expect(find.textContaining('Kahve'), findsWidgets);
     expect(find.textContaining('Astroloji'), findsWidgets);
     expect(find.textContaining('Tarot'), findsWidgets);
-    expect(find.byType(HomeMasterPremium), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
   });
 }

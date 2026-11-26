@@ -27,7 +27,7 @@ abstract final class DiscoveryShareCardImage {
     if (assetPath == null || assetPath.isEmpty) return null;
     try {
       final data = await rootBundle.load(assetPath);
-      return fromBytes(data.buffer.asUint8List());
+      return await fromBytes(data.buffer.asUint8List());
     } catch (_) {
       return null;
     }

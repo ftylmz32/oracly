@@ -51,6 +51,7 @@ class CompanionExperienceService {
     Future<String?> Function()? personality,
     Future<String?> Function()? observationLine,
     Future<({OrResponseDepth depth, bool spoken})> Function()? lengthPrefs,
+    String? Function()? sharedIntention,
     CompanionOwnerGuard? ownerGuard,
   }) : _conversations = conversationRepository,
        _owner = ownerGuard,
@@ -71,6 +72,7 @@ class CompanionExperienceService {
          personality: personality ?? (() async => null),
          lengthPrefs: lengthPrefs,
          memoryPromptHint: () => personalMemory?.promptHint(),
+         sharedIntention: sharedIntention,
        ),
        _memory = memoryService,
        _connectedMemory = connectedMemory;

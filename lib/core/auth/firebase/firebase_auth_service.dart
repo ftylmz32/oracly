@@ -198,7 +198,7 @@ class FirebaseAuthService implements AuthService {
   }) async {
     try {
       final user = await action();
-      return _sessionFromUser(user, provider: provider);
+      return await _sessionFromUser(user, provider: provider);
     } on AuthGatewayException catch (e) {
       return ApiFailure(FirebaseAuthErrors.map(e));
     } catch (_) {

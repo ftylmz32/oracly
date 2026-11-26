@@ -230,6 +230,14 @@ export type AppConfig = {
    * (unset) means the rewarded-ad claim route fails closed. */
   rewardedAdClaimSecret: string | null;
   /**
+   * Verified rewarded ads required before a free coffee or palm reading.
+   * 0 keeps the live v13 allowance (no ad gate). 6 is the approved six-step
+   * contract. Any other value stays 0 so a typo cannot invent a new quota.
+   */
+  freeReadingRewardAds: 0 | 6;
+  /** Extra ritual rewarded unit ids. The gem unit is never accepted here. */
+  ritualRewardUnitIds: string[];
+  /**
    * LIS2 — gates ONLY the creation of NEW three-view V3 Coffee operations.
    * Off unless ORACLY_COFFEE_V3_ENABLED is explicitly true, in every
    * environment. Never consulted for processing, acceleration, result fetch
@@ -589,6 +597,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ? null
       : positiveIntOrNull(env.ORACLY_DEV_READING_WAIT_MS),
     rewardedAdClaimSecret: nonEmpty(env.ORACLY_REWARDED_AD_CLAIM_SECRET),
+    freeReadingRewardAds: env.ORACLY_FREE_READING_REWARD_ADS?.trim() === '6' ? 6 : 0,
+    ritualRewardUnitIds: (env.ORACLY_RITUAL_REWARDED_UNITS ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => id.startsWith('ca-app-pub-') && !id.includes('7167622036')),
     coffeeV3CreationEnabled: parseBool(env.ORACLY_COFFEE_V3_ENABLED, false),
     coffeeV3Engine: env.ORACLY_COFFEE_V3_ENGINE?.trim() === 'narrative' ? 'narrative' : 'direct',
     palmEngine: env.ORACLY_PALM_ENGINE?.trim() === 'structured' ? 'structured' : 'direct',

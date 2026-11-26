@@ -42,7 +42,7 @@ export class GoogleAdMobSsvVerifier implements AdMobSsvVerifier {
   }
 }
 
-export function parseAdMobSsv(rawUrl: string): (AdMobSsvInput & { transactionId: string; customData: string }) | null {
+export function parseAdMobSsv(rawUrl: string): (AdMobSsvInput & { transactionId: string; customData: string; adUnit: string | null }) | null {
   const queryAt = rawUrl.indexOf('?');
   if (queryAt < 0) return null;
   const rawQuery = rawUrl.slice(queryAt + 1);
@@ -52,5 +52,12 @@ export function parseAdMobSsv(rawUrl: string): (AdMobSsvInput & { transactionId:
   const signature = params.get('signature'); const keyId = params.get('key_id');
   const transactionId = params.get('transaction_id'); const customData = params.get('custom_data');
   if (!signature || !keyId || !transactionId || !customData || transactionId.length > 256) return null;
-  return { signedContent: rawQuery.slice(0, signatureMarker), signature, keyId, transactionId, customData };
+  return {
+    signedContent: rawQuery.slice(0, signatureMarker),
+    signature,
+    keyId,
+    transactionId,
+    customData,
+    adUnit: params.get('ad_unit'),
+  };
 }

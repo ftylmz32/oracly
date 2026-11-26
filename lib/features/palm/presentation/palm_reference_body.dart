@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../../../core/navigation/oracly_routes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../fortune_pack/entry/fortune_pack_entry_provider.dart';
 import '../../fortune_pack/entry/paid_fortune_create_mode.dart';
+import '../../reading_operation/models/reading_operation_status.dart';
 import '../../fortune_pack/free_access/free_fortune_access_entry.dart';
 import '../../reading_commerce/copy/reading_commerce_copy.dart';
 import '../../reading_commerce/presentation/reading_credit_link.dart';
@@ -46,7 +48,11 @@ class PalmReferenceBody extends ConsumerWidget {
       },
       freeAccess: FreeFortuneAccessEntry(
         kind: 'palm',
-        paidReading: ref.watch(selectedFortuneReadingProvider) != null,
+        paidReading: fortuneSelectionCovers(
+          ref.watch(selectedFortuneReadingProvider),
+          readingType: ReadingType.palm,
+          accountId: ref.watch(fortunePackEntryBindingProvider).accountId,
+        ),
       ),
     );
     return switch (controller.phase) {

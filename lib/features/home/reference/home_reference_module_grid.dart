@@ -18,9 +18,19 @@ import 'home_reference_scope.dart';
 import 'home_reference_tokens.dart';
 
 class HomeReferenceModuleGrid extends ConsumerWidget {
-  const HomeReferenceModuleGrid({super.key, this.layoutOverride});
+  const HomeReferenceModuleGrid({
+    super.key,
+    this.layoutOverride,
+    this.tileHeight,
+    this.dreamHeight,
+  });
 
   final HomeViewportLayout? layoutOverride;
+
+  /// When set, the photo tiles use this height. Cover fit keeps the asset ratio.
+  final double? tileHeight;
+
+  final double? dreamHeight;
 
   static const int columns = 3;
 
@@ -28,9 +38,10 @@ class HomeReferenceModuleGrid extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final layout = layoutOverride ?? HomeReferenceScope.maybeOf(context);
     final gap = layout?.moduleGap ?? 11;
-    final tileH = (layout?.moduleTileHeight ?? 112)
-        .clamp(HomeReferenceTokens.moduleTileMinHeight, 128.0);
-    final dreamH = layout?.dreamExtensionHeight ?? 78;
+    final tileH = tileHeight ??
+        (layout?.moduleTileHeight ?? 112)
+            .clamp(HomeReferenceTokens.moduleTileMinHeight, 128.0);
+    final dreamH = dreamHeight ?? layout?.dreamExtensionHeight ?? 78;
     final first = ref.watch(isFirstSessionProvider).valueOrNull ?? false;
     final modules = HomeReferenceModules.list(quietPremium: first);
     final rows = (modules.length / columns).ceil();
@@ -68,6 +79,7 @@ class HomeReferenceModuleGrid extends ConsumerWidget {
                     ),
                   ),
                 ),
+                const Spacer(),
                 OraclyPressable(
                   onTap: () => UniverseMapSheet.open(context),
                   child: Padding(

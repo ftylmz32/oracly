@@ -32,7 +32,7 @@ abstract final class PalmImageIntake {
     try {
       final picked = await images.pickFromCamera();
       if (picked == null) return const PalmImageIntakeResult();
-      return assess(picked);
+      return await assess(picked);
     } on CoffeeImagePickException catch (e) {
       return PalmImageIntakeResult(error: e.message);
     }
@@ -47,7 +47,7 @@ abstract final class PalmImageIntake {
     try {
       final picked = await images.pickFromGallery();
       if (picked == null) return const PalmImageIntakeResult();
-      return assess(picked);
+      return await assess(picked);
     } on CoffeeImagePickException catch (e) {
       return PalmImageIntakeResult(error: e.message);
     }

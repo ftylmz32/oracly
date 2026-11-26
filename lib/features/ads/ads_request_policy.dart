@@ -40,7 +40,8 @@ String adsObservationNote(DebugAdObservation observation) => switch (observation
   DebugAdObservation.failedToLoad => 'Reklam bulunamadı. Hak yazılmadı.',
   DebugAdObservation.failedToShow => 'Reklam gösterilemedi. Hak yazılmadı.',
   DebugAdObservation.dismissed => 'Reklam kapandı. Hak yazılmadı.',
-  DebugAdObservation.rewardSeen => 'Test ödülü görüldü. Hak yazılmadı.',
+  DebugAdObservation.rewardSeen =>
+    'Ödül görüldü. Sunucu doğrulaması sürüyor. Hak yazılmadı.',
   DebugAdObservation.interrupted =>
     'Uygulama arka plandayken reklam açılmadı. Hak yazılmadı.',
   DebugAdObservation.visible => 'Test reklamı göründü. Hak yazılmadı.',

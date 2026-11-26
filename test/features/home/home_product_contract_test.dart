@@ -14,7 +14,6 @@ import 'package:oracly_new/features/home/master/home_master_composition.dart';
 import 'package:oracly_new/features/home/reference/home_discovery_module_arts.dart';
 import 'package:oracly_new/features/home/reference/home_reference_modules.dart';
 import 'package:oracly_new/features/home/reference/home_reference_premium_copy.dart';
-import 'package:oracly_new/features/home/reference/home_viewport_layout.dart';
 import 'package:oracly_new/features/premium/controllers/premium_status_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -64,19 +63,16 @@ void main() {
   });
 
   test('optional Home cards participate in the scroll decision', () {
-    const hint = 1400.0;
     const nav = 118.0;
-    final preferred = HomeViewportLayout.resolve(hint).preferredContentHeight;
-    final body = preferred + nav + 8;
     final plain = HomeMasterComposition.resolve(
-      bodyHeight: body,
+      bodyHeight: 844,
       navClearance: nav,
-      screenHeightHint: hint,
+      screenHeightHint: 844,
     );
     final crowded = HomeMasterComposition.resolve(
-      bodyHeight: body,
+      bodyHeight: 844,
       navClearance: nav,
-      screenHeightHint: hint,
+      screenHeightHint: 844,
       extraContentHeight: HomeMasterComposition.continueSlot +
           HomeMasterComposition.nextActionSlot,
     );

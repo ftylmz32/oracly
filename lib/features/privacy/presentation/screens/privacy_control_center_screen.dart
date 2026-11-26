@@ -19,6 +19,7 @@ import '../../../../shared/widgets/oracly_cinematic_loading.dart';
 import '../../../../shared/widgets/oracly_entrance.dart';
 import '../../copy/privacy_control_copy.dart';
 import '../../providers/privacy_control_providers.dart';
+import '../../../intent_engine/widgets/intent_privacy_tile.dart';
 import '../../../quality_loop/widgets/quality_loop_report_section.dart';
 import '../widgets/privacy_control_actions_section.dart';
 import '../widgets/privacy_control_summary_section.dart';
@@ -112,6 +113,7 @@ class PrivacyControlCenterScreen extends ConsumerWidget {
                       title: PrivacyControlCopy.sectionActions,
                     ),
                     const PrivacyControlActionsSection(),
+                    const IntentPrivacyTile(),
                     SizedBox(height: AppSpacing.xxl),
                   ],
                 ),

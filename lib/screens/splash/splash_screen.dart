@@ -104,12 +104,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       );
     }
     if (!mounted) return;
-    if (!kReleaseMode && await EncounterPreview.requested()) {
-      SplashDestination.commitRoute(
-        context,
-        const OnboardingScreen(preview: true),
-      );
-      return;
+    if (!kReleaseMode) {
+      final preview = await EncounterPreview.requested();
+      if (!mounted) return;
+      if (preview) {
+        SplashDestination.commitRoute(
+          context,
+          const OnboardingScreen(preview: true),
+        );
+        return;
+      }
     }
     final completed = await splashFastOnboarding(ref);
     if (!mounted) return;

@@ -9,6 +9,7 @@ import 'companion_thread_digest.dart';
 import 'companion_thread_memory.dart';
 import 'or_adaptive_conversation.dart';
 import 'or_context_bucket_helpers.dart';
+import 'or_long_term_memory_boundaries.dart';
 import 'or_context_selection_sources.dart';
 import 'or_selected_context.dart';
 
@@ -24,6 +25,7 @@ abstract final class OrContextSelectionEngine {
     String? discoveryHint,
     String? featureHandoff,
     String? memoryPromptHint,
+    String? sharedIntention,
   }) {
     final current = currentMessage.trim();
     final recent = ConversationTurn.takeRecent(recentMessages);
@@ -61,7 +63,7 @@ abstract final class OrContextSelectionEngine {
             featureTaken: featureTaken,
           ),
     );
-    final preference = asked ?? memPref;
+    final preference = _withIntention(asked ?? memPref, sharedIntention);
     final omitRecap = recent.any((t) => t.isUser);
     final thread = CompanionThreadMemory.read(
       recent,
@@ -97,6 +99,7 @@ abstract final class OrContextSelectionEngine {
     String? discoveryHint,
     String? featureHandoff,
     String? memoryPromptHint,
+    String? sharedIntention,
   }) => select(
     currentMessage: currentMessage,
     recentMessages: recentMessages,
@@ -105,5 +108,20 @@ abstract final class OrContextSelectionEngine {
     discoveryHint: discoveryHint,
     featureHandoff: featureHandoff,
     memoryPromptHint: memoryPromptHint,
+    sharedIntention: sharedIntention,
   ).toStyleHint();
+
+  static String? _withIntention(String? base, String? intention) {
+    final extra = (intention ?? '').trim();
+    if (extra.isEmpty) return base;
+    final tagged = OrLongTermMemoryBoundaries.tag(
+      OrMemoryKind.preference,
+      OrContextBucketHelpers.cap(extra, 160),
+    );
+    if (base == null || base.trim().isEmpty) return tagged;
+    return OrContextBucketHelpers.cap(
+      '${base.trim()} $tagged',
+      OrContextBucketHelpers.preferenceCap,
+    );
+  }
 }

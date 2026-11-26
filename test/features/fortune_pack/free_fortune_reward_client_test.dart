@@ -11,7 +11,7 @@ void main() {
       completed: () async => 0,
     );
     expect(note, FreeFortuneAccessCopy.awaitingServer == note ? note : adsObservationNote(DebugAdObservation.rewardSeen));
-    expect(note, 'Test ödülü görüldü. Hak yazılmadı.');
+    expect(note, 'Ödül görüldü. Sunucu doğrulaması sürüyor. Hak yazılmadı.');
     expect(adsObservationGrantsCredit(DebugAdObservation.rewardSeen), isFalse);
   });
 
@@ -49,6 +49,25 @@ void main() {
     );
     expect(full, FreeFortuneAccessCopy.quotaFull);
     expect(shown, isFalse);
+  });
+
+  test('a missing sixth attempt does not show an ad or rewrite progress', () async {
+    var reads = 0;
+    var shown = false;
+    final note = await settleFreeFortuneWatch(
+      attempt: () async => null,
+      show: (_) async {
+        shown = true;
+        return DebugAdObservation.failedToLoad;
+      },
+      completed: () async {
+        reads += 1;
+        return 5;
+      },
+    );
+    expect(note, FreeFortuneAccessCopy.awaitingServer);
+    expect(shown, isFalse);
+    expect(reads, 1);
   });
 
   test('an unconfirmed body is not progress', () {

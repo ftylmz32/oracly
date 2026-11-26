@@ -11,6 +11,7 @@ import '../../../core/personality/or_response_depth.dart';
 import '../../premium/models/personalization_models.dart';
 import 'companion_voice_turn_binding.dart';
 import '../../ai/production/oracly_ai_providers.dart';
+import '../../intent_engine/services/intent_luna_note.dart';
 import '../../personal_discovery/models/surfaced_theme_record.dart';
 import '../../personal_discovery/providers/personal_discovery_providers.dart';
 import 'companion_or_style_hint.dart';
@@ -138,6 +139,9 @@ final companionExperienceServiceProvider = Provider<CompanionExperienceService>(
           return null;
         }
       },
+      sharedIntention: () => IntentLunaNote.forStorage(
+        ref.read(localStorageProvider),
+      ),
       lengthPrefs: () async {
         try {
           final settings = await ref

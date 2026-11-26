@@ -63,7 +63,7 @@ class LocalBirthChartRepository implements BirthChartRepository {
       if (decoded is! Map) return null;
       final record =
           BirthChartRecord.fromJson(Map<String, dynamic>.from(decoded));
-      return _adoptOrFilter(record, owner);
+      return await _adoptOrFilter(record, owner);
     } catch (e) {
       if (e is BirthChartOwnerUnavailableException) rethrow;
       return null;

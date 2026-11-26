@@ -11,6 +11,7 @@ import { ErrorCode, errorEnvelope } from '../errors.js';
 import type { ServerClock } from './clock.js';
 import { toEpochMs } from './clock.js';
 import { serverDayKey } from './gem-wallet-policy.js';
+import { consumeRitualGrant } from './ritual-reward-grant.js';
 
 /** Astrology: one personal reading a day; a second covers a mid-day birth-data change. */
 export const RITUAL_DAILY_LIMIT = { coffee: 1, palm: 2, dream: 3, astrology: 2 } as const;
@@ -123,6 +124,18 @@ export async function admitRitualQuota(input: {
     const existing = charges[operationId];
     if (!existing && countOf(counterSnap.data()) >= limit) {
       return { action: 'reply' as const, status: 200, payload: errorEnvelope(CODE[kind]) };
+    }
+    if (!existing && input.config.freeReadingRewardAds > 0 && (kind === 'coffee' || kind === 'palm')) {
+      const granted = await consumeRitualGrant(tx, store, {
+        identity: input.identity,
+        day,
+        kind,
+        operationId,
+        required: input.config.freeReadingRewardAds,
+      });
+      if (!granted) {
+        return { action: 'reply' as const, status: 200, payload: errorEnvelope(ErrorCode.rewardedAdRequired) };
+      }
     }
     const count = existing ? countOf(counterSnap.data()) : countOf(counterSnap.data()) + 1;
     charges[operationId] = {

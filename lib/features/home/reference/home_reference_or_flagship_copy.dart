@@ -11,11 +11,11 @@ class HomeReferenceOrFlagshipCopy extends StatelessWidget {
   const HomeReferenceOrFlagshipCopy({
     super.key,
     required this.title,
-    required this.body,
+    this.body,
   });
 
   final String title;
-  final String body;
+  final String? body;
 
   @override
   Widget build(BuildContext context) {
@@ -48,15 +48,17 @@ class HomeReferenceOrFlagshipCopy extends StatelessWidget {
                         height: 1.05,
                       ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  body,
-                  maxLines: 3,
-                  overflow: TextOverflow.visible,
-                  style: ReadingTypography.secondary(
-                    color: OraclyA11y.creamSecondary(OraclyChrome.cream),
-                  ).copyWith(fontSize: bodySize, height: 1.32),
-                ),
+                if (body != null && body!.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    body!,
+                    maxLines: 3,
+                    overflow: TextOverflow.visible,
+                    style: ReadingTypography.secondary(
+                      color: OraclyA11y.creamSecondary(OraclyChrome.cream),
+                    ).copyWith(fontSize: bodySize, height: 1.32),
+                  ),
+                ],
               ],
             ),
           ),

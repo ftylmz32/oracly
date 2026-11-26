@@ -3,7 +3,6 @@ library;
 
 import 'package:intl/intl.dart';
 
-import '../l10n/app_locale.dart';
 import '../l10n/l10n.dart';
 
 abstract final class OrSpeechNumbers {

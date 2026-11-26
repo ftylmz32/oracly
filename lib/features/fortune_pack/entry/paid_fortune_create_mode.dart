@@ -46,6 +46,18 @@ final selectedFortuneReadingProvider =
       (ref) => null,
     );
 
+/// True only for this discovery and this account. A coffee credit must not
+/// hide palm's free path, and another account's selection must not either.
+bool fortuneSelectionCovers(
+  ({String accountId, ReadingType readingType})? selection, {
+  required ReadingType readingType,
+  required String accountId,
+}) {
+  if (selection == null || accountId.isEmpty) return false;
+  return selection.readingType == readingType &&
+      selection.accountId == accountId;
+}
+
 PaidFortuneCreateMode readPaidFortuneCreateMode(
   Ref ref,
   ReadingType readingType,

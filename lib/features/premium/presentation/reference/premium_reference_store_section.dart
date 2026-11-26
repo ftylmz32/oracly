@@ -8,12 +8,12 @@ import '../../../../core/copy/premium_copy.dart';
 import '../../../../core/copy/premium_entitlement_message.dart';
 import '../../../../core/design_system/oracly_chrome.dart';
 import '../../../../core/theme/reading_typography.dart';
-import '../../../../shared/widgets/oracly_pressable.dart';
 import '../../controllers/premium_status_controller.dart';
 import '../../models/premium_entitlement_state.dart';
 import 'premium_reference_cta.dart';
 import 'premium_reference_cta_unavailable.dart';
 import 'premium_reference_plans_section.dart';
+import 'premium_reference_store_retry.dart';
 import 'premium_reference_tokens.dart';
 
 class PremiumReferenceStoreSection extends StatelessWidget {
@@ -60,16 +60,7 @@ class PremiumReferenceStoreSection extends StatelessWidget {
             child: _note(PremiumCopy.ctaCheckingStore, 0.7, secondary: true),
           )
         else
-          OraclyPressable(
-            onTap: onRetryStore,
-            child: Text(
-              PremiumCopy.errorRetry,
-              textAlign: TextAlign.center,
-              style: ReadingTypography.metadata(
-                color: OraclyChrome.goldLight.withValues(alpha: 0.8),
-              ).copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
+          PremiumReferenceStoreRetry(onRetry: onRetryStore),
       ];
     }
     if (status.storeOffersPlans && !status.isPremium) {

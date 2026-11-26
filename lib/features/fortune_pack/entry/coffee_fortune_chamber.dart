@@ -14,6 +14,8 @@ import '../../coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
 import '../free_access/free_fortune_access_entry.dart';
 import 'daily_ritual_allowance.dart';
+import '../../reading_operation/models/reading_operation_status.dart';
+import 'fortune_pack_entry_provider.dart';
 import 'paid_fortune_create_mode.dart';
 import '../offer/fortune_pack_gold_button.dart';
 import '../offer/fortune_pack_luna_note_screen.dart';
@@ -176,7 +178,11 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
             const DailyRitualAllowanceLine(kind: 'coffee'),
             FreeFortuneAccessEntry(
               kind: 'coffee',
-              paidReading: ref.watch(selectedFortuneReadingProvider) != null,
+              paidReading: fortuneSelectionCovers(
+                ref.watch(selectedFortuneReadingProvider),
+                readingType: ReadingType.coffee,
+                accountId: ref.watch(fortunePackEntryBindingProvider).accountId,
+              ),
               onReadingOpen: photosOpen ? openPhotos : null,
             ),
             if (photosOpen)

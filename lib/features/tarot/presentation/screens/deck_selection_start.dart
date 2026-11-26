@@ -1,7 +1,6 @@
 /// TAROT V2 — deck confirm; Deep Tarot is gated on active Premium here.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

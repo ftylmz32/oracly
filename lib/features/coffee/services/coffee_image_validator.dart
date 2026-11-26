@@ -52,13 +52,18 @@ abstract final class CoffeeImageValidator {
       return CoffeeImageValidation.fail(CoffeeCopy.imageMissing);
     }
     final size = await file.length();
-    final key = '$path@$size';
+    final key = '$path@$size@${file.lastModifiedSync().microsecondsSinceEpoch}';
     final hit = _cacheHit;
     if (_cacheKey == key && hit != null) return hit;
     final result = await _inspect(file, size);
     _cacheKey = key;
     _cacheHit = result;
     return result;
+  }
+
+  static void clearCache() {
+    _cacheKey = null;
+    _cacheHit = null;
   }
 
   static Future<CoffeeImageValidation> _inspect(File file, int size) async {

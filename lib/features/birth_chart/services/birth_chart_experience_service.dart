@@ -14,7 +14,6 @@ import '../data/birth_chart_record_mapper.dart';
 import '../data/pending_birth_profile_store.dart';
 import '../models/birth_chart.dart';
 import '../models/birth_profile.dart';
-import '../models/chart_fidelity.dart';
 import 'birth_chart_experience_persist.dart';
 import 'birth_chart_load_result.dart';
 import 'birth_chart_persistence_validator.dart';

@@ -44,6 +44,8 @@ export const ErrorCode = {
   spendGuard: 'spend_guard',
   /** New Coffee V3 / Palm create has no server-owned reading credit. */
   readingEntitlementRequired: 'reading_entitlement_required',
+  /** Free coffee or palm was asked for before six verified rewarded ads. */
+  rewardedAdRequired: 'rewarded_ad_required',
 } as const;
 
 export type ErrorCodeName = (typeof ErrorCode)[keyof typeof ErrorCode];

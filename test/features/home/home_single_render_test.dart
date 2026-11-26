@@ -7,12 +7,10 @@ import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/features/discovery_share/widgets/discovery_share_action.dart';
 import 'package:oracly_new/features/home/home_page.dart';
 import 'package:oracly_new/features/home/master/home_master_body.dart';
+import 'package:oracly_new/features/home/master/home_master_duo.dart';
 import 'package:oracly_new/features/home/master/home_master_grid.dart';
-import 'package:oracly_new/features/home/master/home_master_hero.dart';
 import 'package:oracly_new/features/home/master/home_master_or.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
-import 'package:oracly_new/features/home/master/home_master_today.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test_helpers/provider_scope_harness.dart';
@@ -39,12 +37,11 @@ void main() {
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byType(HomeMasterPage), findsOneWidget);
     expect(find.byType(HomeMasterBody), findsOneWidget);
-    expect(find.byType(HomeMasterHero), findsOneWidget);
     expect(find.byType(HomeMasterOr), findsOneWidget);
-    expect(find.byType(HomeMasterToday), findsOneWidget);
+    expect(find.byType(HomeMasterDuo), findsOneWidget);
     expect(find.byType(HomeMasterGrid), findsOneWidget);
-    expect(find.byType(HomeMasterPremium), findsOneWidget);
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(find.text('Premium'), findsWidgets);
+    expect(find.byType(SingleChildScrollView), findsWidgets);
     expect(find.byType(ListView), findsNothing);
 
     expect(find.byType(FloatingActionButton), findsNothing);

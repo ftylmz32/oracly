@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 
 abstract final class RewardedAdConfig {
   static const _androidTest = 'ca-app-pub-3940256099942544/5224354917';

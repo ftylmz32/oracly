@@ -1,4 +1,4 @@
-/// Home composition — reference preferred sizes; scroll when needed.
+/// Home composition — compact page; scroll when the seven doors would be crushed.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -25,7 +25,29 @@ final class HomeMasterComposition {
   /// Introduction invite card plus its gap.
   static const inviteSlot = 190.0;
 
-  /// Preferred cinematic sizes always. Scroll only when content exceeds height.
+  /// Compact intention card. Scroll decision only — the card sizes itself.
+  static const intentSlot = 96.0;
+
+  static const headerBlock = 44.0;
+  static const lunaBlock = 72.0;
+  static const duoBlock = 56.0;
+  static const sectionGap = 6.0;
+  static const minTile = 72.0;
+
+  static double chrome({double extra = 0}) =>
+      headerBlock +
+      lunaBlock +
+      duoBlock +
+      intentSlot +
+      sectionGap * 4 +
+      extra;
+
+  static double minGridFor(HomeViewportLayout layout) =>
+      HomeViewportLayout.discoveriesBand +
+      minTile * 3 +
+      layout.moduleGap * 2;
+
+  /// Scroll when text is large, or the seven doors would fall under a readable floor.
   static HomeMasterComposition resolve({
     required double bodyHeight,
     required double navClearance,
@@ -34,13 +56,13 @@ final class HomeMasterComposition {
     double extraContentHeight = 0,
   }) {
     final layout = HomeViewportLayout.resolve(screenHeightHint);
-    final preferred = layout.preferredContentHeight + extraContentHeight;
     final available = bodyHeight.isFinite
         ? (bodyHeight - navClearance).clamp(0.0, bodyHeight)
-        : preferred;
+        : 0.0;
+    final needed = chrome(extra: extraContentHeight) + minGridFor(layout);
     final needsScroll = !bodyHeight.isFinite ||
         textScale > 1.12 ||
-        preferred > available + 1.0;
+        needed > available + 1.0;
 
     return HomeMasterComposition(
       layout: layout,

@@ -1,17 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oracly_new/core/copy/home_personal_copy.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
-import 'package:oracly_new/core/universe/oracly_ritual_time.dart';
-import 'package:oracly_new/core/copy/premium_copy.dart';
 import 'package:oracly_new/core/design_system/app_layout.dart';
 import 'package:oracly_new/features/astrology/presentation/reference/astrology_reference_stat_row.dart';
 import 'package:oracly_new/features/home/reference/home_reference_header.dart';
 import 'package:oracly_new/features/home/reference/home_reference_page.dart';
 import 'package:oracly_new/features/home/reference/home_reference_tokens.dart';
-import 'package:oracly_new/core/universe/oracly_universe_state.dart';
-import 'package:oracly_new/features/daily_ritual/services/daily_ritual_reflections.dart';
-import 'package:oracly_new/features/daily_ritual/widgets/daily_ritual_card.dart';
 import 'package:oracly_new/features/daily_ritual/widgets/daily_ritual_hero_copy.dart';
 import 'package:oracly_new/features/home/reference/home_reference_hero_copy.dart';
 import 'package:oracly_new/features/home/reference/home_reference_or_flagship_copy.dart';
@@ -78,18 +72,8 @@ void main() {
         expect(find.text('Tarot'), findsOneWidget);
         expect(find.text('Ruh Eşi'), findsOneWidget);
         expect(find.text('Rüya Analizi'), findsOneWidget);
-        expect(find.text(PremiumCopy.loadingBody), findsWidgets);
-        expect(find.text(PremiumCopy.ctaBusy), findsWidgets);
-        expect(find.text(PremiumCopy.ctaJoin), findsNothing);
-        expect(
-          find.text(
-            HomePersonalCopy.greeting(
-              time: OraclyRitualAtmosphere.fromHour(DateTime.now().hour),
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Bugün senin için'), findsOneWidget);
+        expect(find.text('Premium'), findsWidgets);
+        expect(find.textContaining('LUNA'), findsWidgets);
         expect(find.text(HomeReferenceHeader.tagline), findsNothing);
         expect(find.textContaining('Yolcu'), findsNothing);
         expect(find.textContaining('Hoş geldin'), findsNothing);
@@ -112,7 +96,7 @@ void main() {
         await tester.pump();
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(SingleChildScrollView), findsOneWidget);
+        expect(find.byType(SingleChildScrollView), findsWidgets);
       });
     }
   });
@@ -174,30 +158,8 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(DailyRitualCard), findsOneWidget);
     expect(find.text('Bugünün İzi'), findsOneWidget);
-    final labels = tester.widgetList<Text>(
-      find.descendant(
-        of: find.byType(DailyRitualCard),
-        matching: find.byType(Text),
-      ),
-    );
-    final bodies = labels
-        .map((w) => w.data)
-        .whereType<String>()
-        .where(
-          (s) =>
-              s ==
-                  DailyRitualReflections.welcome(
-                    OraclyUniverseState.current(),
-                  ) ||
-              s ==
-                  DailyRitualReflections.reflection(
-                    OraclyUniverseState.current(),
-                  ),
-        )
-        .toList();
-    expect(bodies, hasLength(1));
+    expect(find.text('Keşif Günlüğü'), findsOneWidget);
   });
 
   group('Astrology stats — no overflow', () {

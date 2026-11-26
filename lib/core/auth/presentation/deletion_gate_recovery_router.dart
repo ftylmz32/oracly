@@ -32,7 +32,7 @@ Future<void> resolveDeletionGateAndRoute({
   final status = await AccountDeletionPendingState.resolveFromLocalStorage(
     ref.read(localStorageProvider),
   );
-  if (!isMounted()) return;
+  if (!isMounted() || !context.mounted) return;
 
   if (status != AccountDeletionGateResolveStatus.clear) {
     final screen = screenForGateDestination(
@@ -47,7 +47,7 @@ Future<void> resolveDeletionGateAndRoute({
   // readiness, push install — resume the SAME pipeline a normal clear
   // cold start runs, awaited before Home is shown.
   final outcome = await AccountDeletionOwnerBootstrap.runIfClear(container);
-  if (!isMounted()) return;
+  if (!isMounted() || !context.mounted) return;
 
   if (outcome == OwnerStartupOutcome.ownerIdentityUnavailable) {
     // Do not fabricate auth success, do not route Home and let every
@@ -63,7 +63,7 @@ Future<void> resolveDeletionGateAndRoute({
   // a normal splash boot schedules, so a recovered session never silently
   // skips it for the whole app session.
   splashScheduleWarmup(container);
-  if (!isMounted()) return;
+  if (!isMounted() || !context.mounted) return;
   final done = ref.read(localStorageProvider).getBool(
         LocalOnboardingRepository.completedKey,
       ) ??
@@ -76,7 +76,7 @@ Future<void> resolveDeletionGateAndRoute({
 }
 
 void _replace(BuildContext context, bool Function() isMounted, Widget page) {
-  if (!isMounted()) return;
+  if (!isMounted() || !context.mounted) return;
   Navigator.of(context).pushReplacement(
     MaterialPageRoute<void>(builder: (_) => page),
   );

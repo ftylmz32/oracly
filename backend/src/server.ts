@@ -23,6 +23,8 @@ import { registerFortunePackRecoveryRoute } from './routes/fortune-pack-recovery
 import { registerFortunePackNotificationRoutes } from './routes/fortune-pack-notifications.js';
 import { registerPaidReadingOperationRoute } from './routes/paid-reading-operations.js';
 import { registerRitualQuotaRoute } from './routes/ritual-quota.js';
+import { registerRitualRewardRoutes } from './routes/ritual-reward-ssv.js';
+import type { AdMobSsvVerifier } from './ads/admob-ssv.js';
 import { ReviewFortuneCredits } from './review/review-fortune-credits.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
@@ -120,6 +122,8 @@ export type BuildOptions = {
   freeTextQuotaStore?: FirestoreLike;
   /** Coffee, palm, and dream daily allowances. Separate from free text. */
   ritualQuotaStore?: FirestoreLike;
+  /** Test seam. Production fetches Google's SSV public keys. */
+  ritualRewardVerifier?: AdMobSsvVerifier;
   /** Luna's one free text, then premium. Same Firestore, separate collection. */
   lunaAccessStore?: FirestoreLike;
   /** Bound speech of a delivered reply. Same Firestore, separate collection. */
@@ -360,6 +364,12 @@ export async function buildServer(options: BuildOptions) {
   await registerRitualQuotaRoute(app, config, {
     store: options.ritualQuotaStore,
     clock: readingClock,
+  });
+  await registerRitualRewardRoutes(app, config, {
+    store: options.ritualQuotaStore,
+    clock: readingClock,
+    appCheck,
+    verifier: options.ritualRewardVerifier,
   });
   await registerGemAccelerationRoutes(app, config, {
     appCheck,

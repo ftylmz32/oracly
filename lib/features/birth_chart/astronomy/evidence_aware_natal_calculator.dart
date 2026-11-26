@@ -6,7 +6,6 @@ import '../evidence/birth_evidence_classifier.dart';
 import '../evidence/birth_evidence_completeness.dart';
 import '../models/birth_chart.dart';
 import '../models/birth_profile.dart';
-import '../models/chart_fidelity.dart';
 import '../services/chart_calculation_port.dart';
 import '../services/natal_chart_calculator.dart';
 import 'astronomia_ephemeris_adapter.dart';

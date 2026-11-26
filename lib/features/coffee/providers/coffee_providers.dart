@@ -11,6 +11,7 @@ import '../data/coffee_reading_store.dart';
 import '../services/coffee_analysis_port.dart';
 import '../services/coffee_experience_service.dart';
 import '../services/coffee_image_input_port.dart';
+import '../services/coffee_image_validator.dart';
 import '../services/image_picker_coffee_input.dart';
 import '../services/openai_coffee_analysis.dart';
 import '../../reading_operation/providers/reading_live_provider.dart';
@@ -20,6 +21,8 @@ import '../../../core/providers/backend_providers.dart'
 import '../../gems/providers/gem_providers.dart';
 
 final coffeeReadingStoreProvider = Provider<CoffeeReadingStore>((ref) {
+  ref.watch(localDataOwnerEpochProvider);
+  CoffeeImageValidator.clearCache();
   return CoffeeReadingStore(
     ref.watch(localStorageProvider),
     memory: ref.watch(oraclyMemoryStoreProvider),

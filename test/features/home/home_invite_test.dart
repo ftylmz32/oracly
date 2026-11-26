@@ -126,15 +126,17 @@ Future<void> _pumpHome(
 }
 
 Future<void> _revealCard(WidgetTester tester) async {
-  final scrollables = find.descendant(
-    of: find.byType(HomeMasterPage),
-    matching: find.byType(Scrollable),
+  final scrollable = find.descendant(
+    of: find.byKey(const ValueKey('home-master-scroll')),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+    ),
   );
-  if (scrollables.evaluate().isEmpty) return;
+  if (scrollable.evaluate().isEmpty) return;
   await tester.scrollUntilVisible(
-    find.text(HomeInviteCopy.later),
-    120,
-    scrollable: scrollables.first,
+    find.byType(HomeInviteCard),
+    200,
+    scrollable: scrollable,
   );
   await tester.pump();
 }
@@ -287,7 +289,12 @@ void main() {
       expect(find.text(HomeInviteCopy.title), findsOneWidget);
       expect(find.text(HomeInviteCopy.cta), findsOneWidget);
 
-      await tester.tap(find.text(HomeInviteCopy.later));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(HomeInviteCard),
+          matching: find.text(HomeInviteCopy.later),
+        ),
+      );
       await _settle(tester, 3);
       expect(find.text(HomeInviteCopy.title), findsNothing);
       expect(storage.getString(HomeInviteStore.key), isNotNull);

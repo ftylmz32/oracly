@@ -10,6 +10,7 @@ import {
   type RitualHold,
   type RitualKind,
 } from './ritual-daily-quota.js';
+import { finishRitualGrant, releaseRitualGrant } from './ritual-reward-grant.js';
 
 async function settle(
   store: FirestoreLike,
@@ -29,10 +30,18 @@ async function settle(
     const row = charges[hold.operationId];
     let count = countOf(counterSnap.data());
     if (done.body != null) {
+      if (hold.kind === 'coffee' || hold.kind === 'palm') {
+        await finishRitualGrant(tx, store, hold.operationId);
+      }
       const live = Math.max(0, (row?.live ?? 1) - 1);
       charges[hold.operationId] = { state: 'done', live };
       tx.set(attemptRef, { ...attempt, status: 'final', body: done.body, claimUntilMs: 0 });
     } else if (row && row.state !== 'done' && done.refund) {
+      if (hold.kind === 'coffee' || hold.kind === 'palm') {
+        await releaseRitualGrant(tx, store, {
+          identity, day: hold.day, kind: hold.kind, operationId: hold.operationId,
+        });
+      }
       const live = Math.max(0, row.live - 1);
       if (live === 0) {
         delete charges[hold.operationId];

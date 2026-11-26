@@ -16,7 +16,6 @@ import 'package:oracly_new/features/companion/presentation/reference/companion_r
 import 'package:oracly_new/features/discovery_journal/presentation/screens/discovery_journal_screen.dart';
 import 'package:oracly_new/features/explore/presentation/explore_reference_screen.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
 import 'package:oracly_new/features/palm/presentation/palm_reference_screen.dart';
 import 'package:oracly_new/features/premium/presentation/reference/premium_reference_screen.dart';
 import 'package:oracly_new/features/premium/presentation/screens/soul_mate_draw_screen.dart';
@@ -63,21 +62,8 @@ void main() {
     await pumpHome(tester);
     expect(find.byType(ListView), findsNothing);
     expect(tester.takeException(), isNull);
-    expect(find.byType(HomeMasterPremium), findsOneWidget);
-    if (find.byType(SingleChildScrollView).evaluate().isNotEmpty) {
-      await tester.scrollUntilVisible(
-        find.byType(HomeMasterPremium),
-        80,
-        scrollable: find
-            .descendant(
-              of: find.byType(HomeMasterPage),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.pump();
-    }
-    final premium = tester.getRect(find.byType(HomeMasterPremium));
+    expect(find.text('Premium'), findsOneWidget);
+    final premium = tester.getRect(find.text('Premium'));
     final page = tester.getRect(find.byType(HomeMasterPage));
     expect(page.bottom - premium.bottom,
         greaterThanOrEqualTo(AppLayout.navBarHeight));

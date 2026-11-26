@@ -53,6 +53,7 @@ export async function testApp(
     soulmateEntitlement?: import('../src/reading/soulmate-entitlement-guard.js').SoulmateEntitlementGuard;
     freeTextQuotaStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     ritualQuotaStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
+    ritualRewardVerifier?: import('../src/ads/admob-ssv.js').AdMobSsvVerifier;
     lunaAccessStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     speechGrantStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
     speechObjectStore?: import('../src/reading/staged-object-store.js').ReadingStagedObjectStore;
@@ -86,6 +87,7 @@ export async function testApp(
     soulmateEntitlement: options.soulmateEntitlement,
     freeTextQuotaStore: options.freeTextQuotaStore,
     ritualQuotaStore: options.ritualQuotaStore,
+    ritualRewardVerifier: options.ritualRewardVerifier,
     lunaAccessStore: options.lunaAccessStore,
     speechGrantStore: options.speechGrantStore,
     speechObjectStore: options.speechObjectStore,

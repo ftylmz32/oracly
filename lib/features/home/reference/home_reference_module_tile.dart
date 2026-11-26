@@ -10,7 +10,6 @@ import '../../../core/modules/oracly_feature_id.dart';
 import '../../../core/modules/oracly_feature_navigation.dart';
 import '../../../core/modules/oracly_feature_registry.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/craftsmanship_rhythm.dart';
 import '../../../core/theme/reading_typography.dart';
 import '../copy/home_discovery_copy.dart';
 import 'home_discovery_module_arts.dart';
@@ -109,7 +108,7 @@ class HomeReferenceModuleTile extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, box) {
                   if (box.maxHeight < 14) return const SizedBox.shrink();
-                  final showEnter = box.maxHeight >= 52;
+                  final showEnter = box.maxHeight >= 120;
                   return Align(
                     alignment: Alignment.bottomLeft,
                     child: FittedBox(
@@ -124,23 +123,17 @@ class HomeReferenceModuleTile extends StatelessWidget {
                             Text(
                               title,
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              overflow: TextOverflow.visible,
                               style: ReadingTypography.sectionTitle(
                                 fontSize: HomeReferenceTokens.moduleTitleSize,
                               ).copyWith(
-                                letterSpacing:
-                                    CraftsmanshipRhythm.labelTracking,
+                                letterSpacing: 0.4,
                                 height: 1.05,
                                 fontWeight: FontWeight.w700,
-                                color: OraclyA11y.goldReadable(
-                                  AppColors.goldLight,
-                                ),
+                                color: OraclyA11y.goldReadable(AppColors.goldLight),
                               ),
                             ),
-                            if (showEnter) ...[
-                              const SizedBox(height: 3),
-                              const HomeDiscoveryEnterMark(),
-                            ],
+                            if (showEnter) const HomeDiscoveryEnterMark(),
                           ],
                         ),
                       ),

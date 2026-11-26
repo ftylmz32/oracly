@@ -1,6 +1,6 @@
 /**
  * Reads today's free ritual allowance for the signed-in owner only.
- * Read-only: no ledger, no charge, no reward path. It reads the SAME
+ * Read-only. Reward progress is the verified SSV count, never a client watch. It reads the SAME
  * counters admitRitualQuota writes, keyed by the SAME day function, so the
  * number shown is the number the worker enforces. A missing store confirms
  * nothing, so the client never invents a balance.
@@ -23,6 +23,7 @@ import {
   docId,
   type RitualKind,
 } from '../reading/ritual-daily-quota.js';
+import { emptyRitualReward, readRitualReward } from '../reading/ritual-reward-grant.js';
 
 export async function registerRitualQuotaRoute(
   app: FastifyInstance,
@@ -37,15 +38,17 @@ export async function registerRitualQuotaRoute(
     if (!options.store) return reply.code(200).send(unconfirmed(day));
     const coffee = await readKind(options.store, identity, day, 'coffee');
     const palm = await readKind(options.store, identity, day, 'palm');
+    const coffeeReward = await readRitualReward(options.store, identity, day, 'coffee');
+    const palmReward = await readRitualReward(options.store, identity, day, 'palm');
     return reply.code(200).send({
       confirmed: true,
       day,
       renews: 'UTC',
-      // This backend has no rewarded-ad path for free readings.
-      rewardAds: 0,
+      rewardAds: config.freeReadingRewardAds,
       rewardCompleted: 0,
       coffee,
       palm,
+      rewards: { coffee: coffeeReward, palm: palmReward },
     });
   });
 }
@@ -59,6 +62,10 @@ function unconfirmed(day: string) {
     rewardCompleted: 0,
     coffee: null,
     palm: null,
+    rewards: {
+      coffee: emptyRitualReward(false),
+      palm: emptyRitualReward(false),
+    },
   };
 }
 

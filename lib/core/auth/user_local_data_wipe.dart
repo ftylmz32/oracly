@@ -39,6 +39,7 @@ import '../../features/tarot/data/datasources/tarot_local_datasource.dart';
 import '../../features/tarot/revisit/tarot_revisit_intent_store.dart';
 import '../../features/privacy/services/discovery_owned_image_wipe.dart';
 import '../../features/home/invite/home_invite_store.dart';
+import '../../features/intent_engine/services/intent_store.dart';
 import '../../screens/profile/data/profile_photo_store.dart';
 import 'user_local_data_wipe_keys.dart';
 import 'user_local_data_wipe_result.dart';
@@ -165,6 +166,7 @@ abstract final class UserLocalDataWipe {
       () => removeKey('encounter_interest_ids'),
     );
     await step(HomeInviteStore.key, () => removeKey(HomeInviteStore.key));
+    await step(IntentStore.key, () => removeKey(IntentStore.key));
     await step(
       FirstReadingOrDeepen.sessionKey,
       () => removeKey(FirstReadingOrDeepen.sessionKey),

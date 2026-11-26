@@ -4,7 +4,6 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../../../core/l10n/l10n.dart';
-import '../../../../../core/l10n/oracly_format.dart';
 import '../../../copy/tarot_l10n.dart';
 import '../../../domain/models/tarot_spread.dart';
 

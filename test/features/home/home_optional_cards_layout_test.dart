@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/experience/providers/continue_where_you_left_off_provider.dart';
+import 'package:oracly_new/core/experience/widgets/continue_where_you_left_off_button.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
 import 'package:oracly_new/features/home/theme/home_ritual_atmosphere.dart';
 import 'package:oracly_new/features/personal_discovery/models/personal_discovery_profile.dart';
 import 'package:oracly_new/features/personal_discovery/models/personal_discovery_sources.dart';
@@ -88,12 +88,14 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(HomeRitualWash), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.byType(HomeMasterPremium),
+          find.byType(ContinueWhereYouLeftOffButton),
           120,
           scrollable: find.descendant(
             of: find.byType(HomeMasterPage),
-            matching: find.byType(Scrollable),
-          ).first,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+            ),
+          ),
         );
         expect(tester.takeException(), isNull);
       },

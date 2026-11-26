@@ -130,11 +130,7 @@ void main() {
     );
     await tester.pump();
     final expected = OraclyRitualAtmosphere.fromHour(DateTime.now().hour);
-    final hero = tester.widget<HomeReferenceHeroAtmosphere>(
-      find.byType(HomeReferenceHeroAtmosphere),
-    );
     final wash = tester.widget<HomeRitualWash>(find.byType(HomeRitualWash));
-    expect(hero.visual.time, OraclyRitualTime.night);
     expect(wash.visual.time, expected);
     expect(tester.takeException(), isNull);
   });

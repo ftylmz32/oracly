@@ -38,6 +38,10 @@ abstract final class AppAssets {
   static const String homeHeroNight = '$_homeRoot/home_hero_night.webp';
   static const String homeOrGuide = '$_homeRoot/home_or_guide.webp';
 
+  /// Existing woman-and-golden-moon welcome. Bytes stay in the splash master.
+  static const String lunaWelcomeMoon =
+      '$_imagesRoot/splash/splash_oracle_awakening.webp';
+
   /// Luna chat hero — extracted from owned design reference (portrait only).
   static const String lunaPortraitHero =
       '$_imagesRoot/companion/luna_portrait_hero_v2_runtime.png';

@@ -33,6 +33,7 @@ import 'tables/table_home.dart';
 import 'tables/table_home_phrases.dart';
 import 'tables/table_help.dart';
 import 'tables/table_insight_copy.dart';
+import 'tables/table_intent.dart';
 import 'tables/table_insights.dart';
 import 'tables/table_legal.dart';
 import 'tables/table_or_chat.dart';
@@ -162,6 +163,7 @@ abstract final class AppStringTables {
     ...kL10nShareReopen,
     ...kL10nInsightCopy,
     ...kL10nInsights,
+    ...kL10nIntent,
     ...kL10nFeatures,
     ...kL10nFormat,
   };

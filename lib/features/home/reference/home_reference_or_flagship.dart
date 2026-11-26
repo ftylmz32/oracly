@@ -46,28 +46,40 @@ class HomeReferenceOrFlagship extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const RepaintBoundary(
+              RepaintBoundary(
                 child: OraclyAssetImage(
-                  assetPath: AppAssets.homeOrGuide,
+                  assetPath: height <= 96
+                      ? AppAssets.lunaWelcomeMoon
+                      : AppAssets.homeOrGuide,
                   fit: BoxFit.cover,
-                  alignment: Alignment(0.62, -0.08),
+                  alignment: height <= 96
+                      ? const Alignment(-0.08, -0.46)
+                      : const Alignment(0.62, -0.08),
                   cacheCapPx: 640,
-                  fallback: ColoredBox(color: Color(0xFF140A28)),
+                  fallback: const ColoredBox(color: Color(0xFF140A28)),
                 ),
               ),
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    colors: [
-                      Color(0xE605030C),
-                      Color(0xCC0A0618),
-                      Color(0x99140A28),
-                      Color(0x33140A28),
-                      Color(0x1405030C),
-                    ],
-                    stops: [0.0, 0.34, 0.58, 0.82, 1.0],
+                    colors: height <= 96
+                        ? const [
+                            Color(0xE605030C),
+                            Color(0x660A0618),
+                            Color(0x0005030C),
+                          ]
+                        : const [
+                            Color(0xE605030C),
+                            Color(0xCC0A0618),
+                            Color(0x99140A28),
+                            Color(0x33140A28),
+                            Color(0x1405030C),
+                          ],
+                    stops: height <= 96
+                        ? const [0.0, 0.34, 0.72]
+                        : const [0.0, 0.34, 0.58, 0.82, 1.0],
                   ),
                 ),
               ),
@@ -87,26 +99,35 @@ class HomeReferenceOrFlagship extends StatelessWidget {
               ),
               const HomeLivingSweep(seed: 11, intensity: 0.07),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  height <= 96 ? 6 : 14,
+                  10,
+                  height <= 96 ? 6 : 14,
+                ),
                 child: OraclyA11y.chromeTextScale(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      const HomeReferenceOrEmblemWell(),
-                      const SizedBox(width: 14),
+                      if (height > 96) ...[
+                        const HomeReferenceOrEmblemWell(),
+                        const SizedBox(width: 14),
+                      ],
                       Expanded(
                         child: HomeReferenceOrFlagshipCopy(
                           title: title,
-                          body: body,
+                          body: height > 96 ? body : null,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      ExcludeSemantics(
-                        child: HomeReferenceOrFlagshipCta(
-                          label: cta,
-                          onTap: () => _open(context),
+                      if (height > 96) ...[
+                        const SizedBox(width: 8),
+                        ExcludeSemantics(
+                          child: HomeReferenceOrFlagshipCta(
+                            label: cta,
+                            onTap: () => _open(context),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

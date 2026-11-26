@@ -26,11 +26,15 @@ class HomeReferenceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = HomeReferenceScope.maybeOf(context);
-    final height = layout?.headerHeight ?? 48;
     final titleSize = layout?.greetingTitleSize ?? 18;
 
-    return SizedBox(
-      height: height,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : (layout?.headerHeight ?? 48);
+        return SizedBox(
+          height: height,
       child: Row(
         children: [
           Expanded(
@@ -73,6 +77,8 @@ class HomeReferenceHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }

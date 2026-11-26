@@ -30,7 +30,6 @@ import 'package:oracly_new/features/coffee/coffee_v2/presentation/coffee_v2_entr
 import 'package:oracly_new/features/fortune_pack/entry/coffee_fortune_chamber.dart';
 import 'package:oracly_new/features/home/copy/home_discovery_copy.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
-import 'package:oracly_new/features/home/master/home_master_premium.dart';
 import 'package:oracly_new/features/palm/presentation/palm_reference_screen.dart';
 import 'package:oracly_new/features/premium/presentation/reference/premium_reference_screen.dart';
 import 'package:oracly_new/features/premium/presentation/screens/soul_mate_draw_screen.dart';
@@ -342,23 +341,8 @@ void main() {
     'Premium entry stays reachable on iPhone viewport and opens Premium',
     (tester) async {
       await pumpHome(tester);
-      expect(find.byType(HomeMasterPremium), findsOneWidget);
-
-      if (find.byType(SingleChildScrollView).evaluate().isNotEmpty) {
-        await tester.scrollUntilVisible(
-          find.byType(HomeMasterPremium),
-          80,
-          scrollable: find
-              .descendant(
-                of: find.byType(HomeMasterPage),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
-        await tester.pump();
-      }
-
-      await tester.tap(find.byType(HomeMasterPremium));
+      expect(find.text('Premium'), findsOneWidget);
+      await tester.tap(find.text('Premium'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(PremiumReferenceScreen), findsOneWidget);
