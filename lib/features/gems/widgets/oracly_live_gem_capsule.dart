@@ -21,13 +21,14 @@ class OraclyLiveGemCapsule extends ConsumerWidget {
   final VoidCallback? onTap;
   final bool interactive;
 
-  /// Deep tarot still prices spreads in Gems (pending product decision), so
-  /// its headers keep showing the balance the user would spend.
+  /// Kept so older call sites compile. The retired economy never shows it.
   final bool keepForTarot;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!GemEconomy.surfaced && !keepForTarot) return const SizedBox.shrink();
+    if (!GemEconomy.surfaced || keepForTarot && !GemEconomy.surfaced) {
+      return const SizedBox.shrink();
+    }
     final wallet = ref.watch(gemWalletProvider);
     return OraclyGemBalancePulse(
       balance: wallet.balance,

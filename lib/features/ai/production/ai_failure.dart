@@ -2,6 +2,7 @@
 library;
 
 import '../../../core/copy/premium_copy.dart';
+import '../../../core/copy/transparency_copy.dart';
 import '../../../core/copy/resilience_copy.dart';
 import '../../coffee/copy/coffee_copy.dart';
 import '../../palm/copy/palm_copy.dart';
@@ -23,6 +24,9 @@ enum AiFailureKind {
 
   /// Valid provider reply exists; only local persistence failed.
   localPersistence,
+
+  /// Personal content must not reach a third-party model without consent.
+  thirdPartyConsent,
 }
 
 enum AiAnalysisFeature { coffee, palm, soulmate }
@@ -82,6 +86,11 @@ class AiFailure {
   factory AiFailure.localPersistence([String? message]) => AiFailure(
     AiFailureKind.localPersistence,
     message ?? ResilienceCopy.temporaryFailure,
+  );
+
+  factory AiFailure.thirdPartyConsent() => AiFailure(
+    AiFailureKind.thirdPartyConsent,
+    TransparencyCopy.aiConsentRequired,
   );
 
   factory AiFailure.imageAnalysisUnavailable({AiAnalysisFeature? feature}) =>

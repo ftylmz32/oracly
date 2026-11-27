@@ -16,6 +16,8 @@ import '../../ai/production/transport/ai_operation.dart';
 import '../../ai/production/transport/ai_proxy_request.dart';
 import '../../ai/production/transport/proxy_ai_headers.dart';
 import '../../gems/providers/gem_providers.dart';
+import '../../privacy/services/third_party_ai_consent.dart';
+import 'reading_ai_consent_guard.dart';
 import '../services/reading_acceleration_client.dart';
 import '../services/reading_feature_runner.dart';
 import '../services/reading_live_flow.dart';
@@ -122,6 +124,9 @@ ReadingOperationSender? _buildSender(Ref ref) {
       liveGateway: gatewayAuth,
     );
     if (headers == null) return null;
+    if (ThirdPartyAiConsent.allows(ref.read(localStorageProvider))) {
+      headers[ThirdPartyAiConsent.header] = '1';
+    }
     // Auth can change while token/App Check headers are being resolved.
     // Re-check immediately before network I/O so a stale sender never emits
     // a request carrying another owner's freshly-issued token.
@@ -130,6 +135,9 @@ ReadingOperationSender? _buildSender(Ref ref) {
         '[ReadingSender] blocked post-header owner change $method $path',
       );
       return null;
+    }
+    if (!ThirdPartyAiConsent.allows(ref.read(localStorageProvider))) {
+      headers.remove(ThirdPartyAiConsent.header);
     }
     final root = readingOperationBackendOrigin(proxy);
     final uri = Uri.parse('$root$path');
@@ -163,11 +171,13 @@ final readingOperationSenderProvider = Provider<ReadingOperationSender?>((ref) {
 final readingFeatureRunnerProvider = Provider<ReadingFeatureRunner?>((ref) {
   final send = ref.watch(readingOperationSenderProvider);
   if (send == null) return null;
-  final operations = ReadingOperationGateway(send: send);
+  final operations = ReadingOperationGateway(
+    send: guardThirdPartyAiSend(ref, send),
+  );
   return ReadingFeatureRunner(
     serverOwnedCompletion: true,
-    stagedImages: ReadingStagedImageGateway(send),
-    inputs: ReadingOperationInputGateway(send: send),
+    stagedImages: ReadingStagedImageGateway(guardThirdPartyAiSend(ref, send)),
+    inputs: ReadingOperationInputGateway(send: guardThirdPartyAiSend(ref, send)),
     flow: ReadingLiveFlow(
       operations: operations,
       purchaseMode: (type) => readPaidFortuneCreateMode(ref, type),

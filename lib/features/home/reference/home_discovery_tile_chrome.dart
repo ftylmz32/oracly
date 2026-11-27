@@ -15,24 +15,18 @@ class HomeDiscoveryIdentityIcon extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: AppColors.nearBlack.withValues(alpha: 0.32),
+        color: const Color(0xCC100818),
         border: Border.all(
-          color: AppColors.gold.withValues(alpha: 0.62),
-          width: 0.85,
+          color: const Color(0xCCE8C872),
+          width: 0.7,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.glowGold.withValues(alpha: 0.12),
-            blurRadius: 8,
-          ),
-        ],
       ),
       child: SizedBox(
-        width: 24,
-        height: 24,
+        width: 22,
+        height: 22,
         child: Icon(
           icon,
-          size: 13,
+          size: 12,
           color: AppColors.goldLight.withValues(alpha: 0.94),
         ),
       ),

@@ -21,10 +21,20 @@ const kL10nIntent = <String, L10nTriple>{
     'Ты здесь и без названного намерения.',
   ),
   'intent.choose': L10nTriple('Niyet seç', 'Choose an intention', 'Выбрать намерение'),
+  'intent.begin': L10nTriple(
+    'Bu niyetle başla',
+    'Begin with this intention',
+    'Начать с этого намерения',
+  ),
   'intent.change': L10nTriple('Değiştir', 'Change', 'Изменить'),
   'intent.clear': L10nTriple('Niyeti sil', 'Delete intention', 'Удалить намерение'),
   'intent.cancel': L10nTriple('Vazgeç', 'Cancel', 'Отмена'),
   'intent.luna': L10nTriple('Luna’nın önerisi', 'Luna’s suggestion', 'Предложение Luna'),
+  'intent.today': L10nTriple(
+    'Bugünkü niyetin',
+    'Your intention today',
+    'Твоё намерение сегодня',
+  ),
   'intent.history': L10nTriple(
     'Geçmiş keşiflerim öneriye katılsın',
     'Let my past discoveries shape this suggestion',
@@ -75,6 +85,46 @@ const kL10nIntent = <String, L10nTriple>{
     'Alternative: {feature}',
     'Альтернатива: {feature}',
   ),
+  'intent.suggest.love': L10nTriple(
+    'İlişkilerine farklı bir açıdan bakmak için {feature} sembolik bir keşif.',
+    '{feature} is a symbolic way to look at your relationships from another side.',
+    '{feature} — символический повод взглянуть на отношения с другой стороны.',
+  ),
+  'intent.suggest.peace': L10nTriple(
+    'Biraz yavaşlamak istediğinde {feature} sessiz bir eşik olabilir.',
+    'When you want to slow down, {feature} can be a quiet threshold.',
+    'Когда хочется замедлиться, {feature} может стать тихим порогом.',
+  ),
+  'intent.suggest.future': L10nTriple(
+    'Merakını gökyüzüne bırakmak istersen {feature} yansıtıcı bir bakış sunar.',
+    'If you want to set your curiosity toward the sky, {feature} offers a reflective look.',
+    'Если любопытство хочется отдать небу, {feature} даёт повод для размышления.',
+  ),
+  'intent.suggest.direction': L10nTriple(
+    'Seçim dağınık hissettirdiğinde {feature} durup bakman için bir kapı.',
+    'When a choice feels scattered, {feature} is a door where you can pause.',
+    'Когда выбор кажется рассеянным, {feature} — дверь, у которой можно остановиться.',
+  ),
+  'intent.suggest.selfDiscovery': L10nTriple(
+    'Kendine dönmek istediğinde {feature} sessiz bir ayna gibi durur.',
+    'When you want to turn toward yourself, {feature} stands like a quiet mirror.',
+    'Когда хочется вернуться к себе, {feature} стоит как тихое зеркало.',
+  ),
+  'intent.suggest.beginning': L10nTriple(
+    'Yeni bir eşiğe yaklaşırken {feature} yalnızca bir başlangıç kapısı.',
+    'As you near a new threshold, {feature} is only a door into a beginning.',
+    'У нового порога {feature} — лишь дверь в начало.',
+  ),
+  'intent.suggest.dreams': L10nTriple(
+    'Görüntülere anlam ararken {feature} onları yargılamadan karşılar.',
+    'While you look for meaning in images, {feature} meets them without judgment.',
+    'Когда ищешь смысл в образах, {feature} встречает их без оценки.',
+  ),
+  'intent.suggest.open': L10nTriple(
+    'Belirli bir niyet yokken {feature} açık bir kapı olarak kalır.',
+    'With no particular intention, {feature} simply stays an open door.',
+    'Когда нет конкретного намерения, {feature} остаётся открытой дверью.',
+  ),
   'intent.reason.fresh': L10nTriple(
     '{intent} için {feature} sakin bir kapı. Bu bir tahmin değil.',
     'For {intent}, {feature} is a quiet door. This is not a prediction.',
@@ -91,9 +141,9 @@ const kL10nIntent = <String, L10nTriple>{
     '{feature} уже открывалось с намерением «{intent}». Та же дверь снова здесь.',
   ),
   'intent.reason.continue': L10nTriple(
-    'Dün {feature} ile bu niyete bakmıştın. İstersen oradan devam edebilirsin.',
-    'Yesterday you met this intention through {feature}. You can continue from there if you wish.',
-    'Вчера ты смотрел на это намерение через {feature}. Если хочешь, можно продолжить оттуда.',
+    'Dün {feature} kapısını bu niyetle açmıştın. İstersen aynı girişe dönebilirsin.',
+    'Yesterday you opened {feature} for this intention. You can return to that entrance if you wish.',
+    'Вчера ты открыл {feature} с этим намерением. Если хочешь, можно вернуться к тому же входу.',
   ),
   'intent.luna.note': L10nTriple(
     'Paylaşılan niyet: {intent}. Yalnızca yansıma bağlamı; tahmin veya teşhis yok.',

@@ -31,18 +31,17 @@ void main() {
     expect(appIds, contains('1:1075374196330:android:200bc15b1e43a8a2ef2c13'));
 
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(gradle.contains('val productionApplicationId = "app.oracly"'), isTrue);
     expect(
-      gradle.contains(
-        'applicationId = localDebugApplicationId ?: "app.oracly"',
-      ),
+      gradle.contains('applicationId = if (releaseTaskRequested)'),
       isTrue,
     );
     expect(
       gradle.contains(
-        'require(!releaseTaskRequested)',
+        'The local debug applicationId override cannot be used for release tasks.',
       ),
       isTrue,
-      reason: 'debug applicationId override must be impossible for release',
+      reason: 'a mixed debug and release invocation must refuse the debug id',
     );
     expect(gradle.contains('id("com.google.gms.google-services")'), isTrue);
 

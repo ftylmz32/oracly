@@ -5,11 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../../../core/accessibility/oracly_a11y.dart';
 import '../../../core/brand/oracly_brand_mark.dart';
-import '../../../core/design_system/app_typography.dart';
-import '../../../core/design_system/oracly_chrome.dart';
+import '../../../core/visual/oracly_display_type.dart';
+import '../../../core/visual/oracly_palette.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/navigation/oracly_navigation_service.dart';
 import '../../../shared/widgets/oracly_pressable.dart';
+import 'home_header_crown.dart';
 import 'home_reference_scope.dart';
 
 class HomeReferenceHeader extends StatelessWidget {
@@ -44,7 +45,7 @@ class HomeReferenceHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const ExcludeSemantics(
-                    child: OraclyBrandMark(size: 28),
+                    child: ClipOval(child: OraclyBrandMark(size: 28)),
                   ),
                   const SizedBox(width: 10),
                   Flexible(
@@ -55,15 +56,7 @@ class HomeReferenceHeader extends StatelessWidget {
                         'ORACLY',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.headingM.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 3.2,
-                          color: OraclyA11y.goldReadable(
-                            OraclyChrome.goldPrimary,
-                          ),
-                          height: 1,
-                          fontSize: titleSize,
-                        ),
+                        style: OraclyDisplayType.wordmark(size: titleSize),
                       ),
                     ),
                   ),
@@ -99,40 +92,34 @@ class _HomePremiumPill extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: OraclyA11y.minTouchTarget),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              color: OraclyChrome.violet.withValues(alpha: 0.28),
-              border: Border.all(
-                color: OraclyChrome.gold.withValues(alpha: 0.42),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                color: const Color(0xFF140A24),
+                border: Border.all(color: const Color(0xFFE8C872), width: 1),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.workspace_premium_rounded,
-                    size: 16,
-                    color: OraclyA11y.goldReadable(OraclyChrome.goldLight),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: OraclyA11y.goldReadable(OraclyChrome.goldLight),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 0.4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HomeHeaderCrown(color: OraclyPalette.brightGold),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0,
+                        color: OraclyPalette.brightGold,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
     );
   }
 }

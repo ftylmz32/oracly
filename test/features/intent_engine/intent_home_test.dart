@@ -99,13 +99,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Huzur ve içsel denge'));
     await tester.pump();
+    await tester.tap(find.text(IntentCopy.begin));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.textContaining('Kahve Falı'), findsWidgets);
     expect(find.text(IntentCopy.luna), findsOneWidget);
-    expect(find.textContaining('tahmin değil'), findsOneWidget);
+    expect(find.textContaining('sessiz bir eşik'), findsOneWidget);
     await tester.tap(find.text(IntentCopy.clear));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text(IntentCopy.subtitle), findsOneWidget);
     expect(IntentStore(storage).load().status, IntentStatus.unset);
   });
@@ -133,6 +135,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Rüyalarını anlamlandırma'));
+    await tester.pump();
+    await tester.tap(find.text(IntentCopy.begin));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     await _shot(tester, '02_luna_recommendation');

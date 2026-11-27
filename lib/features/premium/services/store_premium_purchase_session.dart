@@ -8,6 +8,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 import '../../../core/domain/models/premium_plan.dart';
 import '../models/premium_purchase_result.dart';
 import 'premium_store_catalog.dart';
+import 'store_android_ack_hold.dart';
 import 'store_iap_client.dart';
 import 'store_purchase_stream_diagnostics.dart';
 import 'store_purchase_terminal_handler.dart';
@@ -21,6 +22,7 @@ class StorePremiumPurchaseSession {
   bool _restore = false;
   bool _busy = false;
   PremiumPurchaseResult? _unsolicitedGrant;
+  final StoreAndroidAckHold androidHold = StoreAndroidAckHold();
 
   /// Attaches the single purchase-stream listener (idempotent).
   void listen(StoreIapClient iap, PersistRetryCredentials? persist) {
@@ -115,9 +117,9 @@ class StorePremiumPurchaseSession {
         return;
       case PurchaseStatus.purchased:
       case PurchaseStatus.restored:
-        // Recovery credentials are persisted BEFORE completePurchase, so a
-        // store-acknowledged purchase stays re-verifiable even if the first
-        // backend verify fails or the app dies before it returns.
+        // Recovery credentials are persisted first. Android Play
+        // acknowledgement is held until the server entitlement write
+        // succeeds. iOS still finishes the StoreKit transaction here.
         final result = await StorePurchaseTerminalHandler.apply(
           purchase: purchase,
           kind: PremiumStoreCatalog.kindFor(purchase.productID),
@@ -125,6 +127,7 @@ class StorePremiumPurchaseSession {
           restore: _restore,
           persistRetryCredentials: persistRetryCredentials,
           completePurchase: completePurchase,
+          androidHold: androidHold,
         );
         if (result != null) _complete(result);
     }

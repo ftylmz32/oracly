@@ -82,22 +82,13 @@ void main() {
     Size(390, 844),
   ]) {
     testWidgets(
-      'continue and next action stay reachable at ${size.width}x${size.height}',
+      'frozen Home has no duplicate continue card at ${size.width}x${size.height}',
       (tester) async {
         await pumpCrowded(tester, size);
         expect(tester.takeException(), isNull);
         expect(find.byType(HomeRitualWash), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.byType(ContinueWhereYouLeftOffButton),
-          120,
-          scrollable: find.descendant(
-            of: find.byType(HomeMasterPage),
-            matching: find.byWidgetPredicate(
-              (widget) => widget is Scrollable && widget.axis == Axis.vertical,
-            ),
-          ),
-        );
-        expect(tester.takeException(), isNull);
+        expect(find.byType(ContinueWhereYouLeftOffButton), findsNothing);
+        expect(find.byType(HomeMasterPage), findsOneWidget);
       },
     );
   }

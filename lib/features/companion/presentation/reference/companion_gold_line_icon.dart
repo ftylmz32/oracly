@@ -13,6 +13,7 @@ enum CompanionLineIconKind {
   dream,
   astrology,
   soulmate,
+  palm,
   crystal,
   heart,
   cards,
@@ -72,6 +73,8 @@ class _GoldLinePainter extends CustomPainter {
       case CompanionLineIconKind.soulmate:
       case CompanionLineIconKind.heart:
         _heart(canvas, s, stroke);
+      case CompanionLineIconKind.palm:
+        _palm(canvas, s, stroke);
       case CompanionLineIconKind.crystal:
         _crystal(canvas, s, stroke);
     }
@@ -184,6 +187,22 @@ class _GoldLinePainter extends CustomPainter {
     canvas.drawPath(path, p);
     canvas.drawLine(Offset(s * 0.22, s * 0.58), Offset(s * 0.78, s * 0.30), p);
     canvas.drawCircle(Offset(s * 0.72, s * 0.26), s * 0.03, p);
+  }
+
+  void _palm(Canvas canvas, double s, Paint p) {
+    final hand = Path()
+      ..moveTo(s * 0.28, s * 0.78)
+      ..lineTo(s * 0.28, s * 0.46)
+      ..quadraticBezierTo(s * 0.28, s * 0.34, s * 0.38, s * 0.34)
+      ..lineTo(s * 0.38, s * 0.22)
+      ..quadraticBezierTo(s * 0.46, s * 0.16, s * 0.52, s * 0.24)
+      ..lineTo(s * 0.52, s * 0.18)
+      ..quadraticBezierTo(s * 0.60, s * 0.12, s * 0.64, s * 0.22)
+      ..lineTo(s * 0.66, s * 0.36)
+      ..quadraticBezierTo(s * 0.78, s * 0.40, s * 0.74, s * 0.56)
+      ..lineTo(s * 0.68, s * 0.78)
+      ..close();
+    canvas.drawPath(hand, p);
   }
 
   void _crystal(Canvas canvas, double s, Paint p) {

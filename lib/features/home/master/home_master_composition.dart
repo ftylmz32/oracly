@@ -28,9 +28,9 @@ final class HomeMasterComposition {
   /// Compact intention card. Scroll decision only — the card sizes itself.
   static const intentSlot = 96.0;
 
-  static const headerBlock = 44.0;
-  static const lunaBlock = 72.0;
-  static const duoBlock = 56.0;
+  static const headerBlock = 46.0;
+  static const lunaBlock = 132.0;
+  static const duoBlock = 52.0;
   static const sectionGap = 6.0;
   static const minTile = 72.0;
 

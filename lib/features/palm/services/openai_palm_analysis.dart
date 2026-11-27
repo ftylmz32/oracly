@@ -219,6 +219,7 @@ class OpenAiPalmAnalysis implements PalmAnalysisPort, PalmStagedAnalysisPort, Pa
       AiFailureKind.premiumRequired ||
       AiFailureKind.providerError ||
       AiFailureKind.localPersistence => PalmAnalysisErrorKind.unknown,
+      AiFailureKind.thirdPartyConsent => PalmAnalysisErrorKind.unavailable,
     };
     return PalmAnalysisError(kind, failure.userMessage);
   }

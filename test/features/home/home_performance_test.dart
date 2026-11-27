@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/brand/oracly_brand_mark.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
-import 'package:oracly_new/core/design_system/oracly_cosmic_background.dart';
+import 'package:oracly_new/features/home/theme/home_ritual_atmosphere.dart';
 import 'package:oracly_new/core/theme/oracly_quiet_motion.dart';
 import 'package:oracly_new/features/home/master/home_master_body.dart';
 import 'package:oracly_new/features/home/master/home_master_page.dart';
@@ -50,7 +50,7 @@ void main() {
   testWidgets('Home mounts a single cosmic atmosphere (no duplicate stacks)',
       (tester) async {
     await pumpHome(tester);
-    expect(find.byType(OraclyCosmicBackground), findsOneWidget);
+    expect(find.byType(HomeRitualAtmosphere), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -47,6 +47,7 @@ class IntentStore {
         useHistory: current.useHistory,
         lastFeature: same ? current.lastFeature : null,
         lastDay: same ? current.lastDay : null,
+        baselineIds: same ? current.baselineIds : null,
         pastIntents: past,
       ),
     );
@@ -72,12 +73,17 @@ class IntentStore {
         useHistory: enabled,
         lastFeature: current.lastFeature,
         lastDay: current.lastDay,
+        baselineIds: current.baselineIds,
         pastIntents: current.pastIntents,
       ),
     );
   }
 
-  Future<IntentSnapshot> markStarted(OraclyFeatureId feature, String day) {
+  Future<IntentSnapshot> markStarted(
+    OraclyFeatureId feature,
+    String day,
+    List<String>? baselineIds,
+  ) {
     final current = load();
     if (!current.isSelected) return Future.value(current);
     return _write(
@@ -87,6 +93,7 @@ class IntentStore {
         useHistory: current.useHistory,
         lastFeature: feature,
         lastDay: day,
+        baselineIds: baselineIds,
         pastIntents: current.pastIntents,
       ),
     );
@@ -110,41 +117,22 @@ class IntentStore {
         'useHistory': snapshot.useHistory,
         'lastFeature': snapshot.lastFeature?.name,
         'lastDay': snapshot.lastDay,
+        if (snapshot.baselineIds != null) 'baseline': snapshot.baselineIds,
         'past': [for (final item in snapshot.pastIntents) item.name],
       };
 
   IntentSnapshot _read(Map json) {
     return IntentSnapshot(
-      status: _status(json['status']),
-      intent: _intent(json['intent']),
+      status: IntentSnapshot.statusOf(json['status']),
+      intent: IntentSnapshot.intentOf(json['intent']),
       useHistory: json['useHistory'] == true,
-      lastFeature: _feature(json['lastFeature']),
+      lastFeature: IntentSnapshot.featureOf(json['lastFeature']),
       lastDay: json['lastDay'] as String?,
+      baselineIds: IntentSnapshot.idsOf(json['baseline']),
       pastIntents: [
         for (final name in (json['past'] as List?) ?? const [])
-          ?_intent(name),
+          ?IntentSnapshot.intentOf(name),
       ],
     );
-  }
-
-  static IntentStatus _status(Object? name) {
-    for (final status in IntentStatus.values) {
-      if (status.name == name) return status;
-    }
-    return IntentStatus.unset;
-  }
-
-  static UserIntent? _intent(Object? name) {
-    for (final intent in UserIntent.values) {
-      if (intent.name == name) return intent;
-    }
-    return null;
-  }
-
-  static OraclyFeatureId? _feature(Object? name) {
-    for (final id in OraclyFeatureId.values) {
-      if (id.name == name) return id;
-    }
-    return null;
   }
 }

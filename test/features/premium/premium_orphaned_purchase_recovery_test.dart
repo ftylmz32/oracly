@@ -1,10 +1,10 @@
 /// Premium purchase integrity — orphaned purchase recovery.
 ///
-/// A store purchase can be acknowledged (completePurchase) while the first
-/// backend verification fails transiently. These tests prove the store proof
-/// survives as UNVERIFIED recovery material that never grants Premium by
-/// itself, is re-verified on a later reconcile without a Restore tap, is
-/// retired only on a definitive backend verdict, and stays owner-scoped.
+/// A store purchase used to be acknowledged (completePurchase) before the
+/// backend stored the entitlement. Android now persists recovery material
+/// and holds Play acknowledgement until PremiumService finishes it after
+/// an active server verify. The saved proof still never grants Premium
+/// by itself. iOS StoreKit completion is unchanged.
 library;
 
 import 'dart:async';
@@ -204,7 +204,7 @@ void main() {
   });
 
   group('store terminal events persist recovery material', () {
-    test('credentials persist BEFORE completePurchase and never grant', () async {
+    test('credentials persist before any Play acknowledge and never grant', () async {
       final iap = _FakeIap(products: [_product(PremiumStoreCatalog.monthlyId)]);
       addTearDown(iap.dispose);
       final port = StorePremiumPurchase(
@@ -220,9 +220,10 @@ void main() {
       final result = await future;
 
       expect(result.granted, isTrue);
-      expect(iap.order, ['persist', 'complete']);
-      expect((await repo.readPurchaseCredentials())?.purchaseToken, 'store-token');
+      expect(iap.order, ['persist']);
       expect(await repo.isPremiumActive(), isFalse);
+      await port.finishVerifiedAndroid(result.credentials);
+      expect(iap.order, ['persist', 'complete']);
       expect(repo.wasAuthoritativelyVerified, isFalse);
     });
 
@@ -267,7 +268,7 @@ void main() {
       iap.emit([_event(PremiumStoreCatalog.monthlyId, token: 'late-token')]);
       await _flush();
 
-      expect(iap.completeCalls, 1);
+      expect(iap.completeCalls, 0);
       final late = await port.consumeUnsolicitedGrant();
       expect(late?.granted, isTrue);
       expect(await repo.isPremiumActive(), isFalse);
@@ -362,8 +363,10 @@ void main() {
       iap.emit([_event(PremiumStoreCatalog.monthlyId)]);
       await _flush();
 
-      expect(iap.completeCalls, 1);
+      expect(iap.completeCalls, 0);
       expect((await repo.readPurchaseCredentials())?.purchaseToken, 'store-token');
+      await port.finishVerifiedAndroid(await repo.readPurchaseCredentials());
+      expect(iap.completeCalls, 1);
       expect((await port.consumeUnsolicitedGrant())?.granted, isTrue);
       expect(await repo.isPremiumActive(), isFalse);
     });
@@ -380,7 +383,7 @@ void main() {
       iap.emit([_event(PremiumStoreCatalog.monthlyId, token: 'wired-token')]);
       await future;
 
-      expect(iap.completeCalls, 1);
+      expect(iap.completeCalls, 0);
       expect((await repo.readPurchaseCredentials())?.purchaseToken, 'wired-token');
     });
 
@@ -448,8 +451,8 @@ void main() {
       expect(await repo.isPremiumActive(), isFalse);
     });
 
-    test('A2: empty token then valid redelivery -> persisted, completed once, '
-        'verifiable', () async {
+    test('A2: empty token then valid redelivery -> persisted, ack still held',
+        () async {
       final iap = _FakeIap(products: [_product(PremiumStoreCatalog.monthlyId)]);
       addTearDown(iap.dispose);
       final port = createStorePremiumPurchase(() => repo, client: iap);
@@ -462,8 +465,10 @@ void main() {
       iap.emit([_event(PremiumStoreCatalog.monthlyId, token: 'real-token')]);
       await _flush();
 
-      expect(iap.completeCalls, 1);
+      expect(iap.completeCalls, 0);
       expect((await repo.readPurchaseCredentials())?.purchaseToken, 'real-token');
+      await port.finishVerifiedAndroid(await repo.readPurchaseCredentials());
+      expect(iap.completeCalls, 1);
       final snap = await reconcilerFor(
         _ScriptedVerifier([PremiumVerifyResult.active('ok')]),
       ).reconcile();
@@ -496,7 +501,7 @@ void main() {
     });
 
     for (final plan in [PremiumPlanKind.monthly, PremiumPlanKind.yearly]) {
-      test('A4: valid ${plan.name} -> persist then complete, exactly once',
+      test('A4: valid ${plan.name} persists and holds Play acknowledge',
           () async {
         final id = PremiumStoreCatalog.idFor(plan);
         final iap = _FakeIap(products: [_product(id)]);
@@ -514,12 +519,14 @@ void main() {
         final result = await future;
 
         expect(result.granted, isTrue);
-        expect(iap.order, ['persist', 'complete']);
+        expect(iap.order, ['persist']);
         expect(await repo.isPremiumActive(), isFalse);
+        await port.finishVerifiedAndroid(result.credentials);
+        expect(iap.order, ['persist', 'complete']);
       });
     }
 
-    test('Android lifetime terminal event is still persisted and completed',
+    test('Android lifetime is persisted and acknowledged only after finish',
         () async {
       final iap = _FakeIap(products: [_product(PremiumStoreCatalog.lifetimeId)]);
       addTearDown(iap.dispose);
@@ -529,8 +536,11 @@ void main() {
       iap.emit([_event(PremiumStoreCatalog.lifetimeId, token: 'life-token')]);
 
       expect((await future).granted, isTrue);
+      expect(iap.completeCalls, 0);
+      final creds = await repo.readPurchaseCredentials();
+      expect(creds?.purchaseToken, 'life-token');
+      await port.finishVerifiedAndroid(creds);
       expect(iap.completeCalls, 1);
-      expect((await repo.readPurchaseCredentials())?.purchaseToken, 'life-token');
     });
   });
 

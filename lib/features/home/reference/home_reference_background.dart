@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../core/design_system/oracly_cosmic_background.dart';
+import '../../../core/visual/cosmic_field_painter.dart';
 
 class HomeReferenceBackground extends StatelessWidget {
   const HomeReferenceBackground({
@@ -32,22 +33,7 @@ class HomeReferenceBackground extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          const IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.05),
-                  radius: 1.05,
-                  colors: [
-                    Color(0x3D2A1B5C),
-                    Color(0x1A0C0820),
-                    Color(0x00000000),
-                  ],
-                  stops: [0.0, 0.48, 1.0],
-                ),
-              ),
-            ),
-          ),
+          const IgnorePointer(child: CosmicField(opaque: false)),
           child,
         ],
       ),

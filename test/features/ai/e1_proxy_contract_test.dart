@@ -100,6 +100,10 @@ void main() {
       AiFailureKind.unauthorized,
     );
     expect(
+      AiErrorMapper.fromCode('ai_consent_required').kind,
+      AiFailureKind.thirdPartyConsent,
+    );
+    expect(
       AiErrorMapper.fromCode('provider_timeout').kind,
       AiFailureKind.timeout,
     );

@@ -9,6 +9,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../../app/providers/app_providers.dart';
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/app_config.dart';
 import 'fortune_pack_entry_binding.dart';
 import 'fortune_pack_http_server.dart';
 import 'fortune_pack_live_binding.dart';
@@ -19,6 +20,10 @@ final fortunePackBalanceEpochProvider = StateProvider<int>((ref) => 0);
 final fortunePackEntryBindingProvider = Provider<FortunePackEntryBinding>((
   ref,
 ) {
+  // A screen must not crash, and must not open a store, before config exists.
+  if (!AppConfig.isInitialized) {
+    return const ClosedFortunePackEntryBinding();
+  }
   final store = InAppPurchase.instance;
   final plugin = PluginFortunePackStore(store);
   final server = HttpFortunePackServer(

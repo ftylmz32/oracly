@@ -10,8 +10,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/modules/oracly_feature_id.dart';
 import '../../../core/modules/oracly_feature_navigation.dart';
 import '../../../shared/widgets/oracly_asset_image.dart';
-import 'home_reference_card_shell.dart';
-import 'home_reference_or_emblem_well.dart';
+import '../../../shared/widgets/oracly_pressable.dart';
 import 'home_reference_or_flagship_copy.dart';
 import 'home_reference_or_flagship_cta.dart';
 import 'home_living_sweep.dart';
@@ -34,28 +33,39 @@ class HomeReferenceOrFlagship extends StatelessWidget {
     return Semantics(
       button: true,
       label: '$title. $body. $cta',
-      child: HomeReferenceCardShell(
-        height: height,
-        premium: true,
-        glowStrength: 1.28,
-        borderRadius: HomeReferenceTokens.orGuideRadius,
-        padding: EdgeInsets.zero,
+      child: OraclyPressable(
         onTap: () => _open(context),
-        child: ClipRRect(
+        borderRadius: HomeReferenceTokens.orGuideRadius,
+        child: SizedBox(
+          height: height,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: HomeReferenceTokens.orGuideRadius,
+              border: Border.all(
+                color: const Color(0xFFE8C872),
+                width: 1,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x55D69A43),
+                  blurRadius: 8,
+                  spreadRadius: -3,
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(1.1),
+              child: ClipRRect(
           borderRadius: HomeReferenceTokens.orGuideRadius,
           child: Stack(
             fit: StackFit.expand,
             children: [
               RepaintBoundary(
                 child: OraclyAssetImage(
-                  assetPath: height <= 96
-                      ? AppAssets.lunaWelcomeMoon
-                      : AppAssets.homeOrGuide,
+                  assetPath: AppAssets.lunaWelcomeMoon,
                   fit: BoxFit.cover,
-                  alignment: height <= 96
-                      ? const Alignment(-0.08, -0.46)
-                      : const Alignment(0.62, -0.08),
-                  cacheCapPx: 640,
+                  alignment: const Alignment(0.28, -0.02),
+                  cacheCapPx: 960,
                   fallback: const ColoredBox(color: Color(0xFF140A28)),
                 ),
               ),
@@ -64,22 +74,12 @@ class HomeReferenceOrFlagship extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    colors: height <= 96
-                        ? const [
-                            Color(0xE605030C),
-                            Color(0x660A0618),
-                            Color(0x0005030C),
-                          ]
-                        : const [
-                            Color(0xE605030C),
-                            Color(0xCC0A0618),
-                            Color(0x99140A28),
-                            Color(0x33140A28),
-                            Color(0x1405030C),
-                          ],
-                    stops: height <= 96
-                        ? const [0.0, 0.34, 0.72]
-                        : const [0.0, 0.34, 0.58, 0.82, 1.0],
+                    colors: const [
+                      Color(0xD0140A24),
+                      Color(0x40140A24),
+                      Color(0x00000000),
+                    ],
+                    stops: const [0.0, 0.16, 0.38],
                   ),
                 ),
               ),
@@ -89,50 +89,40 @@ class HomeReferenceOrFlagship extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      OraclyChrome.violet.withValues(alpha: 0.10),
                       Colors.transparent,
-                      OraclyChrome.midnight.withValues(alpha: 0.36),
+                      Colors.transparent,
+                      OraclyChrome.midnight.withValues(alpha: 0.18),
                     ],
-                    stops: const [0.0, 0.5, 1.0],
+                    stops: const [0.0, 0.72, 1.0],
                   ),
                 ),
               ),
               const HomeLivingSweep(seed: 11, intensity: 0.07),
               Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  height <= 96 ? 6 : 14,
-                  10,
-                  height <= 96 ? 6 : 14,
-                ),
+                padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
                 child: OraclyA11y.chromeTextScale(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (height > 96) ...[
-                        const HomeReferenceOrEmblemWell(),
-                        const SizedBox(width: 14),
-                      ],
-                      Expanded(
-                        child: HomeReferenceOrFlagshipCopy(
-                          title: title,
-                          body: height > 96 ? body : null,
-                        ),
-                      ),
-                      if (height > 96) ...[
-                        const SizedBox(width: 8),
-                        ExcludeSemantics(
+                      HomeReferenceOrFlagshipCopy(title: title),
+                      const Spacer(),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: ExcludeSemantics(
                           child: HomeReferenceOrFlagshipCta(
                             label: cta,
                             onTap: () => _open(context),
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+            ),
           ),
         ),
       ),

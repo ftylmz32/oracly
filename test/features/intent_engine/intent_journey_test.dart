@@ -64,6 +64,37 @@ void main() {
     expect(plan.primary, OraclyFeatureId.coffee);
   });
 
+  test('a same-day saved reading does not close a later unfinished start', () {
+    final morning = DiscoveryJournalEntry(
+      id: 'coffee-morning',
+      kind: DiscoveryJournalKind.coffee,
+      date: DateTime(2026, 11, 26, 9),
+      title: 'saved',
+    );
+    final saved = IntentCompleted.savedSince(
+      entries: [morning],
+      feature: OraclyFeatureId.coffee,
+      startedDay: '2026-11-26',
+      baselineIds: const ['coffee-morning'],
+    );
+    expect(saved, isFalse);
+    final settled = IntentCompleted.savedSince(
+      entries: [
+        morning,
+        DiscoveryJournalEntry(
+          id: 'coffee-evening',
+          kind: DiscoveryJournalKind.coffee,
+          date: DateTime(2026, 11, 26, 18),
+          title: 'saved',
+        ),
+      ],
+      feature: OraclyFeatureId.coffee,
+      startedDay: '2026-11-26',
+      baselineIds: const ['coffee-morning'],
+    );
+    expect(settled, isTrue);
+  });
+
   test('an alternative start is the door that continues until it is saved', () {
     final plan = IntentEngine.recommend(
       intent: UserIntent.open,

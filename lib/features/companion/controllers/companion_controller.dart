@@ -818,6 +818,7 @@ class CompanionController extends ChangeNotifier {
       AiFailureKind.invalidResponse => error.userMessage,
       AiFailureKind.providerError => error.userMessage,
       AiFailureKind.localPersistence => CompanionCopy.saveFailed,
+      AiFailureKind.thirdPartyConsent => error.userMessage,
       AiFailureKind.imageAnalysisUnavailable =>
         ResilienceCopy.analysisUnavailable,
     };

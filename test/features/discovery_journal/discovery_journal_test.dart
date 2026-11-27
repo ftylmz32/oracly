@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/app/providers/app_providers.dart';
+import 'package:oracly_new/core/auth/user_local_data_isolation.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/domain/models/astrology_record.dart';
 import 'package:oracly_new/core/domain/models/birth_chart_record.dart';
@@ -20,8 +21,11 @@ import 'package:oracly_new/core/modules/oracly_feature_registry.dart';
 import 'package:oracly_new/core/navigation/oracly_routes.dart';
 import 'package:oracly_new/features/coffee/models/coffee_reading.dart';
 import 'package:oracly_new/features/daily_message/models/daily_message.dart';
+import 'package:oracly_new/core/providers/backend_providers.dart' as backend;
 import 'package:oracly_new/features/discovery_journal/copy/discovery_journal_copy.dart';
+import 'package:oracly_new/features/discovery_journal/models/discovery_journal_entry.dart';
 import 'package:oracly_new/features/discovery_journal/models/discovery_journal_kind.dart';
+import 'package:oracly_new/features/discovery_journal/providers/discovery_journal_providers.dart';
 import 'package:oracly_new/features/discovery_journal/models/discovery_journal_range.dart';
 import 'package:oracly_new/features/discovery_journal/presentation/screens/discovery_journal_screen.dart';
 import 'package:oracly_new/features/discovery_journal/services/discovery_journal_aggregator.dart';
@@ -363,5 +367,49 @@ void main() {
     expect(find.text(DiscoveryJournalCopy.filter30), findsNothing);
     expect(find.text(DiscoveryJournalCopy.emptyTitle), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('account switch hides the previous journal while the next load runs',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({});
+    final storage = await LocalStorage.open();
+    final epoch = UserLocalDataIsolation.accountSwitchEpoch;
+    final started = epoch.value;
+    addTearDown(() => epoch.value = started);
+    final secret = 'A hesabinin ozel fali';
+    await tester.pumpWidget(
+      buildProviderScopeHarness(
+        storage: storage,
+        overrides: [
+          discoveryJournalEntriesProvider.overrideWith((ref) async {
+            final generation = ref.watch(backend.localDataOwnerEpochProvider);
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+            if (generation == started) {
+              return [
+                DiscoveryJournalEntry(
+                  id: 'a-only',
+                  kind: DiscoveryJournalKind.tarot,
+                  date: DateTime(2026, 11, 26),
+                  title: secret,
+                ),
+              ];
+            }
+            return const [];
+          }),
+        ],
+        child: const MaterialApp(home: DiscoveryJournalScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text(secret), findsOneWidget);
+    epoch.value = started + 1;
+    await tester.pump();
+    expect(find.text(secret), findsNothing);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text(secret), findsNothing);
+    expect(find.text(DiscoveryJournalCopy.emptyTitle), findsOneWidget);
   });
 }

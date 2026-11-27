@@ -18,21 +18,36 @@ abstract final class IntentCompleted {
     return ids;
   }
 
-  /// A start is finished when the existing journal has that discovery
-  /// on or after the day it was started. Older rows do not count.
+  static List<String> idsFor(
+    List<DiscoveryJournalEntry> entries,
+    OraclyFeatureId feature,
+  ) {
+    return [
+      for (final entry in entries)
+        if (_id(entry.kind) == feature) entry.id,
+    ];
+  }
+
+  /// Finished only when a journal row for this start exists.
+  /// [baselineIds] are rows already saved when the start was marked, so an
+  /// older reading the same day does not close a new unfinished one.
+  /// A null baseline keeps the day check for snapshots saved before ids.
   static bool savedSince({
     required List<DiscoveryJournalEntry> entries,
     required OraclyFeatureId? feature,
     required String? startedDay,
+    List<String>? baselineIds,
   }) {
     if (feature == null || startedDay == null || startedDay.isEmpty) {
       return false;
     }
+    final known = baselineIds?.toSet();
     for (final entry in entries) {
       if (_id(entry.kind) != feature) continue;
-      if (DailyRitualService.dateKey(entry.date).compareTo(startedDay) >= 0) {
-        return true;
+      if (DailyRitualService.dateKey(entry.date).compareTo(startedDay) < 0) {
+        continue;
       }
+      if (known == null || !known.contains(entry.id)) return true;
     }
     return false;
   }

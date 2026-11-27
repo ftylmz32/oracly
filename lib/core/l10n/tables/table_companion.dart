@@ -32,6 +32,8 @@ const kL10nCompanion = <String, L10nTriple>{
   'or.shortcut.dream': L10nTriple('Rüya Analizi', 'Dream', 'Сны'),
   'or.shortcut.astrology': L10nTriple('Astroloji', 'Astrology', 'Астрология'),
   'or.shortcut.soulmate': L10nTriple('Ruh Eşi', 'Soulmate', 'Родств. душа'),
+  'or.shortcut.palm': L10nTriple('El Falı', 'Palm', 'Ладонь'),
+  'or.shortcut.starmap': L10nTriple('Yıldızname', 'Star map', 'Йылдызнаме'),
   'or.memory_transparency': L10nTriple(
     'Yalnızca kaydettiğin anıları hatırlıyorum. Hafızanı istediğin zaman görüntüleyebilirsin.',
     'I remember only the notes you saved. You can view your memory anytime.',

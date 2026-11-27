@@ -147,6 +147,16 @@ abstract final class AppAssets {
   static const String encounterWork = '$_encounter/interest_work.webp';
   static const String encounterCurious = '$_encounter/interest_curious.webp';
 
+  static const String _intentRoot = '$_imagesRoot/intent';
+  static const String intentLove = '$_intentRoot/intent_love.webp';
+  static const String intentPeace = '$_intentRoot/intent_peace.webp';
+  static const String intentFuture = '$_intentRoot/intent_future.webp';
+  static const String intentDirection = '$_intentRoot/intent_direction.webp';
+  static const String intentSelf = '$_intentRoot/intent_self.webp';
+  static const String intentBeginning = '$_intentRoot/intent_beginning.webp';
+  static const String intentDreams = '$_intentRoot/intent_dreams.webp';
+  static const String intentOpen = '$_intentRoot/intent_open.webp';
+
   // ── UI icons (simple vector/line art allowed) ─────────────────────
   static const String featureTarot = '$_iconsRoot/feature_tarot.png';
   static const String featureDream = '$_iconsRoot/feature_dream.png';

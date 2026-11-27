@@ -79,6 +79,14 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  fonts:
+    - family: Cinzel
+      fonts:
+        - asset: lib/assets/fonts/display/Cinzel.ttf
+    - family: CormorantGaramond
+      fonts:
+        - asset: lib/assets/fonts/display/CormorantGaramond.ttf
+
   assets:
     - .env.example
     - assets/splash/
@@ -91,6 +99,7 @@ flutter:
     - lib/assets/images/tarot_hero.webp
     - lib/assets/brand/
     - lib/assets/images/home/
+    - lib/assets/images/intent/
     - lib/assets/images/splash/splash_oracle_awakening.webp
     - lib/assets/images/free_fortune/
     - lib/assets/images/companion/

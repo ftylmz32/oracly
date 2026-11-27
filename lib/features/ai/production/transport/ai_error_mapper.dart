@@ -23,6 +23,7 @@ abstract final class AiErrorMapper {
       'forbidden' ||
       'authentication_required' =>
         AiFailure.unauthorized(),
+      'ai_consent_required' => AiFailure.thirdPartyConsent(),
       'app_check_required' || 'app_check' => AiFailure.appCheck(),
       'network' || 'network_error' => AiFailure.network(),
       'timeout' || 'provider_timeout' => AiFailure.timeout(),

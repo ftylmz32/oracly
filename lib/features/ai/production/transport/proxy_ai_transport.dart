@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import '../../../../core/auth/auth_service.dart';
 import '../../../../core/auth/firebase/firebase_auth_gateway.dart';
 import '../../../premium/services/premium_denial_signal.dart';
+import '../../../privacy/services/third_party_ai_consent.dart';
 import '../ai_failure.dart';
 import '../soulmate_client_timeout.dart';
 import '../ai_outcome.dart';
@@ -62,12 +63,14 @@ class ProxyAiTransport implements AiTransport {
     AiTokenReader? appCheckToken,
     FirebaseAuthGateway? liveGateway,
     http.Client? client,
+    bool Function()? consentGranted,
   })  : _config = config,
         _auth = auth,
         _client = client ?? http.Client(),
         _accessToken = accessToken,
         _appCheckToken = appCheckToken,
-        _liveGateway = liveGateway;
+        _liveGateway = liveGateway,
+        _consentGranted = consentGranted;
 
   final AiRuntimeConfig _config;
   final AuthService? _auth;
@@ -75,6 +78,7 @@ class ProxyAiTransport implements AiTransport {
   final AiTokenReader? _accessToken;
   final AiTokenReader? _appCheckToken;
   final FirebaseAuthGateway? _liveGateway;
+  final bool Function()? _consentGranted;
 
   @override
   Future<AiOutcome<Map<String, dynamic>>> execute(
@@ -106,6 +110,11 @@ class ProxyAiTransport implements AiTransport {
       ProxyAiTransportLog.preflight(request.operation, 'appCheck');
       return AiOutcome.failure(AiFailure.appCheck());
     }
+    final consent = _consentGranted;
+    if (consent != null && !consent()) {
+      return AiOutcome.failure(AiFailure.thirdPartyConsent());
+    }
+    if (consent != null) headers[ThirdPartyAiConsent.header] = '1';
     final started = DateTime.now();
     try {
       ProxyAiTransportLog.send(

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oracly_new/core/data/datasources/local_storage.dart';
 import 'package:oracly_new/core/l10n/l10n.dart';
-import 'package:oracly_new/features/home/master/home_master_body.dart';
 import 'package:oracly_new/features/home/master/home_oracle_next_action_card.dart';
 import 'package:oracly_new/features/personal_discovery/models/personal_discovery_sources.dart';
 import 'package:oracly_new/features/personal_discovery/providers/personal_discovery_providers.dart';
@@ -64,7 +63,7 @@ void main() {
           child: MaterialApp(
             home: MediaQuery(
               data: MediaQueryData(size: size),
-              child: const Scaffold(body: HomeMasterBody()),
+              child: const Scaffold(body: HomeOracleNextActionCard()),
             ),
           ),
         ),

@@ -9,7 +9,6 @@ import '../../core/design_system/oracly_art_direction.dart';
 import '../../core/navigation/immersive/immersive_motion.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../core/theme/craftsmanship_rhythm.dart';
 import '../../core/theme/oracly_reduced_motion.dart';
 import '../../core/theme/reading_typography.dart';
 import 'oracly_bottom_nav_destinations.dart';
@@ -35,7 +34,7 @@ class OraclyBottomNavItem extends StatelessWidget {
     final iconGold = selected
         ? OraclyA11y.goldReadable(AppColors.goldLight)
         : AppColors.goldDeep.withValues(alpha: isLight ? 0.72 : 0.74);
-    final glow = OraclyArtDirection.clampGoldGlow(selected ? 0.22 : 0.0);
+    final glow = OraclyArtDirection.clampGoldGlow(selected ? 0.08 : 0.0);
 
     return OraclyPressable(
       onTap: onTap,
@@ -67,8 +66,7 @@ class OraclyBottomNavItem extends StatelessWidget {
                           ? [
                               BoxShadow(
                                 color: AppColors.glowGold.withValues(alpha: glow),
-                                blurRadius: 14,
-                                spreadRadius: 0.5,
+                                blurRadius: 4,
                               ),
                             ]
                           : const [],
@@ -88,13 +86,11 @@ class OraclyBottomNavItem extends StatelessWidget {
                   style: ReadingTypography.metadata().copyWith(
                     fontSize: AppLayout.navLabelSize,
                     height: 1.05,
-                    letterSpacing: CraftsmanshipRhythm.microTracking,
+                    letterSpacing: 0,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: selected
                         ? OraclyA11y.goldReadable(AppColors.goldLight)
-                        : AppColors.ivory.withValues(
-                            alpha: isLight ? 0.76 : 0.74,
-                          ),
+                        : AppColors.ivory.withValues(alpha: isLight ? 0.82 : 0.78),
                   ),
                 ),
                 AnimatedContainer(
@@ -118,8 +114,8 @@ class OraclyBottomNavItem extends StatelessWidget {
                     boxShadow: selected
                         ? [
                             BoxShadow(
-                              color: AppColors.glowGold.withValues(alpha: 0.35),
-                              blurRadius: 6,
+                              color: AppColors.glowGold.withValues(alpha: 0.18),
+                              blurRadius: 3,
                             ),
                           ]
                         : const [],

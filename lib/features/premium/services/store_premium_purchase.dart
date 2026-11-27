@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../../core/domain/models/premium_plan.dart';
+import '../models/premium_purchase_credentials.dart';
 import '../models/premium_purchase_result.dart';
 import '../models/store_catalog_snapshot.dart';
 import 'premium_plan_availability.dart';
@@ -20,15 +21,18 @@ class StorePremiumPurchase
     InAppPurchase? iap,
     StoreIapClient? client,
     PersistRetryCredentials? persistRetryCredentials,
+    this.playAccountTag,
   }) : _iap = client ?? PluginStoreIapClient(iap),
        // ignore: prefer_initializing_formals
        _persistRetryCredentials = persistRetryCredentials;
 
+  /// Asks the server to remember this account before the Play sheet opens.
+  /// Null keeps the previous purchase request for older call sites.
+  final Future<String?> Function()? playAccountTag;
+
   final StoreIapClient _iap;
 
-  /// Durable, UNVERIFIED recovery store for terminal store events. Optional
-  /// so direct constructions keep working; production wiring always
-  /// supplies it (premium_purchase_port_provider).
+  /// Durable UNVERIFIED recovery store. Production always supplies it.
   final PersistRetryCredentials? _persistRetryCredentials;
 
   /// Whether terminal events are persisted before store completion.
@@ -99,8 +103,15 @@ class StorePremiumPurchase
       return PremiumPurchaseResult.failed();
     }
     try {
+      final tag = (await playAccountTag?.call())?.trim();
+      if (playAccountTag != null && (tag == null || tag.isEmpty)) {
+        return PremiumPurchaseResult.failed();
+      }
       final started = await _iap.buyNonConsumable(
-        purchaseParam: PurchaseParam(productDetails: product),
+        purchaseParam: PurchaseParam(
+          productDetails: product,
+          applicationUserName: tag == null || tag.isEmpty ? null : tag,
+        ),
       );
       if (!started) return PremiumPurchaseResult.failed();
       return await _session.wait(const Duration(seconds: 120));
@@ -132,6 +143,12 @@ class StorePremiumPurchase
   @override
   Future<PremiumPurchaseResult?> consumeUnsolicitedGrant() async {
     return _session.takeUnsolicitedGrant();
+  }
+
+  Future<void> finishVerifiedAndroid(PremiumPurchaseCredentials? credentials) async {
+    final token = credentials?.purchaseToken ?? '';
+    if (credentials?.platform != 'android' || token.isEmpty) return;
+    await _session.androidHold.finish(token, _iap.completePurchase);
   }
 
   void _listen() => _session.listen(_iap, _persistRetryCredentials);

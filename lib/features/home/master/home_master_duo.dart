@@ -5,15 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
-import '../../../core/accessibility/oracly_a11y.dart';
-import '../../../core/design_system/oracly_chrome.dart';
 import '../../../core/navigation/oracly_navigation_service.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/reading_typography.dart';
+import '../../../core/visual/metal_frame_painter.dart';
+import '../../../core/visual/oracly_display_type.dart';
+import '../../../core/visual/oracly_palette.dart';
 import '../../../screens/profile/copy/profile_copy.dart';
 import '../../daily_ritual/presentation/card_of_the_day_screen.dart';
 import '../../daily_ritual/services/card_of_the_day_service.dart';
-import '../reference/home_reference_card_shell.dart';
+import '../../../shared/widgets/oracly_pressable.dart';
 import '../reference/home_reference_tokens.dart';
 import 'home_master_composition.dart';
 import '../reference/home_today_trace.dart';
@@ -54,6 +53,7 @@ class _TraceDoor extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return _DuoFace(
       label: HomeTodayTrace.label,
+      icon: Icons.auto_awesome,
       onTap: () => _open(context, ref),
     );
   }
@@ -66,40 +66,70 @@ class _JournalDoor extends StatelessWidget {
   Widget build(BuildContext context) {
     return _DuoFace(
       label: ProfileCopy.journalTitle,
+      icon: Icons.menu_book_outlined,
       onTap: () => OraclyNavigationService.openDiscoveryJournal(context),
     );
   }
 }
 
 class _DuoFace extends StatelessWidget {
-  const _DuoFace({required this.label, required this.onTap});
+  const _DuoFace({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
 
   final String label;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final gold = OraclyA11y.goldReadable(OraclyChrome.goldLight);
-    return HomeReferenceCardShell(
-      premium: false,
-      glowStrength: 0.45,
-      borderRadius: HomeReferenceTokens.moduleRadius,
-      height: HomeMasterComposition.duoBlock,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+    return OraclyPressable(
       onTap: onTap,
-      child: Row(
-        children: [
-          Icon(Icons.auto_awesome_rounded, size: 16, color: gold),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: ReadingTypography.metadata(color: AppColors.textPrimary),
+      borderRadius: HomeReferenceTokens.moduleRadius,
+      child: CustomPaint(
+        foregroundPainter: const MetalFramePainter(radius: 16),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF2A1844), Color(0xFF160E28), Color(0xFF100818)],
             ),
           ),
-        ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0x66E8C872),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: Icon(icon, size: 14, color: OraclyPalette.brightGold),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: OraclyDisplayType.section(size: 15),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

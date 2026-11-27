@@ -78,13 +78,16 @@ workflows:
 
       - name: Create production dart-defines
         script: |
+          # Connect: Distribution 1.0, TestFlight 1.0.0, highest build 11, candidate 12.
+          ORACLY_IOS_BUILD_NAME=1.0.0
+          ORACLY_IOS_BUILD_NUMBER=12
           mkdir -p tool
-          cat > tool/dart_defines.production.json <<'EOF'
+          cat > tool/dart_defines.production.json <<EOF
           {
             "APP_ENV": "production",
             "ORACLY_COFFEE_V3_ENABLED": "true",
-            "ORACLY_AI_PROXY_URL": "https://oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete",
-            "ORACLY_BILLING_VERIFY_URL": "https://oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify",
+            "ORACLY_AI_PROXY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete",
+            "ORACLY_BILLING_VERIFY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify",
             "ORACLY_AI_MODEL": "gpt-4o",
             "ORACLY_AI_VISION": "true",
             "ORACLY_AI_TIMEOUT_SECONDS": "45",
@@ -92,8 +95,8 @@ workflows:
             "ORACLY_PRIVACY_POLICY_URL": "https://oracly-7f613.web.app/privacy-policy/",
             "ORACLY_TERMS_OF_USE_URL": "https://oracly-7f613.web.app/terms-of-use/",
             "ORACLY_DATA_DELETION_URL": "https://oracly-7f613.web.app/data-deletion/",
-            "ORACLY_APP_VERSION": "1.0",
-            "ORACLY_BUILD_NUMBER": "10"
+            "ORACLY_APP_VERSION": "${ORACLY_IOS_BUILD_NAME}",
+            "ORACLY_BUILD_NUMBER": "${ORACLY_IOS_BUILD_NUMBER}"
           }
           EOF
           echo "Created tool/dart_defines.production.json"
@@ -173,15 +176,22 @@ workflows:
               billing, suffix="/v1/billing/verify", label="ORACLY_BILLING_VERIFY_URL"
           )
 
-          # Reject Cloud Run revision-tag hosts (e.g. tag---service-hash.a.run.app).
+          # One permanent production tag. QA, staging, and every other tag fail.
+          ios_release_host = "ios---oracly-api-uya7zqzwra-ew.a.run.app"
           for label, url in (
               ("ORACLY_AI_PROXY_URL", ai),
               ("ORACLY_BILLING_VERIFY_URL", billing),
           ):
               host = (urlparse(url.strip()).hostname or "").lower()
-              if "---" in host:
+              if "qa" in host or "staging" in host:
+                  raise SystemExit(f"{label} must not use a QA or staging host {host!r}")
+              if "---" in host and host != ios_release_host:
                   raise SystemExit(
-                      f"{label} must use the stable service URL, not revision tag host {host!r}"
+                      f"{label} tag host must be {ios_release_host}, not {host!r}"
+                  )
+              if host != ios_release_host:
+                  raise SystemExit(
+                      f"{label} must use the permanent iOS release tag {ios_release_host}"
                   )
 
           # Never allow secrets in dart-defines.
@@ -200,9 +210,14 @@ workflows:
         script: |
           flutter build ipa --release \
             --dart-define-from-file=tool/dart_defines.production.json \
-            --build-name=1.0 \
-            --build-number=10 \
+            --build-name=1.0.0 \
+            --build-number=12 \
             --export-options-plist=/Users/builder/export_options.plist
+          rm -rf /tmp/oracly-ipa
+          mkdir -p /tmp/oracly-ipa
+          unzip -q build/ios/ipa/*.ipa -d /tmp/oracly-ipa
+          codesign -d --entitlements :- /tmp/oracly-ipa/Payload/Runner.app > /tmp/oracly-ent.plist
+          python3 tool/ios/signed_entitlements.py /tmp/oracly-ent.plist
 
     artifacts:
       - build/ios/ipa/*.ipa

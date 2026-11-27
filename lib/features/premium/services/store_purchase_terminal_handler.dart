@@ -8,6 +8,7 @@ import '../../../core/domain/models/premium_plan.dart';
 import '../models/premium_purchase_credentials.dart';
 import '../models/premium_purchase_result.dart';
 import 'premium_plan_availability.dart';
+import 'store_android_ack_hold.dart';
 import 'store_purchase_stream_diagnostics.dart';
 
 /// Durable UNVERIFIED recovery material (never grants Premium). Must throw
@@ -25,6 +26,7 @@ abstract final class StorePurchaseTerminalHandler {
     required bool restore,
     required PersistRetryCredentials? persistRetryCredentials,
     required Future<void> Function(PurchaseDetails purchase) completePurchase,
+    StoreAndroidAckHold? androidHold,
   }) async {
     if (kind == null) {
       StorePurchaseStreamDiagnostics.logDropped(
@@ -94,7 +96,13 @@ abstract final class StorePurchaseTerminalHandler {
       }
     }
     if (purchase.pendingCompletePurchase) {
-      await completePurchase(purchase);
+      // Android Play acknowledgement waits until the server has stored
+      // the entitlement. iOS StoreKit completion stays immediate.
+      if (creds.platform == 'android') {
+        androidHold?.remember(purchase);
+      } else {
+        await completePurchase(purchase);
+      }
     }
     return restore || purchase.status == PurchaseStatus.restored
         ? PremiumPurchaseResult.restored(kind, credentials: creds)

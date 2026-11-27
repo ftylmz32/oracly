@@ -52,26 +52,13 @@ class OraclyBottomNavActivePill extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: AppRadius.round,
+        color: const Color(0xFF211033),
         border: Border.all(
-          color: AppColors.goldLight.withValues(alpha: 0.28),
+          color: const Color(0xFFD69A43).withValues(alpha: 0.55),
           width: 0.6,
         ),
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.35),
-          radius: 0.95,
-          colors: [
-            AppColors.gold.withValues(alpha: 0.20),
-            AppColors.purpleDark.withValues(alpha: 0.28),
-            AppColors.transparent,
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.glowGold.withValues(alpha: 0.12),
-            blurRadius: 10,
-            spreadRadius: -2,
-          ),
+        boxShadow: const [
+          BoxShadow(color: Color(0x28E8B15A), blurRadius: 4, spreadRadius: -2),
         ],
       ),
     );

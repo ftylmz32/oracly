@@ -4,6 +4,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
+import '../../../core/providers/backend_providers.dart'
+    show localDataOwnerEpochProvider;
 import '../../../core/auth/account_deletion_service.dart';
 import '../../../core/domain/models/user_profile.dart';
 import '../../discovery_journal/providers/discovery_journal_providers.dart';
@@ -13,7 +15,13 @@ import '../models/privacy_control_snapshot.dart';
 import '../services/account_deletion_code_service.dart';
 import '../services/privacy_control_service.dart';
 import '../services/privacy_control_snapshot_builder.dart';
+import '../services/third_party_ai_consent.dart';
 import '../../reading_operation/providers/reading_live_provider.dart';
+
+final thirdPartyAiConsentProvider = StateProvider<bool>((ref) {
+  ref.watch(localDataOwnerEpochProvider);
+  return ThirdPartyAiConsent.allows(ref.watch(localStorageProvider));
+});
 
 final privacyControlServiceProvider = Provider<PrivacyControlService>((ref) {
   return PrivacyControlService(

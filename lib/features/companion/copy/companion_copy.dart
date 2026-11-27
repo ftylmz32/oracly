@@ -23,6 +23,8 @@ abstract final class CompanionCopy {
   static String get shortcutDream => _t('or.shortcut.dream');
   static String get shortcutAstrology => _t('or.shortcut.astrology');
   static String get shortcutSoulMate => _t('or.shortcut.soulmate');
+  static String get shortcutPalm => _t('or.shortcut.palm');
+  static String get shortcutStarMap => _t('or.shortcut.starmap');
   static String get memoryTransparency => _t('or.memory_transparency');
   static String get handoffBannerTarot => _t('or.handoff.banner.tarot');
   static String get handoffBannerGeneric => _t('or.handoff.banner.generic');

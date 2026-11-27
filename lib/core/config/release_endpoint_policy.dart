@@ -49,6 +49,18 @@ abstract final class ReleaseEndpointPolicy {
     }
   }
 
+  /// Permanent 0% iOS revision. The stable service host has no consent record.
+  static const iosReleaseHost = 'ios---oracly-api-uya7zqzwra-ew.a.run.app';
+  static const stableServiceHost = 'oracly-api-uya7zqzwra-ew.a.run.app';
+
+  static bool isRejectedReleaseHost(String? host) {
+    if (host == null || host.isEmpty) return true;
+    if (host.contains('qa') || host.contains('staging')) return true;
+    if (host == stableServiceHost) return true;
+    if (host.contains('---')) return host != iosReleaseHost;
+    return false;
+  }
+
   /// Empty / developer-only / non-HTTPS (when locked) → null (fail closed).
   static String? sanitize({
     required String? raw,
@@ -63,6 +75,7 @@ abstract final class ReleaseEndpointPolicy {
     );
     if (!locked) return trimmed;
     if (!_isPublicDnsName(_hostOf(trimmed))) return null;
+    if (isRejectedReleaseHost(_hostOf(trimmed))) return null;
     if (isLoopbackUrl(trimmed)) return null;
     if (isPrivateOrLanUrl(trimmed)) return null;
     if (!isHttpsUrl(trimmed)) return null;

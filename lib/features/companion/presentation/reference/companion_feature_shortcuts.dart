@@ -43,6 +43,16 @@ class CompanionFeatureShortcuts extends StatelessWidget {
         CompanionLineIconKind.soulmate,
         CompanionCopy.shortcutSoulMate,
       ),
+      _Shortcut(
+        OraclyFeatureId.palm,
+        CompanionLineIconKind.palm,
+        CompanionCopy.shortcutPalm,
+      ),
+      _Shortcut(
+        OraclyFeatureId.starMap,
+        CompanionLineIconKind.crystal,
+        CompanionCopy.shortcutStarMap,
+      ),
     ];
     final well = CompanionReferenceTokens.shortcutWellSize;
     return SizedBox(

@@ -26,11 +26,11 @@ void main() {
     expect(config.environment.name, 'production');
     expect(
       config.aiProxyUrl,
-      'https://oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete',
+      'https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete',
     );
     expect(
       config.billingVerifyUrl,
-      'https://oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify',
+      'https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify',
     );
     expect(config.isReleaseConfigComplete, isTrue);
   });
@@ -64,28 +64,61 @@ void main() {
   );
 
   test(
-    'codemagic.yaml embeds the same stable Cloud Run host, never a revision '
-    'tag — regression for Build 2 shipping a temporary '
-    'r31b-200bc15b---... revision URL that 401s once that revision is '
-    'retired',
+    'codemagic.yaml embeds only the permanent iOS tag — a retired revision '
+    'tag such as r31b-200bc15b--- still fails',
     () {
       final yaml = File('codemagic.yaml').readAsStringSync();
-      const stableHost = 'oracly-api-uya7zqzwra-ew.a.run.app';
-      expect(yaml, contains('https://$stableHost/v1/ai/complete'));
-      expect(yaml, contains('https://$stableHost/v1/billing/verify'));
-      // The heredoc that writes tool/dart_defines.production.json is the
-      // only place a revision-tag host could sneak back in.
+      const iosHost = 'ios---oracly-api-uya7zqzwra-ew.a.run.app';
+      expect(yaml, contains('https://$iosHost/v1/ai/complete'));
+      expect(yaml, contains('https://$iosHost/v1/billing/verify'));
       final defineBlock = yaml.split('Create production dart-defines').last;
       final urlLines = defineBlock
           .split('\n')
-          .where((line) => line.contains('ORACLY_') && line.contains('http'))
+          .where((line) =>
+              line.contains('https://') &&
+              (line.contains('/v1/ai/complete') ||
+                  line.contains('/v1/billing/verify')))
           .toList();
       expect(urlLines, isNotEmpty);
       for (final line in urlLines) {
-        expect(line.contains('---'), isFalse, reason: line);
+        expect(line.contains(iosHost), isTrue, reason: line);
+        expect(line.contains('qa'), isFalse, reason: line);
+        expect(line.contains('r31b'), isFalse, reason: line);
       }
     },
   );
+
+  test('a locked release accepts the permanent iOS tag and rejects other tags', () {
+    const ios =
+        'https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete';
+    const retired =
+        'https://r31b-200bc15b---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete';
+    const qa =
+        'https://oracly-api-play-qa-uya7zqzwra-ew.a.run.app/v1/ai/complete';
+    OraclyRuntimeConfig.testEnv = {
+      OraclyRuntimeKeys.appEnv: 'production',
+      OraclyRuntimeKeys.aiProxyUrl: ios,
+      OraclyRuntimeKeys.billingVerifyUrl: ios,
+    };
+    expect(
+      OraclyRuntimeConfig.resolve(releaseLocked: true).aiProxyUrl,
+      ios,
+    );
+    const stable =
+        'https://oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete';
+    for (final endpoint in [retired, qa, stable]) {
+      OraclyRuntimeConfig.testEnv = {
+        OraclyRuntimeKeys.appEnv: 'production',
+        OraclyRuntimeKeys.aiProxyUrl: endpoint,
+        OraclyRuntimeKeys.billingVerifyUrl: endpoint,
+      };
+      expect(
+        OraclyRuntimeConfig.resolve(releaseLocked: true).aiProxyUrl,
+        isNull,
+        reason: endpoint,
+      );
+    }
+  });
 
   test('development loopback requires explicit configuration', () {
     final implicit = EnvironmentConfig.fromEnv(const {

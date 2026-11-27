@@ -10,6 +10,7 @@ import 'ai_token_reader.dart';
 import 'ai_transport.dart';
 import 'direct_openai_transport.dart';
 import 'proxy_ai_transport.dart';
+import '../consent_gated_ai_transport.dart';
 
 abstract final class AiTransportSelection {
   AiTransportSelection._();
@@ -21,20 +22,28 @@ abstract final class AiTransportSelection {
     AiTokenReader? appCheckToken,
     FirebaseAuthGateway? liveGateway,
     http.Client? client,
+    bool Function()? thirdPartyAllowed,
   }) {
+    final AiTransport? selected;
     if (config.usesProxy) {
-      return ProxyAiTransport(
+      selected = ProxyAiTransport(
         config: config,
         auth: auth,
         accessToken: accessToken,
         appCheckToken: appCheckToken,
         liveGateway: liveGateway,
         client: client,
+        consentGranted: thirdPartyAllowed,
       );
+    } else if (config.usesClientKey) {
+      selected = DirectOpenAiTransport(config: config, client: client);
+    } else {
+      selected = null;
     }
-    if (config.usesClientKey) {
-      return DirectOpenAiTransport(config: config, client: client);
-    }
-    return null;
+    if (selected == null || thirdPartyAllowed == null) return selected;
+    return ConsentGatedAiTransport(
+      inner: selected,
+      allowed: thirdPartyAllowed,
+    );
   }
 }

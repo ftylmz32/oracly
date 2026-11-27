@@ -1,21 +1,22 @@
-/// Luna's suggestion. Compact so a chosen intention does not grow Home.
+/// Chosen intention, Luna's suggestion, and the two discovery doors.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/accessibility/oracly_a11y.dart';
-import '../../../core/design_system/oracly_chrome.dart';
-import '../../../core/navigation/oracly_navigation_service.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/reading_typography.dart';
+import '../../../core/visual/metal_frame_painter.dart';
+import '../../../core/visual/oracly_display_type.dart';
+import '../../../core/visual/oracly_palette.dart';
 import '../../home/copy/home_discovery_copy.dart';
-import '../../home/reference/home_reference_card_shell.dart';
 import '../../home/reference/home_reference_tokens.dart';
+import '../../../shared/widgets/oracly_pressable.dart';
 import '../copy/intent_copy.dart';
 import '../providers/intent_providers.dart';
+import 'intent_emblem.dart';
 import 'intent_recommendation_actions.dart';
-import 'intent_text_action.dart';
+import 'intent_result_cta.dart';
+import 'intent_result_footer.dart';
 
 class IntentRecommendationView extends ConsumerWidget {
   const IntentRecommendationView({super.key, required this.onChange});
@@ -28,113 +29,114 @@ class IntentRecommendationView extends ConsumerWidget {
     final plan = ref.watch(intentPlanProvider);
     final intent = snapshot.intent;
     if (plan == null || intent == null) return const SizedBox.shrink();
-    final gold = OraclyA11y.goldReadable(OraclyChrome.goldLight);
     final feature = HomeDiscoveryCopy.title(plan.primary);
     final other = HomeDiscoveryCopy.title(plan.alternative);
-    final reason = IntentCopy.reason(
-      kind: plan.reason,
-      intent: intent,
-      feature: feature,
-      other: other,
-    );
-    return HomeReferenceCardShell(
+    final reason = IntentCopy.suggestion(intent, feature);
+    final ink = OraclyPalette.ink;
+    return CustomPaint(
       key: const ValueKey('intent-recommendation'),
-      premium: false,
-      glowStrength: 0.72,
-      borderRadius: HomeReferenceTokens.orGuideRadius,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            IntentCopy.luna,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ReadingTypography.metadata(color: gold),
-          ),
-          Text(
-            reason,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ReadingTypography.footnote(color: AppColors.textSecondary),
-          ),
-          SizedBox(
-            height: 44,
-            child: Row(
-              children: [
-                Expanded(child: _IntentActions(feature: feature, other: other)),
-                IntentTextAction(label: IntentCopy.change, onTap: onChange),
-                IntentTextAction(
-                  label: IntentCopy.clear,
-                  onTap: () =>
-                      ref.read(intentControllerProvider.notifier).clear(),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            IntentCopy.privacy,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ReadingTypography.footnote(color: AppColors.textHint),
-          ),
-        ],
+      foregroundPainter: MetalFramePainter(
+        radius: HomeReferenceTokens.orGuideRadius.topLeft.x,
       ),
-    );
-  }
-}
-
-class _IntentActions extends ConsumerWidget {
-  const _IntentActions({required this.feature, required this.other});
-
-  final String feature;
-  final String other;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(intentControllerProvider);
-    final plan = ref.watch(intentPlanProvider);
-    final intent = snapshot.intent;
-    if (plan == null || intent == null) return const SizedBox.shrink();
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          IntentTextAction(
-            label: IntentCopy.start(feature),
-            filled: true,
-            onTap: () => openIntentDiscovery(context, ref, plan.primary),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: HomeReferenceTokens.orGuideRadius,
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF2A1846), Color(0xFF160C28), Color(0xFF100818)],
           ),
-          const SizedBox(width: 12),
-          IntentTextAction(
-            label: IntentCopy.alternative(other),
-            onTap: () => openIntentDiscovery(context, ref, plan.alternative),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: OraclyPalette.brightGold,
+                    ),
+                    child: SizedBox.square(dimension: 7),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      IntentCopy.today,
+                      maxLines: 1,
+                      style: OraclyDisplayType.section(size: 14),
+                    ),
+                  ),
+                  OraclyPressable(
+                    onTap: onChange,
+                    label: IntentCopy.change,
+                    child: Text(
+                      IntentCopy.change,
+                      style: ReadingTypography.metadata(color: OraclyPalette.brightGold)
+                          .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                IntentCopy.label(intent),
+                style: OraclyDisplayType.cardTitle(size: 22).copyWith(height: 1.05),
+              ),
+              const SizedBox(height: 8),
+              const Center(
+                child: SizedBox(
+                  width: 88,
+                  child: Divider(height: 1, thickness: 0.7, color: Color(0x66E8C872)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IntentEmblem(intent: intent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          IntentCopy.luna,
+                          style: ReadingTypography.metadata(color: ink)
+                              .copyWith(letterSpacing: 0),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          feature,
+                          style: OraclyDisplayType.cardTitle(size: 20),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          reason,
+                          style: ReadingTypography.footnote(color: ink)
+                              .copyWith(height: 1.35, letterSpacing: 0),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              IntentResultCta(
+                label: IntentCopy.start(feature),
+                onTap: () => openIntentDiscovery(context, ref, plan.primary),
+              ),
+              const SizedBox(height: 8),
+              IntentResultFooter(
+                alternative: other,
+                alternativeId: plan.alternative,
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          IntentTextAction(
-            label: snapshot.useHistory
-                ? '${IntentCopy.history} · ✓'
-                : IntentCopy.history,
-            onTap: () => ref
-                .read(intentControllerProvider.notifier)
-                .setUseHistory(!snapshot.useHistory),
-          ),
-          const SizedBox(width: 12),
-          IntentTextAction(
-            label: IntentCopy.trace,
-            onTap: () => leaveIntentTrace(context, ref, intent),
-          ),
-          const SizedBox(width: 12),
-          Semantics(
-            button: true,
-            label: IntentCopy.talkNote,
-            child: IntentTextAction(
-              label: IntentCopy.talk,
-              onTap: () => OraclyNavigationService.openChat(context),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

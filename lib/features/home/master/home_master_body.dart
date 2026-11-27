@@ -2,42 +2,34 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/experience/providers/continue_where_you_left_off_provider.dart';
-import '../../../core/experience/widgets/continue_where_you_left_off_button.dart';
 import '../../ads/presentation/oracly_surface_banner.dart';
 import '../../intent_engine/widgets/intent_home_section.dart';
 import '../invite/home_invite_card.dart';
 import '../reference/home_reference_scope.dart';
 import '../reference/home_viewport_layout.dart';
-import '../widgets/home_daily_message_teaser.dart';
 import 'home_master_bottom_inset.dart';
 import 'home_master_composition.dart';
 import 'home_master_duo.dart';
 import 'home_master_grid.dart';
 import 'home_master_header.dart';
 import 'home_master_or.dart';
-import 'home_master_priority.dart';
-import 'home_oracle_next_action_card.dart';
 
 /// Header, Luna, intention, discoveries, then trace beside the journal.
-class HomeMasterBody extends ConsumerStatefulWidget {
+class HomeMasterBody extends StatefulWidget {
   const HomeMasterBody({super.key});
 
   @override
-  ConsumerState<HomeMasterBody> createState() => _HomeMasterBodyState();
+  State<HomeMasterBody> createState() => _HomeMasterBodyState();
 }
 
-class _HomeMasterBodyState extends ConsumerState<HomeMasterBody> {
+class _HomeMasterBodyState extends State<HomeMasterBody> {
   final _intentKey = GlobalKey();
   double? _intentH;
+  double _layoutExtra = 0;
 
   @override
   Widget build(BuildContext context) {
-    final resume = ref.watch(
-      continueWhereYouLeftOffProvider.select((async) => async.valueOrNull),
-    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
@@ -52,16 +44,17 @@ class _HomeMasterBodyState extends ConsumerState<HomeMasterBody> {
         final available =
             (constraints.maxHeight - inset).clamp(0.0, constraints.maxHeight);
         final intentH = _intentH ?? HomeMasterComposition.intentSlot;
-        final chrome = HomeMasterComposition.chrome(
-          extra: intentH - HomeMasterComposition.intentSlot,
-        );
+        final over = intentH - HomeMasterComposition.intentSlot;
+        final extra = over <= 120 ? over.clamp(0.0, 120.0) : _layoutExtra;
+        final chrome = HomeMasterComposition.chrome(extra: extra);
         final gridH = available - chrome;
         final fill = media.textScaler.scale(1) <= 1.12 &&
             gridH >= HomeMasterComposition.minGridFor(layout);
         _scheduleMeasure();
-        final grid = fill
-            ? _fittedGrid(layout, gridH)
-            : HomeMasterGrid(layout: layout, tileHeight: 96, dreamHeight: 84);
+        final fitted = fill ? _fit(layout, gridH) : null;
+        final grid = fitted == null
+            ? HomeMasterGrid(layout: layout, tileHeight: 96, dreamHeight: 84)
+            : fitted.grid;
         return HomeReferenceScope(
           layout: layout,
           child: SingleChildScrollView(
@@ -77,9 +70,11 @@ class _HomeMasterBodyState extends ConsumerState<HomeMasterBody> {
                   child: HomeMasterHeader(),
                 ),
                 const SizedBox(height: HomeMasterComposition.sectionGap),
-                const SizedBox(
-                  height: HomeMasterComposition.lunaBlock,
-                  child: HomeMasterOr(height: HomeMasterComposition.lunaBlock),
+                SizedBox(
+                  height: fitted?.luna ?? HomeMasterComposition.lunaBlock,
+                  child: HomeMasterOr(
+                    height: fitted?.luna ?? HomeMasterComposition.lunaBlock,
+                  ),
                 ),
                 const SizedBox(height: HomeMasterComposition.sectionGap),
                 KeyedSubtree(key: _intentKey, child: const IntentHomeSection()),
@@ -87,14 +82,6 @@ class _HomeMasterBodyState extends ConsumerState<HomeMasterBody> {
                 grid,
                 const SizedBox(height: HomeMasterComposition.sectionGap),
                 const HomeMasterDuo(),
-                SizedBox(height: inset),
-                const HomeDailyMessageTeaser(),
-                const HomeMasterPriority(),
-                if (resume != null) ...[
-                  const SizedBox(height: 10),
-                  Center(child: ContinueWhereYouLeftOffButton(target: resume)),
-                ],
-                const HomeOracleNextActionCard(),
                 const HomeInviteCard(),
                 const OraclySurfaceBanner(),
               ],
@@ -111,22 +98,42 @@ class _HomeMasterBodyState extends ConsumerState<HomeMasterBody> {
       final box = _intentKey.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) return;
       final next = box.size.height;
-      if (_intentH != null && (next - _intentH!).abs() < 1) return;
-      setState(() => _intentH = next);
+      final over = next - HomeMasterComposition.intentSlot;
+      final extra = over <= 120 ? over.clamp(0.0, 120.0) : _layoutExtra;
+      final sameHeight = _intentH != null && (next - _intentH!).abs() < 1;
+      final sameExtra = (extra - _layoutExtra).abs() < 1;
+      if (sameHeight && sameExtra) return;
+      setState(() {
+        _intentH = next;
+        _layoutExtra = extra;
+      });
     });
   }
 
-  Widget _fittedGrid(HomeViewportLayout layout, double gridH) {
+  _Fit _fit(HomeViewportLayout layout, double gridH) {
     final gap = layout.moduleGap;
-    final inner = gridH - HomeViewportLayout.discoveriesBand - gap * 2;
-    final tile = (inner / 3).clamp(72.0, 128.0);
-    return SizedBox(
-      height: gridH,
-      child: HomeMasterGrid(
+    final band = HomeViewportLayout.discoveriesBand;
+    final lunaExtra = (gridH * 0.16).clamp(0.0, 26.0);
+    final budget = (gridH - lunaExtra).clamp(0.0, gridH);
+    final inner = budget - band - gap * 2;
+    final tile = (inner / 2.58).clamp(68.0, 126.0);
+    final dream = (tile * 0.6).clamp(54.0, 82.0);
+    final content = band + tile * 2 + dream + gap * 2;
+    final hole = (budget - content).clamp(0.0, 64.0);
+    return _Fit(
+      luna: HomeMasterComposition.lunaBlock + lunaExtra + hole,
+      grid: HomeMasterGrid(
         layout: layout,
         tileHeight: tile,
-        dreamHeight: tile,
+        dreamHeight: dream,
       ),
     );
   }
+}
+
+class _Fit {
+  const _Fit({required this.luna, required this.grid});
+
+  final double luna;
+  final Widget grid;
 }

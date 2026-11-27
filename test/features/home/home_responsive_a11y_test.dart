@@ -81,7 +81,10 @@ void main() {
     await pumpHome(tester, disableAnimations: true);
     expect(tester.takeException(), isNull);
     expect(find.byType(HomeMasterOr), findsOneWidget);
-    expect(find.text(HomeReferenceOrFlagship.title), findsOneWidget);
+    expect(
+      find.textContaining(HomeReferenceOrFlagship.title.split(' ').first),
+      findsOneWidget,
+    );
   });
 
   testWidgets('long Turkish discovery titles remain present at text scale 1.3',

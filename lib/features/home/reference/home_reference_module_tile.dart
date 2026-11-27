@@ -3,14 +3,13 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/accessibility/oracly_a11y.dart';
 import '../../../core/copy/preview_capability_copy.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/modules/oracly_feature_id.dart';
 import '../../../core/modules/oracly_feature_navigation.dart';
 import '../../../core/modules/oracly_feature_registry.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/reading_typography.dart';
+import '../../../core/visual/oracly_display_type.dart';
 import '../copy/home_discovery_copy.dart';
 import 'home_discovery_module_arts.dart';
 import 'home_discovery_portal.dart';
@@ -62,12 +61,12 @@ class HomeReferenceModuleTile extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color(0x08000000),
                       Color(0x00000000),
-                      Color(0x66080514),
-                      Color(0xC002030A),
+                      Color(0x00000000),
+                      Color(0x33080514),
+                      Color(0xCC02030A),
                     ],
-                    stops: [0.0, 0.38, 0.68, 1.0],
+                    stops: [0.0, 0.62, 0.84, 1.0],
                   ),
                 ),
               ),
@@ -124,13 +123,12 @@ class HomeReferenceModuleTile extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.visible,
-                              style: ReadingTypography.sectionTitle(
-                                fontSize: HomeReferenceTokens.moduleTitleSize,
+                              style: OraclyDisplayType.cardTitle(
+                                size: HomeReferenceTokens.moduleTitleSize,
                               ).copyWith(
-                                letterSpacing: 0.4,
-                                height: 1.05,
-                                fontWeight: FontWeight.w700,
-                                color: OraclyA11y.goldReadable(AppColors.goldLight),
+                                shadows: const [
+                                  Shadow(color: Color(0xCC080610), blurRadius: 6),
+                                ],
                               ),
                             ),
                             if (showEnter) const HomeDiscoveryEnterMark(),

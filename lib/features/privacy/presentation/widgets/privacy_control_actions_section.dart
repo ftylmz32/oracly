@@ -4,16 +4,14 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../app/providers/app_providers.dart';
-import '../../../../core/copy/transparency_copy.dart';
 import '../../../../core/feature_flags/product_feature_flags.dart';
-import '../../../../features/premium/models/personalization_models.dart';
 import '../../../../features/premium/presentation/widgets/settings_tiles.dart';
 import '../../../../shared/ui/oracly_dialog.dart';
 import '../../../../shared/ui/oracly_snackbar.dart';
 import '../../../../shared/widgets/oracly_entrance.dart';
 import '../../copy/privacy_control_copy.dart';
 import '../../providers/privacy_control_providers.dart';
+import 'privacy_preference_toggles.dart';
 import '../../services/privacy_data_refresh.dart';
 import 'privacy_account_deletion_tile.dart';
 import 'privacy_deletion_code_tile.dart';
@@ -95,7 +93,7 @@ class PrivacyControlActionsSection extends ConsumerWidget {
         ),
         OraclyEntrance.staggered(
           index: 3,
-          child: _AnalyticsToggle(),
+          child: const PrivacyPreferenceToggles(),
         ),
         // Hard-off until RB-001/RB-002 close; not remotely switchable.
         if (ProductFeatureFlags.accountDeletionCodeEnabled)
@@ -124,27 +122,5 @@ class PrivacyControlActionsSection extends ConsumerWidget {
     await action(ref);
     if (!context.mounted) return;
     OraclySnackBar.show(context, message: success);
-  }
-}
-
-class _AnalyticsToggle extends ConsumerWidget {
-  const _AnalyticsToggle();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull ??
-        const PersonalizationSettings();
-    return SettingsToggleTile(
-      icon: Icons.insights_outlined,
-      title: TransparencyCopy.analyticsTitle,
-      subtitle: TransparencyCopy.analyticsSubtitle,
-      value: settings.analyticsEnabled,
-      onChanged: (enabled) async {
-        await ref.read(settingsProvider.notifier).saveSettings(
-              settings.copyWith(analyticsEnabled: enabled),
-            );
-        ref.invalidate(privacyControlSnapshotProvider);
-      },
-    );
   }
 }

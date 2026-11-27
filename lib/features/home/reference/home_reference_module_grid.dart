@@ -5,13 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
-import '../../../core/accessibility/oracly_a11y.dart';
 import '../../../core/l10n/l10n.dart';
-import '../../../core/navigation/universe/universe_map_sheet.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/craftsmanship_rhythm.dart';
-import '../../../core/theme/reading_typography.dart';
-import '../../../shared/widgets/oracly_pressable.dart';
+import 'home_reference_module_band.dart';
 import 'home_reference_modules.dart';
 import 'home_reference_module_tile.dart';
 import 'home_reference_scope.dart';
@@ -52,56 +47,7 @@ class HomeReferenceModuleGrid extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 2, right: 2, bottom: 8),
-          child: SizedBox(
-            height: 22,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.explore_outlined,
-                  size: 15,
-                  color: OraclyA11y.goldReadable(AppColors.goldLight),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    band,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ReadingTypography.eyebrow(
-                      color: OraclyA11y.goldReadable(AppColors.goldLight),
-                      fontSize: 12,
-                    ).copyWith(
-                      height: 1.1,
-                      letterSpacing:
-                          CraftsmanshipRhythm.sectionLabelTracking + 0.25,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                OraclyPressable(
-                  onTap: () => UniverseMapSheet.open(context),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Text(
-                      seeAll,
-                      maxLines: 1,
-                      style: ReadingTypography.metadata().copyWith(
-                        fontSize: 11,
-                        height: 1.1,
-                        fontWeight: FontWeight.w600,
-                        color: OraclyA11y.goldReadable(AppColors.goldLight),
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        HomeReferenceModuleBand(band: band, seeAll: seeAll),
         for (var row = 0; row < rows; row++) ...[
           if (row > 0) SizedBox(height: gap),
           SizedBox(

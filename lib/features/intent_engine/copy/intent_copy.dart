@@ -14,10 +14,12 @@ abstract final class IntentCopy {
   static String get skip => _t('intent.skip');
   static String get skipped => _t('intent.skipped');
   static String get choose => _t('intent.choose');
+  static String get begin => _t('intent.begin');
   static String get change => _t('intent.change');
   static String get clear => _t('intent.clear');
   static String get cancel => _t('intent.cancel');
   static String get luna => _t('intent.luna');
+  static String get today => _t('intent.today');
   static String get history => _t('intent.history');
   static String get trace => _t('intent.trace');
   static String get traceSaved => _t('intent.trace.saved');
@@ -45,6 +47,9 @@ abstract final class IntentCopy {
 
   static String lunaNote(UserIntent intent) =>
       _t('intent.luna.note').replaceAll('{intent}', label(intent));
+
+  static String suggestion(UserIntent intent, String feature) =>
+      _t('intent.suggest.${intent.name}').replaceAll('{feature}', feature);
 
   static String reason({
     required IntentReason kind,

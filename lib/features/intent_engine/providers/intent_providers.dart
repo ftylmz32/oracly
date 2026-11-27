@@ -46,7 +46,12 @@ class IntentController extends Notifier<IntentSnapshot> {
   }
 
   Future<void> markStarted(OraclyFeatureId feature) async {
-    state = await _store.markStarted(feature, _today);
+    final journal = ref.read(discoveryJournalEntriesProvider).asData?.value;
+    state = await _store.markStarted(
+      feature,
+      _today,
+      journal == null ? null : IntentCompleted.idsFor(journal, feature),
+    );
   }
 
   Future<void> clear() async {
@@ -82,6 +87,7 @@ final intentPlanProvider = Provider<IntentPlan?>((ref) {
       entries: entries,
       feature: snapshot.lastFeature,
       startedDay: snapshot.lastDay,
+      baselineIds: snapshot.baselineIds,
     ),
   );
 });

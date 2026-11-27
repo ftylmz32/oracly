@@ -12,6 +12,7 @@ import '../../features/premium/services/local_cache_entitlement_verifier.dart';
 import '../../features/premium/services/premium_entitlement_verifier.dart';
 import '../../features/premium/services/premium_purchase_port.dart';
 import '../../features/premium/services/review_access_service.dart';
+import '../../features/premium/services/store_premium_purchase.dart';
 import '../../features/premium/services/unavailable_premium_purchase.dart';
 import '../auth/account_deletion_pending_state.dart';
 import '../auth/user_local_data_isolation.dart';
@@ -74,7 +75,7 @@ class PremiumService {
     await _purchase.prepare();
     final late = await _purchase.consumeUnsolicitedGrant();
     if (late != null && late.granted && late.plan != null) {
-      await _grants.applyStoreOutcome(late);
+      await _finishVerifiedAndroid(await _grants.applyStoreOutcome(late));
     }
   }
 
@@ -97,11 +98,22 @@ class PremiumService {
       _purchase.isConfigured && _purchase.priceLabel(kind) != null;
 
   Future<PremiumPurchaseResult> purchase(PremiumPlanKind plan) async {
-    return _grants.applyStoreOutcome(await _purchase.purchase(plan));
+    final result = await _grants.applyStoreOutcome(await _purchase.purchase(plan));
+    await _finishVerifiedAndroid(result);
+    return result;
   }
 
   Future<PremiumPurchaseResult> restore() async {
-    return _grants.applyStoreOutcome(await _purchase.restore());
+    final result = await _grants.applyStoreOutcome(await _purchase.restore());
+    await _finishVerifiedAndroid(result);
+    return result;
+  }
+
+  Future<void> _finishVerifiedAndroid(PremiumPurchaseResult result) async {
+    if (!result.granted) return;
+    final purchase = _purchase;
+    if (purchase is! StorePremiumPurchase) return;
+    await purchase.finishVerifiedAndroid(result.credentials);
   }
 
   Future<PremiumReconcileSnapshot> reconcile({bool forceReleaseMode = false}) {

@@ -64,34 +64,6 @@ class HomeDiscoveryModuleArt extends StatelessWidget {
               ),
             ),
           ),
-          // Soft grade — keep art luminous, never crush midtones.
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0x1A0A0618),
-                  Color(0x08000000),
-                  Color(0x185A3FD6),
-                  Color(0x120A0614),
-                ],
-                stops: [0.0, 0.35, 0.72, 1.0],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0.15, -0.55),
-                radius: 1.05,
-                colors: [
-                  AppColors.gold.withValues(alpha: 0.08),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );

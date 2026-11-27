@@ -10,7 +10,9 @@ import '../../../core/providers/backend_providers.dart'
         apiKeyProvider,
         authServiceProvider,
         firebaseAuthGatewayProvider,
+        localStorageProvider,
         tokenManagerProvider;
+import '../../privacy/services/third_party_ai_consent.dart';
 import 'ai_runtime_config.dart';
 import 'openai/openai_oracly_ai_service.dart';
 import 'oracly_ai_service.dart';
@@ -40,6 +42,7 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
   final auth = ref.watch(authServiceProvider);
   final tokens = ref.watch(tokenManagerProvider);
   final gateway = ref.watch(firebaseAuthGatewayProvider);
+  final storage = ref.watch(localStorageProvider);
   return AiTransportSelection.create(
     config,
     auth: auth,
@@ -48,6 +51,7 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
     appCheckToken: ({bool forceRefresh = false}) =>
         FirebaseAppCheckToken.resolve(forceRefresh: forceRefresh),
     liveGateway: gateway,
+    thirdPartyAllowed: () => ThirdPartyAiConsent.allows(storage),
   );
 });
 

@@ -26,6 +26,9 @@ val localDebugApplicationId = providers
 val releaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("Release", ignoreCase = true)
 }
+val debugTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("Debug", ignoreCase = true)
+}
 val sampleAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val oraclyAndroidAdmobAppId = "ca-app-pub-8094570449180229~6192956874"
 val qaAdmobAppId = localProperties.getProperty("oracly.qaAdmobAppId")?.trim().orEmpty()
@@ -41,10 +44,15 @@ if (localDebugApplicationId != null) {
     require(localDebugApplicationId == "com.example.oracly_new") {
         "Only the registered local debug applicationId is allowed."
     }
-    require(!releaseTaskRequested) {
-        "The local debug applicationId override cannot be used for release tasks."
+    // A release-only invocation keeps app.oracly. The override is refused
+    // when a debug task and a release task are requested together.
+    if (releaseTaskRequested && debugTaskRequested) {
+        throw GradleException(
+            "The local debug applicationId override cannot be used for release tasks.",
+        )
     }
 }
+val productionApplicationId = "app.oracly"
 
 android {
     namespace = "app.oracly"
@@ -58,7 +66,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = localDebugApplicationId ?: "app.oracly"
+        applicationId = if (releaseTaskRequested) {
+            productionApplicationId
+        } else {
+            localDebugApplicationId ?: productionApplicationId
+        }
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -98,15 +110,14 @@ android {
             )
 
             // Production release uses upload keystore only — never silent debug signing.
+            // The file check runs when a release task is requested, so a debug
+            // install is not blocked by a missing upload keystore.
             if (keystorePropertiesFile.exists()) {
                 val storePath = keystoreProperties["storeFile"] as String?
                 val keystore = storePath?.let { file(it) }
-                if (keystore == null || !keystore.exists()) {
-                    throw GradleException(
-                        "Release keystore not found. Check storeFile in android/key.properties.",
-                    )
+                if (keystore != null && keystore.exists()) {
+                    signingConfig = signingConfigs.getByName("release")
                 }
-                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
@@ -132,6 +143,15 @@ gradle.taskGraph.whenReady {
                 "and never commit key.properties or keystore files. " +
                 "Silent debug signing fallback is disabled.",
         )
+    }
+    if (releaseRequested && keystorePropertiesFile.exists()) {
+        val storePath = keystoreProperties["storeFile"] as String?
+        val keystore = storePath?.let { file(it) }
+        if (keystore == null || !keystore.exists()) {
+            throw GradleException(
+                "Release keystore not found. Check storeFile in android/key.properties.",
+            )
+        }
     }
 }
 

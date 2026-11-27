@@ -13,6 +13,8 @@ import '../services/premium_purchase_port.dart';
 import '../services/store_iap_client.dart';
 import '../services/premium_store_test_env_io.dart'
     if (dart.library.html) '../services/premium_store_test_env_stub.dart';
+import '../services/premium_account_tag_client.dart';
+import '../services/premium_billing_config.dart';
 import '../services/store_premium_purchase.dart';
 import '../services/unavailable_premium_purchase.dart';
 
@@ -23,8 +25,15 @@ final premiumPurchasePortProvider = Provider<PremiumPurchasePort>((ref) {
       !StorePremiumPurchase.supportedPlatform) {
     return const UnavailablePremiumPurchase();
   }
+  final verifyUrl = PremiumBillingConfig.resolveVerifyUrl();
   final port = createStorePremiumPurchase(
     () => ref.read(premiumRepositoryProvider),
+    playAccountTag: verifyUrl == null
+        ? null
+        : () => requestPremiumAccountTag(
+            verifyUrl: verifyUrl,
+            token: () => ref.read(tokenManagerProvider).getAccessToken(),
+          ),
   );
   ref.onDispose(() => unawaited(port.dispose()));
   return port;
@@ -36,9 +45,11 @@ final premiumPurchasePortProvider = Provider<PremiumPurchasePort>((ref) {
 StorePremiumPurchase createStorePremiumPurchase(
   PremiumRepository Function() currentRepository, {
   StoreIapClient? client,
+  Future<String?> Function()? playAccountTag,
 }) {
   return StorePremiumPurchase(
     client: client,
+    playAccountTag: playAccountTag,
     persistRetryCredentials: (credentials) =>
         persistPurchaseRecovery(currentRepository, credentials),
   );

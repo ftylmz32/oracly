@@ -27,7 +27,16 @@ class HomeMasterPage extends StatelessWidget {
       previewMoment: HomeDaypartPreview.moment,
       child: OraclyScaffold(
         safeArea: false,
-        usePremiumBackground: true,
+        usePremiumBackground: false,
+        backgroundGradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF10071E),
+            Color(0xFF170B2C),
+            Color(0xFF080610),
+          ],
+        ),
         backgroundOverlay: const HomeRitualAtmosphere(),
         child: SafeArea(
           bottom: false,

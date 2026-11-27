@@ -31,4 +31,7 @@ abstract final class TransparencyCopy {
   static String get allDataReset => _t('trust.all_reset');
   static String get analyticsTitle => _t('trust.analytics_title');
   static String get analyticsSubtitle => _t('trust.analytics_subtitle');
+  static String get aiShareTitle => _t('trust.ai_share_title');
+  static String get aiShareSubtitle => _t('trust.ai_share_subtitle');
+  static String get aiConsentRequired => _t('trust.ai_consent_required');
 }

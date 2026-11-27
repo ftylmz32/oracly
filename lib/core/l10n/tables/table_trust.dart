@@ -77,6 +77,21 @@ const kL10nTrust = <String, L10nTriple>{
     'Helps us see which features are used and safe crash summaries — never messages, readings, or images.',
     'Показывает, какие функции используют и безопасные сводки сбоев — без сообщений, чтений и изображений.',
   ),
+  'trust.ai_share_title': L10nTriple(
+    'Yapay zeka ile paylaşma',
+    'Sharing with the model',
+    'Передача модели',
+  ),
+  'trust.ai_consent_required': L10nTriple(
+    'Bu sürüm, paylaşım iznini hesabına yazar. Eski sürüm bu izni kaydedemez. Gizlilikteki anahtarı açmadan metin ve görsel gönderilmez.',
+    'This version records the sharing choice on your account. An older version cannot record it. Text and images are not sent until you turn the privacy switch on.',
+    'Эта версия записывает разрешение на аккаунт. Старая версия его не сохраняет. Текст и изображения не уходят, пока переключатель в приватности выключен.',
+  ),
+  'trust.ai_share_subtitle': L10nTriple(
+    'Kapalıyken kahve ve el fotoğrafı, Luna mesajı, rüya ve doğum bilgisi OpenAI’ye gitmez. Okuma bu izin olmadan başlamaz.',
+    'While off, coffee and palm photos, Luna messages, dreams, and birth details are not sent to OpenAI. A reading does not start without this permission.',
+    'Пока выключено, фото кофе и ладони, сообщения Luna, сны и данные рождения не уходят в OpenAI. Чтение без этого разрешения не начинается.',
+  ),
   'session.title': L10nTriple('Son Yansıma', 'Lasting reflection', 'Последнее отражение'),
   'session.footer': L10nTriple(
     'Bu an seninle kalabilir. Acele etme — huzurla ayrılabilirsin.',
