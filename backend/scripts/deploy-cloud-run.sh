@@ -57,9 +57,11 @@ BACKEND_STATUS="$(git -C "$BACKEND_DIR" status --porcelain -- . 2>/dev/null)" \
   || fail "Cannot read git status of $BACKEND_DIR"
 [[ -z "$BACKEND_STATUS" ]] || fail "Uncommitted or untracked changes under $BACKEND_DIR; the image would not match SOURCE_COMMIT"
 echo "Lineage: source_commit=${SOURCE_COMMIT} release_head=${RELEASE_HEAD} oracly_phase=${ORACLY_PHASE}"
+if [[ "${ORACLY_IOS_RELEASE_WORKER:-}" == "1" && "$IMAGE" == *:latest ]]; then
+  IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/oracly/oracly-api:ios-${SOURCE_COMMIT:0:12}"
+fi
 
 command -v gcloud >/dev/null || fail "gcloud CLI missing"
-command -v docker >/dev/null || fail "docker missing"
 
 if ! gcloud secrets describe "$SECRET_NAME" --project="$PROJECT_ID" >/dev/null 2>&1; then
   fail "Secret Manager secret '$SECRET_NAME' missing in $PROJECT_ID"
@@ -72,11 +74,15 @@ fi
 [[ -f "$BACKEND_DIR/Dockerfile" ]] || fail "Run from backend/ or set BACKEND_DIR"
 [[ -f "$BACKEND_DIR/package-lock.json" ]] || fail "package-lock.json required for reproducible builds"
 
-echo "Building image (no .env in context)…"
-docker build -t "$IMAGE" "$BACKEND_DIR"
-
-echo "Pushing image…"
-docker push "$IMAGE"
+if command -v docker >/dev/null 2>&1; then
+  echo "Building image (no .env in context)…"
+  docker build -t "$IMAGE" "$BACKEND_DIR"
+  echo "Pushing image…"
+  docker push "$IMAGE"
+else
+  echo "Building image with the existing Cloud Build path (no local Docker)…"
+  gcloud builds submit "$BACKEND_DIR" --project="$PROJECT_ID" --tag="$IMAGE"
+fi
 
 # G2B0 fix: --env-vars-file / --set-env-vars REPLACE the ENTIRE environment,
 # which would silently delete reading-durability, billing/Apple IAP and
