@@ -16,8 +16,7 @@ class FreeFortuneProgress {
 
   static const total = 6;
 
-  /// Production SSV and the six-completion contract are not ready.
-  /// Leave this false. A true value must not be shipped from the client.
+  /// The client never decides readiness. Pass the server's confirmed count.
   static const serverSixStepReady = false;
 
   final int completed;

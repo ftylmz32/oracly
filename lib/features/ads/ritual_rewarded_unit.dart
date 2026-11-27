@@ -1,4 +1,4 @@
-/// Fortune-step rewarded unit. Release and the gem unit never receive it.
+/// Fortune-step rewarded unit. The gem unit never receives a fortune step.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +7,9 @@ import 'ads_debug_units.dart';
 
 abstract final class RitualRewardedUnit {
   static const androidQa = 'ca-app-pub-8094570449180229/1348268811';
+
+  /// Production iOS fortune step. Android release never receives it.
+  static const iosRelease = 'ca-app-pub-8094570449180229/5085964155';
 
   /// Set only on a debug QA build that also carries the ORACLY AdMob app id.
   static const qaEnabled = bool.fromEnvironment('ORACLY_RITUAL_REWARDED_QA');
@@ -29,15 +32,19 @@ abstract final class RitualRewardedUnit {
 
   static List<String> get testDeviceIds => parseTestDeviceIds(_testDeviceIdsRaw);
 
-  /// Null means no ad request at all. The real unit needs the QA switch AND
-  /// at least one test device hash; without one it would serve live ads.
+  /// Null means no ad request. Release asks only for the approved iOS unit.
+  /// Debug asks for the Android QA unit only with a test-device hash.
   static String? forWatch({
     required bool releaseMode,
     TargetPlatform platform = TargetPlatform.android,
     bool qaEnabled = RitualRewardedUnit.qaEnabled,
+    bool releaseApproved = false,
     List<String>? testDevices,
   }) {
-    if (releaseMode) return null;
+    if (releaseMode) {
+      if (!releaseApproved || platform != TargetPlatform.iOS) return null;
+      return iosRelease;
+    }
     if (!qaEnabled || platform != TargetPlatform.android) {
       return OraclyDebugAdUnits.androidRewarded;
     }

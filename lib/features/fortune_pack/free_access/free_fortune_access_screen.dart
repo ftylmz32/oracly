@@ -5,19 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/providers/app_providers.dart';
-import '../../../core/auth/firebase/firebase_app_check_token.dart';
-import '../../ads/ads_request_policy.dart';
+import '../../ads/ads_environment.dart';
 import '../../ads/debug/debug_ad_attempt.dart';
-import '../../ads/debug/debug_fullscreen_show.dart';
-import '../../ads/providers/ads_providers.dart';
-import '../../premium/providers/premium_providers.dart';
+import '../../ads/ritual_rewarded_unit.dart';
 import '../entry/daily_ritual_allowance.dart';
 import 'free_fortune_access_copy.dart';
 import 'free_fortune_access_view.dart';
 import 'free_fortune_developer_ads.dart';
 import 'free_fortune_progress.dart';
-import 'free_fortune_reward_client.dart';
+import 'free_fortune_watch.dart';
 
 class FreeFortuneAccessScreen extends ConsumerStatefulWidget {
   const FreeFortuneAccessScreen({
@@ -64,36 +60,23 @@ class _FreeFortuneAccessScreenState
     _attempt.onLifecycle(state);
   }
 
+  String? get _releaseUnit => RitualRewardedUnit.forWatch(
+    releaseMode: kReleaseMode,
+    platform: defaultTargetPlatform,
+    releaseApproved: AdsEnvironment.releaseApprovedDefine,
+  );
+
   Future<void> _watch() async {
-    if (_busy || widget.paidReading || kReleaseMode) return;
+    if (_busy || widget.paidReading || (kReleaseMode && _releaseUnit == null)) {
+      return;
+    }
     setState(() => _busy = true);
-    final gate = ref.read(adsGateProvider);
-    if (!gate.canRequestAds) await gate.prepare(userInitiated: true);
-    if (!mounted) return;
-    _attempt.begin();
-    final note = await settleFreeFortuneWatch(
-      attempt: () => issueFreeFortuneAttempt(
-        kind: widget.kind == 'palm' ? 'palm' : 'coffee',
-        accessToken: () => ref.read(tokenManagerProvider).getAccessToken(),
-        appCheckToken: FirebaseAppCheckToken.current,
-      ),
-      show: (customData) => showDebugFullscreenAd(
-        format: OraclyDebugAdFormat.rewarded,
-        ritualQaUnit: true,
-        canRequestAds: ref.read(adsGateProvider).canRequestAds,
-        premium: ref.read(premiumStatusProvider).isPremium,
-        paidReading: widget.paidReading,
-        abandoned: () => _attempt.abandonedBeforeShow,
-        markShowing: () => _attempt.showing = true,
-        serverCustomData: customData,
-      ),
-      completed: () async {
-        ref.invalidate(dailyRitualAllowanceProvider);
-        final allowance = await ref.read(dailyRitualAllowanceProvider.future);
-        return widget.kind == 'palm'
-            ? allowance.palmReward.completed
-            : allowance.coffeeReward.completed;
-      },
+    final note = await watchFreeFortuneStep(
+      ref,
+      kind: widget.kind,
+      paidReading: widget.paidReading,
+      attempt: _attempt,
+      mounted: () => mounted,
     );
     if (!mounted) return;
     setState(() {
@@ -145,7 +128,9 @@ class _FreeFortuneAccessScreenState
       lines: lines,
       note: _note ?? FreeFortuneAccessCopy.statusFor(progress),
       previewSelected: _preview,
-      onWatch: kReleaseMode || widget.paidReading || _busy ? null : _watch,
+      onWatch: widget.paidReading || _busy || (kReleaseMode && _releaseUnit == null)
+          ? null
+          : _watch,
       onOpen: _openFor(progress),
       onPreview: kReleaseMode ? null : (value) => setState(() => _preview = value),
       onDeveloper: kReleaseMode

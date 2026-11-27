@@ -12,6 +12,7 @@ import { MemoryDocumentStore } from '../src/reading/memory-document-store.js';
 import { StaticAppCheckVerifier, appCheckHeader, authHeader, signHs256, testApp, testConfig } from './helpers.js';
 
 const UNIT = 'ca-app-pub-3940256099942544/5224354917';
+const IOS_UNIT = 'ca-app-pub-8094570449180229/5085964155';
 const GEM_UNIT = 'ca-app-pub-8094570449180229/7167622036';
 const secret = 'rewarded-ad-test-secret-that-is-over-32-characters';
 const jwt = 'unit-test-jwt-secret';
@@ -239,6 +240,24 @@ describe('ritual rewarded SSV', () => {
     });
     expect(held.action).toBe('hold');
     expect((await coffee(app, 'user-a')).completed).toBe(0);
+    await app.close();
+  });
+
+  it('counts the iOS fortune unit once and ignores the same transaction', async () => {
+    const { app } = await setup();
+    const opened = await app.inject({
+      method: 'POST',
+      url: '/v1/ritual-quota/rewarded/attempt',
+      headers: headers('user-a'),
+      payload: { kind: 'coffee' },
+    });
+    const custom = opened.json().customData as string;
+    const first = await app.inject({ method: 'GET', url: ssv(custom, 'tx-ios', IOS_UNIT) });
+    expect(first.statusCode).toBe(200);
+    expect((await coffee(app, 'user-a')).completed).toBe(1);
+    const replay = await app.inject({ method: 'GET', url: ssv(custom, 'tx-ios', IOS_UNIT) });
+    expect(replay.statusCode).toBe(200);
+    expect((await coffee(app, 'user-a')).completed).toBe(1);
     await app.close();
   });
 

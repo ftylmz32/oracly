@@ -27,8 +27,8 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
     this.recovery,
   }) : _client = client ?? http.Client();
 
-  /// Enable only in the isolated test build after backend fulfillment is ready.
-  /// Production remains false until all three Play tests and recovery pass.
+  /// The iOS release candidate sets this. A build without it stays closed.
+  /// The store must still return a product before a purchase can start.
   static const checkoutReady = bool.fromEnvironment(
     'ORACLY_FORTUNE_PACK_CHECKOUT_READY',
   );

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oracly_new/features/ads/ads_request_policy.dart';
+import 'package:oracly_new/features/ads/ritual_rewarded_show.dart';
 import 'package:oracly_new/features/ads/ritual_rewarded_unit.dart';
 import 'package:oracly_new/features/gems/services/rewarded_ad_config.dart';
 
@@ -10,10 +12,37 @@ void main() {
   const gems = 'ca-app-pub-8094570449180229/7167622036';
 
   test('the fortune unit stays off unless a debug Android QA build asks', () {
+    const ios = 'ca-app-pub-8094570449180229/5085964155';
     expect(
       RitualRewardedUnit.forWatch(releaseMode: true, qaEnabled: true),
       isNull,
     );
+    expect(
+      RitualRewardedUnit.forWatch(
+        releaseMode: true,
+        platform: TargetPlatform.iOS,
+        releaseApproved: false,
+      ),
+      isNull,
+    );
+    expect(
+      RitualRewardedUnit.forWatch(
+        releaseMode: true,
+        platform: TargetPlatform.iOS,
+        releaseApproved: true,
+      ),
+      ios,
+    );
+    expect(
+      RitualRewardedUnit.forWatch(
+        releaseMode: true,
+        platform: TargetPlatform.android,
+        releaseApproved: true,
+      ),
+      isNull,
+    );
+    expect(ios, isNot(qa));
+    expect(ios, isNot(gems));
     expect(
       RitualRewardedUnit.forWatch(releaseMode: false, qaEnabled: false),
       'ca-app-pub-3940256099942544/5224354917',
@@ -40,7 +69,7 @@ void main() {
 
   test('coffee and palm use the QA switch; other ads and release do not', () {
     final fortune = File(
-      'lib/features/fortune_pack/free_access/free_fortune_access_screen.dart',
+      'lib/features/fortune_pack/free_access/free_fortune_watch.dart',
     ).readAsStringSync();
     final debugAds = File(
       'lib/features/fortune_pack/entry/qa_test_rewarded_ad_button.dart',
@@ -54,13 +83,34 @@ void main() {
     final debug = File(
       'android/app/src/debug/AndroidManifest.xml',
     ).readAsStringSync();
-    expect(fortune, contains("kind: widget.kind == 'palm' ? 'palm' : 'coffee'"));
+    expect(fortune, contains("kind: kind == 'palm' ? 'palm' : 'coffee'"));
     expect(fortune, contains('ritualQaUnit: true'));
     expect(fortune, contains('kReleaseMode'));
     expect(debugAds.contains('ritualQaUnit'), isFalse);
     expect(gemsConfig.contains('1348268811'), isFalse);
     expect(release, contains('tools:node="remove"'));
     expect(debug, contains('\${oraclyAdmobAppId}'));
+  });
+
+  test('release without approval never requests the iOS unit', () async {
+    var debugCalls = 0;
+    final seen = await showFortuneStepAd(
+      releaseMode: true,
+      platform: TargetPlatform.iOS,
+      releaseApproved: false,
+      canRequestAds: true,
+      premium: false,
+      paidReading: false,
+      customData: 'signed',
+      abandoned: () => false,
+      markShowing: () {},
+      debugShow: () async {
+        debugCalls += 1;
+        return DebugAdObservation.rewardSeen;
+      },
+    );
+    expect(seen, DebugAdObservation.blocked);
+    expect(debugCalls, 0);
   });
 
   test('the Android debug sample stays off the fortune gate', () {
@@ -71,7 +121,7 @@ void main() {
       'lib/features/ads/debug/debug_sample_rewarded.dart',
     ).readAsStringSync();
     final fortune = File(
-      'lib/features/fortune_pack/free_access/free_fortune_access_screen.dart',
+      'lib/features/fortune_pack/free_access/free_fortune_watch.dart',
     ).readAsStringSync();
     expect(button, contains('showAndroidDebugSampleRewarded'));
     expect(button, contains('!diagnostic && ref.read(premiumStatusProvider).isPremium'));

@@ -3,6 +3,7 @@ const RITUAL_UNITS = new Set([
   'ca-app-pub-3940256099942544/5224354917',
   'ca-app-pub-3940256099942544/1712485313',
   'ca-app-pub-8094570449180229/1348268811',
+  'ca-app-pub-8094570449180229/5085964155',
 ]);
 
 /** The gem rewarded unit. It must never move a fortune step. */

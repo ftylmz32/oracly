@@ -123,6 +123,11 @@ if [[ "${ORACLY_IOS_RELEASE_WORKER:-}" == "1" ]]; then
   ENV_UPDATES+="@READING_TASK_AUDIENCE=${STABLE_ORIGIN}"
   ENV_UPDATES+="@READING_TASK_PINNED_TARGET_URL=${IOS_TARGET}"
   ENV_UPDATES+="@READING_TASK_PINNED_AUDIENCE=${STABLE_ORIGIN}"
+  ENV_UPDATES+="@ORACLY_FORTUNE_PACK_SINGLE_IOS=app.oracly.fortune.single"
+  ENV_UPDATES+="@ORACLY_FORTUNE_PACK_THREE_IOS=app.oracly.fortune.three"
+  ENV_UPDATES+="@ORACLY_FORTUNE_PACK_TEN_IOS=app.oracly.fortune.ten"
+  ENV_UPDATES+="@ORACLY_FORTUNE_PACKS_LISTED=true"
+  ENV_UPDATES+="@ORACLY_FREE_READING_REWARD_ADS=6"
 elif [[ "$SERVICE" == "oracly-api" && "$PROJECT_ID" == "oracly-7f613" ]]; then
   # A later revision must not inherit the iOS tag as its worker.
   ENV_UPDATES+="@ORACLY_IOS_RELEASE_WORKER=false"
@@ -130,6 +135,8 @@ elif [[ "$SERVICE" == "oracly-api" && "$PROJECT_ID" == "oracly-7f613" ]]; then
   ENV_UPDATES+="@READING_TASK_AUDIENCE=https://oracly-api-uya7zqzwra-ew.a.run.app"
   ENV_UPDATES+="@READING_TASK_PINNED_TARGET_URL=https://rc5c1090a0---oracly-api-uya7zqzwra-ew.a.run.app/internal/reading-tasks/process"
   ENV_UPDATES+="@READING_TASK_PINNED_AUDIENCE=https://rc5c1090a0---oracly-api-uya7zqzwra-ew.a.run.app"
+  ENV_UPDATES+="@ORACLY_FORTUNE_PACKS_LISTED=false"
+  ENV_UPDATES+="@ORACLY_FREE_READING_REWARD_ADS=0"
 elif [[ -n "${READING_TASK_PINNED_TARGET_URL:-}" || -n "${READING_TASK_PINNED_AUDIENCE:-}" ]]; then
   [[ -n "${READING_TASK_PINNED_TARGET_URL:-}" && -n "${READING_TASK_PINNED_AUDIENCE:-}" ]] \
     || fail "READING_TASK_PINNED_TARGET_URL and READING_TASK_PINNED_AUDIENCE must be set together"
