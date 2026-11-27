@@ -99,6 +99,11 @@ workflows:
             "ORACLY_BUILD_NUMBER": "${ORACLY_IOS_BUILD_NUMBER}"
           }
           EOF
+          # Absent on purpose. App Store Connect did not confirm the three
+          # fortune product ids, so Android ids are not copied and
+          # ORACLY_FORTUNE_PACK_CHECKOUT_READY stays unset.
+          # ORACLY_ADS_RELEASE_APPROVED stays unset: no iOS production
+          # rewarded unit is recorded, and a release build does not request one.
           echo "Created tool/dart_defines.production.json"
 
       - name: Validate production dart-defines
