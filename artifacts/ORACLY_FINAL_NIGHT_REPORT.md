@@ -2921,9 +2921,25 @@ Yerel entegrasyon, deploy yok:
 - Birim mevcut `RitualRewardedUnit` içine girdi. Release yalnız onaylı iOS derlemesinde bu birimi ister. Android release birim istemez. Android QA birimi `1348268811` ve mücevher birimi `7167622036` durur. Mücevher birimi fal adımı yazamaz.
 - Altı adım sunucuda duruyor. Geçerli imza ve claim olmadan sayaç artmaz. Aynı `transaction_id` ikinci kez yazmaz. Beş reklam hak açmaz. İstemci `grantsCredit` false kalır. Reklam bulunamazsa not döner, düğme kapanmaz, sayaç düşmez.
 - iOS Codemagic adayı `ORACLY_FORTUNE_PACK_CHECKOUT_READY`, `ORACLY_ADS_RELEASE_APPROVED` ve `ORACLY_ADS_V1_ENABLED` değerlerini `true` yazar. Satın alma yine mağaza ürünü ve sunucu `listed` olmadan açılmaz. Reklam UMP izni ve Premium olmama koşulunu geçer.
-- Sonraki iOS revision betiği, yalnız `ORACLY_IOS_RELEASE_WORKER=1` iken üç fal kimliğini, `ORACLY_FORTUNE_PACKS_LISTED=true` ve `ORACLY_FREE_READING_REWARD_ADS=6` yazar. Android üretim dalı bu iki anahtarı `false` ve `0` tutar. Bu betik çalıştırılmadı. `00157-yex` hâlâ kota 0.
+- iOS revision betiği üç fal kimliğini ve `ORACLY_FORTUNE_PACKS_LISTED=true` yazar. `a8e5bf34` altı reklam kotasını `0` tutar. Kota ancak sonraki sunucu ayarı tam `6` olursa açılır. Android üretim dalı listeyi kapalı, kotayı `0` tutar.
 - Premium, Luna (`new_or_voice` açık) ve yedi keşif aynı adayda kapalı değil. Kahve V3 oluşturma `ORACLY_COFFEE_V3_ENABLED=true`. Üç görünüş bayrağı bilinçli false kalır.
 - Ana ekran, niyet paneli, sekiz kart ve yorumlama motorları bu turda değişmedi.
 
 Canlı kalan işler: Git push yok. Codemagic yok. App Store gönderimi yok. Yeni revision deploy yok. `00153-now` yüzde 100. Altı reklam kotası `00157-yex` üzerinde henüz yok; bir sonraki onaylı iOS revision’ı taşır. Gerçek reklam ve satın alma TestFlight veya sandbox hesabında yapılacak. Üretim kartı ve üretim reklamı bu planda yok. UMP formunun cihazda göründüğü bu turda doğrulanmadı. Gizlilik sayfası hâlâ yayınlanmadı. Review Access kodu değişmedi.
+
+## Final iOS release — 27 Kasım 2026, 15:35
+
+Product Owner push, iOS revision, gizlilik yayını ve ücretli Codemagic IPA için onay verdi. Kritik kaynak engeli yok. Sandbox işlemi Apple imzasıyla sandbox ortamında doğrulanır ve production fişiyle aynı kayıt değildir. Hak yalnız işlemi sunan hesabın defterine yazılır. Başka hesap aynı işlemi `purchase_bound_to_other_account` ile reddeder. FROZEN yüzeyler değişmedi.
+
+Commit `a538f01836fc416a236894d3a6c247777a8d1e0e` fal ve reklam adayını taşır. Commit `a8e5bf346c328edf84243335b512b17cd76c522a` kotayı `0` bırakır.
+
+GitHub push: FAIL. `origin` üzerinde `integrate/single-source-20261125` yoktu. İlk gönderim kullanıcı adı isteminde durdu. Etkileşimsiz tekrar: `could not read Username for 'https://github.com'`. Force push yok. Dal oluşturulmadı.
+
+iOS backend: PASS. Cloud Build `57ba8e67-9bd5-40c7-b63c-19ad553ab901`. İmaj `ios-a8e5bf346c32`. Revision `oracly-api-00158-nos`. Etiket `ios`. Trafik 0. `oracly-api-00153-now` yüzde 100. `/health` 200, `/ready` 200. Üç Apple fal kimliği ve `ORACLY_FORTUNE_PACKS_LISTED=true` duruyor. `ORACLY_FREE_READING_REWARD_ADS=0`. `AI_APP_CHECK_BYPASS=false`. İzinsiz AI izin etikette 401, kararlı adreste 404. İmzasız SSV 400. İzinsiz katalog 401. Review Access kapısı PASS. Geri dönüş gerekmedi. Geri dönüş komutu: `gcloud run services update-traffic oracly-api --project oracly-7f613 --region europe-west1 --update-tags ios=oracly-api-00157-yex`.
+
+Gizlilik yayını: FAIL. Hazır metin mevcut hosting dosyasına işlendi. Canlı `https://oracly-7f613.web.app/privacy-policy/` hâlâ 20 Kasım 2026 sayfası. `firebase` oturumu yok. Hosting API bu Cloud Run hesabıyla 403 döndü. Canlı sayfada yeni tarih ve AdMob cümlesi yok.
+
+Codemagic: NOT STARTED. CLI ve API belirteci yok. Build 12 App Store Connect’te doğrulanmadı; bu makinede AuthKey yok. IPA üretilmedi. İmza, App Attest, bundle ve Privacy Manifest arşiv kontrolü yapılmadı. TestFlight ve App Store gönderimi kapalı kaldı.
+
+Kalan: GitHub kimliğiyle push. Firebase Hosting oturumuyla gizlilik sayfası. Build 12’nin boş olduğu doğrulandıktan sonra `ios-release`. Sonra TestFlight’ta sandbox satın alma, bir ödüllü reklam ve UMP formu. Altı reklam kotası bu doğrulamadan sonra yalnız sunucu ayarıyla açılır.
 
