@@ -127,7 +127,9 @@ if [[ "${ORACLY_IOS_RELEASE_WORKER:-}" == "1" ]]; then
   ENV_UPDATES+="@ORACLY_FORTUNE_PACK_THREE_IOS=app.oracly.fortune.three"
   ENV_UPDATES+="@ORACLY_FORTUNE_PACK_TEN_IOS=app.oracly.fortune.ten"
   ENV_UPDATES+="@ORACLY_FORTUNE_PACKS_LISTED=true"
-  ENV_UPDATES+="@ORACLY_FREE_READING_REWARD_ADS=6"
+  # Stays 0 until a verified rewarded delivery. A later env update of exactly
+  # 6 opens the quota. The client does not decide it.
+  ENV_UPDATES+="@ORACLY_FREE_READING_REWARD_ADS=0"
 elif [[ "$SERVICE" == "oracly-api" && "$PROJECT_ID" == "oracly-7f613" ]]; then
   # A later revision must not inherit the iOS tag as its worker.
   ENV_UPDATES+="@ORACLY_IOS_RELEASE_WORKER=false"
