@@ -11,6 +11,7 @@ import { createAppCheckVerifier } from '../auth/app-check.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, ProxyError, errorEnvelope, successEnvelope } from '../errors.js';
+import { refuseWithoutThirdPartyConsent } from '../privacy/third-party-consent.js';
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
 import { systemClock, type ServerClock } from '../reading/clock.js';
@@ -75,6 +76,7 @@ export async function registerReadingStagedImageRoutes(
     '/v1/reading-operations/:operationId/staged-image',
     { preHandler: [auth, appCheck] },
     async (request, reply) => {
+      if (await refuseWithoutThirdPartyConsent(request, reply)) return;
       const owner = request.identityKey;
       if (!owner) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       const operationId = (request.params as { operationId?: unknown }).operationId;

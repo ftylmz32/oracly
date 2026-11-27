@@ -6,6 +6,8 @@ export const ErrorCode = {
   /** Firebase App Check attestation missing or rejected. */
   appCheckRequired: 'app_check_required',
   forbidden: 'forbidden',
+  /** No server consent record. Not proof from a header or an app version. */
+  aiConsentRequired: 'ai_consent_required',
   rateLimited: 'rate_limited',
   /** Luna text beyond the one free tarot turn. Not the daily text cap. */
   premiumRequired: 'premium_required',

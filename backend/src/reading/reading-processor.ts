@@ -65,7 +65,27 @@ export class ReadingProcessor {
      * never affects behavior. */
     private readonly soulmateImageModel?: string,
     private readonly ritualQuota?: { config: AppConfig; store: FirestoreLike | undefined },
+    private consentAllows: ((ownerUserId: string) => Promise<boolean>) | null = null,
   ) {}
+
+  /** Read immediately before a provider call. Unset keeps existing workers unchanged. */
+  setConsentGate(gate: (ownerUserId: string) => Promise<boolean>): void {
+    this.consentAllows = gate;
+  }
+
+  private async blockedByConsent(ownerUserId: string, operationId: string): Promise<boolean> {
+    const gate = this.consentAllows;
+    if (!gate) return false;
+    let allowed = false;
+    try {
+      allowed = await gate(ownerUserId);
+    } catch (error) {
+      throw wrapStageError('reading_task_claim_acquired', 'coffee', error, true);
+    }
+    if (allowed) return false;
+    await this.flow.failFinal({ ownerUserId, operationId });
+    return true;
+  }
 
   async process(
     operationId: string,
@@ -104,6 +124,7 @@ export class ReadingProcessor {
         return 'noop';
       }
       logWorkerStage(log, 'reading_task_claim_acquired', { operationId, feature: 'soulmate' });
+      if (await this.blockedByConsent(operation.ownerUserId, operation.operationId)) return 'failed';
       return executeClaimedSoulmateReading({
         operation: {
           operationId: operation.operationId,
@@ -142,6 +163,7 @@ export class ReadingProcessor {
       return 'noop';
     }
     logWorkerStage(log, 'reading_task_claim_acquired', { operationId, feature });
+    if (await this.blockedByConsent(operation.ownerUserId, operation.operationId)) return 'failed';
     return executeClaimedReading({
       operation: {
         operationId: operation.operationId,

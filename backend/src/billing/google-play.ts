@@ -2,10 +2,13 @@
 
 import { GoogleAuth, type JWTInput } from 'google-auth-library';
 import { isKnownProduct, isProductAllowedForPlatform, productKind } from './catalog.js';
+import { acknowledgePlayPurchase } from './google-play-acknowledge.js';
+import { readPlayAccountTag } from './play-account-tag.js';
 import {
   billingResult,
   type BillingVerifyRequest,
   type BillingVerifyResult,
+  type PlayAcknowledgeResult,
   type StoreVerifier,
 } from './types.js';
 
@@ -98,6 +101,23 @@ export function createGooglePlayVerifier(
         return billingResult('error', 'provider_unavailable');
       }
     },
+    async acknowledge(request: BillingVerifyRequest): Promise<PlayAcknowledgeResult> {
+      if (!this.configured) return { ok: false, permanent: false, already: false };
+      const kind = productKind(request.productId);
+      if (!kind) return { ok: false, permanent: true, already: false };
+      try {
+        const accessToken = await getToken();
+        return acknowledgePlayPurchase(
+          fetchImpl,
+          config.packageName,
+          accessToken,
+          request,
+          kind,
+        );
+      } catch {
+        return { ok: false, permanent: false, already: false };
+      }
+    },
   };
 }
 
@@ -130,7 +150,7 @@ async function verifySubscription(
 
   // Grace: matching product is enough; Play state is authoritative for access.
   if (state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD') {
-    return billingResult('active', 'grace_period');
+    return stampAck(billingResult('active', 'grace_period'), body.acknowledgementState, body);
   }
   if (state === 'SUBSCRIPTION_STATE_PENDING') {
     return billingResult('pending', 'subscription_pending');
@@ -159,9 +179,10 @@ async function verifySubscription(
   }
   const now = Date.now();
   if (selected.expiryMs > now) {
-    return state === 'SUBSCRIPTION_STATE_ACTIVE'
+    const result = state === 'SUBSCRIPTION_STATE_ACTIVE'
       ? billingResult('active', 'subscription_active', selected.expiryMs)
       : billingResult('active', 'canceled_still_entitled', selected.expiryMs);
+    return stampAck(result, body.acknowledgementState, body);
   }
   return state === 'SUBSCRIPTION_STATE_ACTIVE'
     ? billingResult('expired', 'subscription_past_expiry', selected.expiryMs)
@@ -234,7 +255,25 @@ async function verifyProduct(
   if (purchaseState !== 0) {
     return billingResult('unverified', 'unknown_purchase_state');
   }
-  return billingResult('active', 'product_purchased');
+  return stampAck(billingResult('active', 'product_purchased'), body.acknowledgementState, body);
+}
+
+function stampAck(
+  result: BillingVerifyResult,
+  raw: unknown,
+  body?: Record<string, unknown>,
+): BillingVerifyResult {
+  const pending = ackPending(raw);
+  const tag = body ? readPlayAccountTag(body) : null;
+  const stamped = pending == null ? result : { ...result, acknowledgementPending: pending };
+  return tag ? { ...stamped, playAccountTag: tag } : stamped;
+}
+
+function ackPending(raw: unknown): boolean | null {
+  if (raw == null) return null;
+  if (raw === 0 || raw === '0' || raw === 'ACKNOWLEDGEMENT_STATE_PENDING') return true;
+  if (raw === 1 || raw === '1' || raw === 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED') return false;
+  return null;
 }
 
 function parseExpiry(raw: unknown): number | null {

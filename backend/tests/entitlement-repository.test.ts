@@ -18,6 +18,7 @@ import {
   type FirestoreLike,
   type FirestoreTransactionLike,
 } from '../src/billing/entitlement-repository.js';
+import { ackJobId, FirestorePlayAckOutbox } from '../src/billing/premium-play-ack.js';
 import { billingResult } from '../src/billing/types.js';
 import type { StoreVerifier } from '../src/billing/types.js';
 import { testApp, testConfig, signHs256 } from './helpers.js';
@@ -366,5 +367,35 @@ describe('POST /v1/billing/verify — durable binding end-to-end', () => {
     expect(await repo.claim(key, 'new-uid', ANDROID_META)).toBe('claimed');
     expect(await repo.peekOwner(key)).toBe('new-uid');
     expect(await repo.claim(key, 'old-uid', ANDROID_META)).toBe('owned_by_other');
+  });
+
+  it('a failed transaction leaves neither the entitlement nor the acknowledge job', async () => {
+    const store = new FakeFirestoreStore();
+    const firestore = fakeFirestore(store);
+    const repo = new FirestoreEntitlementRepository(firestore);
+    const outbox = new FirestorePlayAckOutbox(firestore);
+    const key = purchaseBindingKey('android', 'atomic-token');
+    const job = {
+      id: ackJobId('android', 'atomic-token'),
+      identityKey: 'user-a',
+      platform: 'android' as const,
+      productId: ANDROID_META.productId,
+      purchaseToken: 'atomic-token',
+      attempts: 0,
+      createdAtMs: 1,
+      nextAttemptAtMs: 1,
+      status: 'pending' as const,
+      lastReason: 'awaiting_ack',
+    };
+    store.failNextTransaction = true;
+    expect(await repo.claimWithPlayAck(key, 'user-a', ANDROID_META, job)).toBe('error');
+    expect(await repo.peekOwner(key)).toBeNull();
+    expect(await outbox.get(job.id)).toBeNull();
+    expect(await repo.claimWithPlayAck(key, 'user-a', ANDROID_META, job)).toBe('claimed');
+    expect((await outbox.get(job.id))?.status).toBe('pending');
+    expect(await repo.claimWithPlayAck(key, 'user-b', ANDROID_META, { ...job, identityKey: 'user-b' })).toBe('owned_by_other');
+    expect((await outbox.get(job.id))?.identityKey).toBe('user-a');
+    expect(await repo.claimWithPlayAck(key, 'user-a', ANDROID_META, job)).toBe('already_owned');
+    expect((await outbox.get(job.id))?.status).toBe('pending');
   });
 });

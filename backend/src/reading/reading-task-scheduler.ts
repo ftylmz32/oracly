@@ -1,5 +1,6 @@
 import { GoogleAuth } from 'google-auth-library';
 import type { AppConfig } from '../config.js';
+import { iosReleaseWorkerProblem } from './ios-release-worker.js';
 
 export type ReadingTaskTrigger = 'ready' | 'accelerated' | 'retry';
 export type ReadingWorkerRoute = 'legacy' | 'coffee-v3';
@@ -68,7 +69,17 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
         throw new ReadingTaskUnavailable();
       }
     }
-    const pinned = input.route === 'coffee-v3' && !paid;
+    const pinned = input.route === 'coffee-v3' && !paid && !this.config.iosReleaseWorker;
+    const iosProblem = iosReleaseWorkerProblem({
+      enabled: this.config.iosReleaseWorker,
+      targetUrl: this.config.readingTaskTargetUrl,
+      audience: this.config.readingTaskAudience,
+      pinnedTargetUrl: this.config.readingTaskPinnedTargetUrl,
+      pinnedAudience: this.config.readingTaskPinnedAudience,
+      queue: this.config.readingTaskQueue,
+      serviceAccount: this.config.readingTaskServiceAccount,
+    });
+    if (iosProblem) throw new ReadingTaskUnavailable();
     const target = pinned ? this.config.readingTaskPinnedTargetUrl : this.config.readingTaskTargetUrl;
     const audience = pinned ? this.config.readingTaskPinnedAudience : this.config.readingTaskAudience;
     const serviceAccount = this.config.readingTaskServiceAccount;

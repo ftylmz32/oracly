@@ -8,6 +8,7 @@ import { createAppCheckVerifier } from '../auth/app-check.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope, successEnvelope } from '../errors.js';
+import { refuseWithoutThirdPartyConsent } from '../privacy/third-party-consent.js';
 import { logSafe } from '../logging.js';
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -92,6 +93,7 @@ export async function registerReadingOperationRoutes(
     '/v1/reading-operations',
     { preHandler: [auth, appCheck] },
     async (request, reply) => {
+      if (await refuseWithoutThirdPartyConsent(request, reply)) return;
       const owner = request.identityKey;
       if (!owner) {
         return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));

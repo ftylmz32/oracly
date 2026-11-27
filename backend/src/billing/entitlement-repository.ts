@@ -72,6 +72,14 @@ export interface EntitlementBindingRepository {
     meta: BindingMeta,
   ): Promise<BindingClaimOutcome>;
 
+  /** Present on the Firestore repository. Memory repositories omit it. */
+  claimWithPlayAck?(
+    bindingKey: string,
+    identityKey: string,
+    meta: BindingMeta,
+    ack: PlayAckWrite,
+  ): Promise<BindingClaimOutcome>;
+
   /**
    * SMD1-E1 — refreshes the CURRENT entitlement snapshot on a binding the
    * caller already owns, for every verify outcome (not just `active`) so
@@ -101,6 +109,21 @@ function documentIdFor(bindingKey: string): string {
 }
 
 const DEFAULT_COLLECTION = 'purchaseBindings';
+const PLAY_ACK_COLLECTION = 'billingAckOutbox';
+
+/** Durable Play acknowledge job written in the same transaction as the claim. */
+export type PlayAckWrite = {
+  id: string;
+  identityKey: string;
+  platform: 'android';
+  productId: string;
+  purchaseToken: string;
+  attempts: number;
+  createdAtMs: number;
+  nextAttemptAtMs: number;
+  status: 'pending';
+  lastReason: string;
+};
 
 /**
  * Narrow structural slice of `@google-cloud/firestore`'s `Firestore` that
@@ -164,55 +187,60 @@ export class FirestoreEntitlementRepository
     identityKey: string,
     meta: BindingMeta,
   ): Promise<BindingClaimOutcome> {
+    return this.claimInTransaction(bindingKey, identityKey, meta, null);
+  }
+
+  /**
+   * Entitlement and the Play acknowledge job commit together.
+   * A failed transaction leaves neither document. A different owner
+   * does not queue an acknowledge.
+   */
+  async claimWithPlayAck(
+    bindingKey: string,
+    identityKey: string,
+    meta: BindingMeta,
+    ack: PlayAckWrite,
+  ): Promise<BindingClaimOutcome> {
+    return this.claimInTransaction(bindingKey, identityKey, meta, ack);
+  }
+
+  private async claimInTransaction(
+    bindingKey: string,
+    identityKey: string,
+    meta: BindingMeta,
+    ack: PlayAckWrite | null,
+  ): Promise<BindingClaimOutcome> {
     const ref = this.firestore
       .collection(this.collection)
       .doc(documentIdFor(bindingKey));
+    const jobRef = ack
+      ? this.firestore.collection(PLAY_ACK_COLLECTION).doc(ack.id)
+      : null;
+    const indexRef = ack
+      ? this.firestore.collection(PLAY_ACK_COLLECTION).doc('index')
+      : null;
     try {
       return await this.firestore.runTransaction<BindingClaimOutcome>(
         async (tx) => {
           const snap = await tx.get(ref);
-          const entitlementFields = entitlementDocFields(meta.entitlement);
-          if (!snap.exists) {
-            tx.set(ref, {
-              identityKey,
-              platform: meta.platform,
-              productId: meta.productId,
-              transactionId: meta.transactionId ?? null,
-              createdAt: Timestamp.now(),
-              updatedAt: Timestamp.now(),
-              ...entitlementFields,
-            });
-            return 'claimed';
+          const jobSnap = jobRef ? await tx.get(jobRef) : null;
+          const indexSnap = indexRef ? await tx.get(indexRef) : null;
+          const outcome = writeBinding(tx, ref, snap, identityKey, meta);
+          if (outcome === 'owned_by_other' || !ack || !jobRef || !indexRef || !jobSnap || !indexSnap) {
+            return outcome;
           }
-          const owner = snap.data()?.identityKey;
-          // Account deletion removes current UID ownership but deliberately
-          // retains a pseudonymous audit trail. Reaching claim still requires
-          // a fresh authoritative store verification in the billing route.
-          if (owner == null && snap.data()?.rebindEligible === true) {
-            tx.update(ref, {
-              identityKey,
-              rebindEligible: false,
-              previousOwnerHash: snap.data()?.previousOwnerHash ?? null,
-              reboundAt: Timestamp.now(),
-              updatedAt: Timestamp.now(),
-              bindingGeneration:
-                typeof snap.data()?.bindingGeneration === 'number'
-                  ? (snap.data()?.bindingGeneration as number) + 1
-                  : 2,
-              ...entitlementFields,
-            });
-            return 'claimed';
-          }
-          if (owner === identityKey) {
-            tx.update(ref, { updatedAt: Timestamp.now(), ...entitlementFields });
-            return 'already_owned';
-          }
-          return 'owned_by_other';
+          const status = jobSnap.exists ? jobSnap.data()?.status : undefined;
+          if (status === 'pending' || status === 'done') return outcome;
+          tx.set(jobRef, { ...ack });
+          const ids = Array.isArray(indexSnap.data()?.ids)
+            ? [...(indexSnap.data()!.ids as string[])]
+            : [];
+          if (!ids.includes(ack.id)) ids.push(ack.id);
+          tx.set(indexRef, { ids });
+          return outcome;
         },
       );
     } catch {
-      // A storage failure must never silently grant an entitlement —
-      // the caller is expected to fail closed on 'error'.
       return 'error';
     }
   }
@@ -242,6 +270,49 @@ export class FirestoreEntitlementRepository
       return 'error';
     }
   }
+}
+
+function writeBinding(
+  tx: FirestoreTransactionLike,
+  ref: FirestoreDocRefLike,
+  snap: FirestoreDocSnapshotLike,
+  identityKey: string,
+  meta: BindingMeta,
+): BindingClaimOutcome {
+  const entitlementFields = entitlementDocFields(meta.entitlement);
+  if (!snap.exists) {
+    tx.set(ref, {
+      identityKey,
+      platform: meta.platform,
+      productId: meta.productId,
+      transactionId: meta.transactionId ?? null,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+      ...entitlementFields,
+    });
+    return 'claimed';
+  }
+  const owner = snap.data()?.identityKey;
+  if (owner == null && snap.data()?.rebindEligible === true) {
+    tx.update(ref, {
+      identityKey,
+      rebindEligible: false,
+      previousOwnerHash: snap.data()?.previousOwnerHash ?? null,
+      reboundAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+      bindingGeneration:
+        typeof snap.data()?.bindingGeneration === 'number'
+          ? (snap.data()?.bindingGeneration as number) + 1
+          : 2,
+      ...entitlementFields,
+    });
+    return 'claimed';
+  }
+  if (owner === identityKey) {
+    tx.update(ref, { updatedAt: Timestamp.now(), ...entitlementFields });
+    return 'already_owned';
+  }
+  return 'owned_by_other';
 }
 
 function entitlementDocFields(

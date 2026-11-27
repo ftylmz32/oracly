@@ -15,6 +15,7 @@ import {
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, ProxyError, errorEnvelope, successEnvelope } from '../errors.js';
+import { refuseWithoutThirdPartyConsent } from '../privacy/third-party-consent.js';
 import { logSafe } from '../logging.js';
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -172,6 +173,7 @@ export async function registerAiRoutes(
       ],
     },
     async (request, reply) => {
+      if (await refuseWithoutThirdPartyConsent(request, reply)) return;
       const started = Date.now();
       const requestId = request.requestId;
       let tarotHold: TarotHold | null = null;

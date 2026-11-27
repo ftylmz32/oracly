@@ -9,8 +9,14 @@ import {
   type EntitlementStatusMeta,
 } from '../billing/entitlement-repository.js';
 import { productKind } from '../billing/catalog.js';
+import type { PlayAckWrite } from '../billing/entitlement-repository.js';
+import { ackJobId, createPremiumAckOutbox, runPremiumAckSweep, settlePremiumPlayAck } from '../billing/premium-play-ack.js';
+import { wakePremiumAckSweep } from '../billing/premium-ack-wake.js';
+import { registerPremiumAckSweepRoute } from './premium-ack-sweep.js';
 import { billingResult } from '../billing/types.js';
 import { createBillingProviders, verifyPurchase } from '../billing/verify.js';
+import { androidAccountTag } from '../billing/fortune-account-tag.js';
+import type { BillingAccountTagStore } from '../billing/billing-account-tags.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope } from '../errors.js';
@@ -55,9 +61,27 @@ export async function registerBillingRoutes(
   providersOverride: BillingProviders = {},
   repositoryOverride?: EntitlementBindingRepository,
   sharedWindowOverride?: SharedWindowStore,
+  accountTags?: BillingAccountTagStore,
 ): Promise<void> {
   const providers = createBillingProviders(config, providersOverride);
   const repository = repositoryOverride ?? createEntitlementRepository(config);
+  const ackOutbox = createPremiumAckOutbox(config);
+  if (process.env.NODE_ENV !== 'test' && config.entitlementDurableRequired) {
+    const timer = setInterval(() => {
+      void runPremiumAckSweep({
+        outbox: ackOutbox,
+        nowMs: Date.now(),
+        reverify: (job) => verifyPurchase({
+          platform: 'android',
+          productId: job.productId,
+          purchaseToken: job.purchaseToken,
+        }, providers),
+        acknowledge: providers.google.acknowledge?.bind(providers.google),
+      }).catch(() => undefined);
+    }, 5 * 60 * 1000);
+    timer.unref?.();
+    app.addHook('onClose', async () => clearInterval(timer));
+  }
   const rateLimit = createBillingIpRateLimit(
     config.billingRateLimitMax,
     config.billingRateLimitWindowMs,
@@ -114,15 +138,18 @@ export async function registerBillingRoutes(
         }
       }
       try {
-        let result = await verifyPurchase(
-          {
-            platform: body.platform,
-            productId: body.productId.trim(),
-            purchaseToken: body.purchaseToken,
-            transactionId: body.transactionId?.trim(),
-          },
-          providers,
-        );
+        const verifyRequest = {
+          platform: body.platform,
+          productId: body.productId.trim(),
+          purchaseToken: body.purchaseToken,
+          transactionId: body.transactionId?.trim(),
+        };
+        let result = await verifyPurchase(verifyRequest, providers);
+        const playTag = result.playAccountTag?.trim().toLowerCase() ?? '';
+        const expectedTag = androidAccountTag(request.authSubject ?? '');
+        if (playTag && expectedTag && playTag !== expectedTag) {
+          result = billingResult('unverified', 'purchase_bound_to_other_account');
+        }
         // SMD1-E1 — the verifier's `expiryAtMs` is an internal-only field
         // used to persist a real authoritative expiry snapshot; it must
         // never reach the client response (see BillingVerifyResult).
@@ -137,15 +164,24 @@ export async function registerBillingRoutes(
             }
           : undefined;
         if (identityKey && result.status === 'active') {
-          // Authoritative and atomic — the store confirming "active" is not
-          // enough on its own; two concurrent requests for the same token
-          // from different accounts must never both be told they own it.
-          const outcome = await repository.claim(bindingKey, identityKey, {
+          const ack = playAckWrite(body, identityKey, result);
+          const claimMeta = {
             platform: body.platform,
             productId: body.productId.trim(),
             transactionId: body.transactionId?.trim(),
             entitlement,
-          });
+          };
+          const durable = repository as EntitlementBindingRepository & {
+            claimWithPlayAck?: (
+              bindingKey: string,
+              identityKey: string,
+              meta: typeof claimMeta,
+              ack: PlayAckWrite,
+            ) => Promise<Awaited<ReturnType<EntitlementBindingRepository['claim']>>>;
+          };
+          const outcome = ack && durable.claimWithPlayAck
+            ? await durable.claimWithPlayAck(bindingKey, identityKey, claimMeta, ack)
+            : await repository.claim(bindingKey, identityKey, claimMeta);
           if (outcome === 'owned_by_other') {
             result = billingResult(
               'unverified',
@@ -153,7 +189,18 @@ export async function registerBillingRoutes(
             );
           } else if (outcome === 'error') {
             // Storage failure must never silently grant an entitlement.
+            // Do not acknowledge a purchase the entitlement write did not keep.
             result = billingResult('error', 'entitlement_binding_unavailable');
+          } else {
+            await settlePremiumPlayAck({
+              request: verifyRequest,
+              result,
+              identityKey,
+              outbox: ackOutbox,
+              acknowledge: providers.google.acknowledge?.bind(providers.google),
+              nowMs: Date.now(),
+            });
+            if (ack) void wakePremiumAckSweep(config).catch(() => undefined);
           }
         } else if (identityKey && owner === identityKey && entitlement) {
           // SMD1-E1 — a non-active outcome (expired/revoked/inactive/etc.)
@@ -189,6 +236,47 @@ export async function registerBillingRoutes(
       }
     },
   );
+  app.post(
+    '/v1/billing/account-tag',
+    { preHandler: authHook ? [authHook] : [] },
+    async (request, reply) => {
+      const subject = request.authSubject?.trim() ?? '';
+      const identityKey = request.identityKey?.trim() ?? '';
+      const tag = androidAccountTag(subject);
+      if (!accountTags || !tag || !identityKey) {
+        return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+      }
+      await accountTags.remember({
+        tag,
+        subject,
+        identityKey,
+        atMs: Date.now(),
+      });
+      return reply.code(200).send({ androidTag: tag });
+    },
+  );
+  await attachPremiumAckSweep(app, config, providers, ackOutbox);
+}
+
+function playAckWrite(
+  body: VerifyBody,
+  identityKey: string,
+  result: BillingVerifyResult,
+): PlayAckWrite | null {
+  if (body.platform !== 'android' || result.acknowledgementPending !== true) return null;
+  const nowMs = Date.now();
+  return {
+    id: ackJobId('android', body.purchaseToken),
+    identityKey,
+    platform: 'android',
+    productId: body.productId.trim(),
+    purchaseToken: body.purchaseToken,
+    attempts: 0,
+    createdAtMs: nowMs,
+    nextAttemptAtMs: nowMs,
+    status: 'pending',
+    lastReason: 'awaiting_ack',
+  };
 }
 
 function mapLogStatus(status: string): number {
@@ -229,4 +317,21 @@ function createBillingIpRateLimit(max: number, windowMs: number, shared?: Shared
     recent.push(now);
     hits.set(key, recent);
   };
+}
+
+export async function attachPremiumAckSweep(
+  app: Parameters<typeof registerBillingRoutes>[0],
+  config: AppConfig,
+  providers: ReturnType<typeof createBillingProviders>,
+  outbox: ReturnType<typeof createPremiumAckOutbox>,
+): Promise<void> {
+  await registerPremiumAckSweepRoute(app, config, {
+    outbox,
+    reverify: (job) => verifyPurchase({
+      platform: 'android',
+      productId: job.productId,
+      purchaseToken: job.purchaseToken,
+    }, providers),
+    acknowledge: providers.google.acknowledge?.bind(providers.google),
+  });
 }

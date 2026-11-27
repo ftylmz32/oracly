@@ -5,6 +5,8 @@ import { buildServer } from './server.js';
 import { AiProxyService } from './ai/service.js';
 import { createClosedSpendGuard, FirestoreSpendGuard } from './ai/spend-guard.js';
 import { ReadingProcessor } from './reading/reading-processor.js';
+import { createAiConsentRecords, consentAllowsTransfer } from './privacy/ai-consent-record.js';
+import { createBillingAccountTagStore } from './billing/billing-account-tags.js';
 
 loadEnvFile();
 const config = loadConfig();
@@ -46,7 +48,14 @@ const readingProcessor =
         { config, store: readingWiring.firestore ?? undefined },
       )
     : undefined;
+const aiConsentRecords = createAiConsentRecords(readingWiring.firestore);
+const billingAccountTags = createBillingAccountTagStore(readingWiring.firestore);
+readingProcessor?.setConsentGate(async (owner) => {
+  return consentAllowsTransfer(await aiConsentRecords.get(owner), owner);
+});
 const app = await buildServer({
+  aiConsentRecords,
+  billingAccountTags,
   config,
   logger: true,
   spendGuard,

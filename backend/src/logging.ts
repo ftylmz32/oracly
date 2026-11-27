@@ -17,6 +17,10 @@ export type SafeLog = {
   bindFailure?: string;
   priorViolation?: string;
   diagnosticStage?: string;
+  ackDone?: number;
+  ackClosed?: number;
+  ackPending?: number;
+  ackAttention?: number;
 };
 
 const SECRETISH = /sk-[a-zA-Z0-9_-]{8,}|Bearer\s+\S+/i;

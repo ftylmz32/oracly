@@ -31,7 +31,13 @@ import { createReadingConsumableVerifier } from './reading/reading-consumable-ve
 import { registerReviewAccessRoutes } from './routes/review-access.js';
 import { registerDeepTarotPassRoutes } from './routes/deep-tarot-passes.js';
 import type { BillingProviders } from './billing/types.js';
+import { createBillingProviders, verifyPurchase } from './billing/verify.js';
+import { createPremiumAckOutbox, runPremiumAckSweep } from './billing/premium-play-ack.js';
+import { recoverUncommittedPremiumPurchase } from './billing/premium-purchase-recovery.js';
+import { bindAiConsentRecords } from './privacy/third-party-consent.js';
+import { registerAiConsentRoute } from './routes/ai-consent.js';
 import type { EntitlementBindingRepository } from './billing/entitlement-repository.js';
+import { createEntitlementRepository } from './billing/entitlement-repository.js';
 import {
   createReadingOperationRepository,
   type ReadingOperationRepository,
@@ -110,6 +116,8 @@ export type BuildOptions = {
   readingResults?: ReadingResultRepository;
   readingProviderStages?: ProviderStageRepository;
   readingProcessor?: ReadingProcessor;
+  aiConsentRecords?: import('./privacy/ai-consent-record.js').AiConsentRecords;
+  billingAccountTags?: import('./billing/billing-account-tags.js').BillingAccountTagStore;
   /** SMD1 — private authenticated Soulmate portrait storage. */
   readingSoulmatePortraits?: SoulmatePortraitStore;
   /** Same premium proof the soulmate worker uses, applied to /v1/ai/complete. */
@@ -236,7 +244,12 @@ export async function buildServer(options: BuildOptions) {
     options.billing ?? {},
     options.entitlementRepository,
     options.sharedWindowStore,
+    options.billingAccountTags,
   );
+  if (options.aiConsentRecords) {
+    bindAiConsentRecords(options.aiConsentRecords);
+    await registerAiConsentRoute(app, config, options.aiConsentRecords);
+  }
   await registerAccountDeletionRoute(app, config, {
     repository: options.accountDeletionRepository,
     appCheck,
@@ -351,6 +364,39 @@ export async function buildServer(options: BuildOptions) {
     ledger: options.fortuneLedger ?? null,
     verifier: options.fortunePackVerifier,
     sharedWindowStore: options.sharedWindowStore,
+    onPremiumPurchase: async (purchaseToken, productId) => {
+      const repository = createEntitlementRepository(config);
+      const providers = createBillingProviders(config);
+      await recoverUncommittedPremiumPurchase({
+        purchaseToken,
+        productId: productId ?? null,
+        peekOwner: (key) => repository.peekOwner(key),
+        tags: options.billingAccountTags ?? null,
+        verify: async (product, token) => {
+          if (!providers.google) return { status: 'unverified', reason: 'provider_not_configured' };
+          return providers.google.verify({
+            platform: 'android',
+            productId: product,
+            purchaseToken: token,
+          });
+        },
+        claim: (key, identity, meta) => repository.claim(key, identity, meta),
+        claimWithPlayAck: repository.claimWithPlayAck?.bind(repository),
+        sweep: async () => {
+          await runPremiumAckSweep({
+            outbox: createPremiumAckOutbox(config),
+            nowMs: Date.now(),
+            reverify: (job) => verifyPurchase({
+              platform: 'android',
+              productId: job.productId,
+              purchaseToken: job.purchaseToken,
+            }, providers),
+            acknowledge: providers.google?.acknowledge?.bind(providers.google),
+          });
+        },
+        nowMs: Date.now(),
+      });
+    },
   });
   await registerPaidReadingOperationRoute(app, config, {
     appCheck,

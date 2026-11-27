@@ -25,6 +25,7 @@ export type FortuneNotificationRouteOptions = {
   authorizePlayPush?: (authorization: string | undefined) => Promise<boolean>;
   verifyAppleNotification?: (signedPayload: string) => Promise<AppleNoticeResult>;
   sharedWindowStore?: SharedWindowStore;
+  onPremiumPurchase?: (purchaseToken: string, productId: string | null) => Promise<void>;
 };
 
 export async function registerFortunePackNotificationRoutes(
@@ -43,6 +44,7 @@ export async function registerFortunePackNotificationRoutes(
     fortuneProductIds: new Set(configuredFortuneProductIds(config.fortunePackIds)),
     authorizePlayPush: options.authorizePlayPush ?? createPlayPushAuthorizer(config),
     verifyAppleNotification: options.verifyAppleNotification ?? createAppleNotificationVerifier(config),
+    onPremiumPurchase: options.onPremiumPurchase,
   };
   const limit = createRetryableLimit(
     config.billingRateLimitMax,

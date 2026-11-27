@@ -23,6 +23,20 @@ export type BillingVerifyResult = {
    * (grace period, pending, error, etc.).
    */
   expiryAtMs?: number;
+  /**
+   * Internal only. True when Play still requires acknowledgement.
+   * Never forwarded on the verify wire response.
+   */
+  acknowledgementPending?: boolean;
+  /** Internal. Play obfuscated account tag. Never sent on the verify wire. */
+  playAccountTag?: string;
+};
+
+export type PlayAcknowledgeResult = {
+  ok: boolean;
+  /** Do not retry: the purchase cannot be acknowledged. */
+  permanent: boolean;
+  already: boolean;
 };
 
 export type BillingVerifyRequest = {
@@ -35,6 +49,8 @@ export type BillingVerifyRequest = {
 export type StoreVerifier = {
   readonly configured: boolean;
   verify(request: BillingVerifyRequest): Promise<BillingVerifyResult>;
+  /** Google Play only. Absent on Apple. */
+  acknowledge?(request: BillingVerifyRequest): Promise<PlayAcknowledgeResult>;
 };
 
 export type BillingProviders = {

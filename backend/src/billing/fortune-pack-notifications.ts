@@ -27,6 +27,8 @@ export type FortuneNotificationDeps = {
   fortuneProductIds: ReadonlySet<string>;
   authorizePlayPush: (authorization: string | undefined) => Promise<boolean>;
   verifyAppleNotification: (signedPayload: string) => Promise<AppleNoticeResult>;
+  /** Recovers a committed Premium acknowledge. Never grants a fortune credit. */
+  onPremiumPurchase?: (purchaseToken: string, productId: string | null) => Promise<void>;
 };
 
 type NoticeIntent = 'revoke' | 'observe' | 'restore';
@@ -48,6 +50,7 @@ export function planPlayNotification(
 ):
   | { action: 'reject'; reason: string }
   | { action: 'ignore'; reason: string }
+  | { action: 'premium_ack'; purchaseToken: string; productId: string | null; eventAtMs: number }
   | { action: 'recheck'; intent: 'revoke' | 'observe'; productId: string | null; purchaseToken: string; eventAtMs: number }
   | { action: 'local'; intent: 'revoke' | 'observe'; purchaseToken: string; eventAtMs: number } {
   const packageName = asString(body.packageName);
@@ -56,7 +59,18 @@ export function planPlayNotification(
   }
   const eventAtMs = numberOrZero(body.eventTimeMillis);
   if (body.testNotification) return { action: 'ignore', reason: 'test' };
-  if (body.subscriptionNotification || body.pendingRefundReviewNotification) {
+  const subscription = record(body.subscriptionNotification);
+  if (subscription) {
+    const token = asString(subscription.purchaseToken);
+    if (!token) return { action: 'ignore', reason: 'premium' };
+    return {
+      action: 'premium_ack',
+      purchaseToken: token,
+      productId: asString(subscription.subscriptionId),
+      eventAtMs,
+    };
+  }
+  if (body.pendingRefundReviewNotification) {
     return { action: 'ignore', reason: 'premium' };
   }
   const oneTime = record(body.oneTimeProductNotification);
@@ -65,7 +79,9 @@ export function planPlayNotification(
     const sku = asString(oneTime.sku);
     const type = Number(oneTime.notificationType);
     if (!token) return { action: 'reject', reason: 'invalid_notification' };
-    if (sku && premiumProductIds.has(sku)) return { action: 'ignore', reason: 'premium' };
+    if (sku && premiumProductIds.has(sku)) {
+      return { action: 'premium_ack', purchaseToken: token, productId: sku, eventAtMs };
+    }
     const intent = type === 2 ? 'revoke' : type === 1 ? 'observe' : null;
     if (!intent) return { action: 'ignore', reason: 'unsupported' };
     if (sku && fortuneProductIds.has(sku)) {
@@ -139,6 +155,10 @@ export async function handlePlayNotification(
   );
   if (plan.action === 'reject') return ignored(plan.reason);
   if (plan.action === 'ignore') return ignored(plan.reason);
+  if (plan.action === 'premium_ack') {
+    await deps.onPremiumPurchase?.(plan.purchaseToken, plan.productId).catch(() => undefined);
+    return ignored('premium');
+  }
   const token = plan.purchaseToken;
   let productId = plan.action === 'recheck' ? plan.productId : null;
   if (!productId) {

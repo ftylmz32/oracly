@@ -104,7 +104,27 @@ ENV_UPDATES+="@AI_SPEND_KILL_SWITCH=false"
 # Coffee V3 tasks must target this revision's tag URL, never the stable traffic
 # URL. Both values are known before deploy because the tag is chosen first.
 # Unset keeps the previous revision's values. A stable URL is rejected.
-if [[ -n "${READING_TASK_PINNED_TARGET_URL:-}" || -n "${READING_TASK_PINNED_AUDIENCE:-}" ]]; then
+if [[ "${ORACLY_IOS_RELEASE_WORKER:-}" == "1" ]]; then
+  [[ "$SERVICE" == "oracly-api" ]] || fail "iOS release worker belongs only on oracly-api"
+  [[ "$NO_TRAFFIC" == "true" ]] || fail "iOS release revision must use NO_TRAFFIC=true"
+  [[ "$REVISION_TAG" == "ios" ]] || fail "iOS release tag must be the permanent tag ios"
+  [[ -z "${REVIEW_ACCESS_CODE_HASHES:-}" ]] || fail "iOS activation must not replace the review access code"
+  IOS_ORIGIN="https://ios---oracly-api-uya7zqzwra-ew.a.run.app"
+  IOS_TARGET="${IOS_ORIGIN}/internal/reading-tasks/process"
+  STABLE_ORIGIN="https://oracly-api-uya7zqzwra-ew.a.run.app"
+  ENV_UPDATES+="@ORACLY_IOS_RELEASE_WORKER=true"
+  ENV_UPDATES+="@READING_TASK_TARGET_URL=${IOS_TARGET}"
+  ENV_UPDATES+="@READING_TASK_AUDIENCE=${STABLE_ORIGIN}"
+  ENV_UPDATES+="@READING_TASK_PINNED_TARGET_URL=${IOS_TARGET}"
+  ENV_UPDATES+="@READING_TASK_PINNED_AUDIENCE=${STABLE_ORIGIN}"
+elif [[ "$SERVICE" == "oracly-api" && "$PROJECT_ID" == "oracly-7f613" ]]; then
+  # A later revision must not inherit the iOS tag as its worker.
+  ENV_UPDATES+="@ORACLY_IOS_RELEASE_WORKER=false"
+  ENV_UPDATES+="@READING_TASK_TARGET_URL=https://oracly-api-uya7zqzwra-ew.a.run.app/internal/reading-tasks/process"
+  ENV_UPDATES+="@READING_TASK_AUDIENCE=https://oracly-api-uya7zqzwra-ew.a.run.app"
+  ENV_UPDATES+="@READING_TASK_PINNED_TARGET_URL=https://rc5c1090a0---oracly-api-uya7zqzwra-ew.a.run.app/internal/reading-tasks/process"
+  ENV_UPDATES+="@READING_TASK_PINNED_AUDIENCE=https://rc5c1090a0---oracly-api-uya7zqzwra-ew.a.run.app"
+elif [[ -n "${READING_TASK_PINNED_TARGET_URL:-}" || -n "${READING_TASK_PINNED_AUDIENCE:-}" ]]; then
   [[ -n "${READING_TASK_PINNED_TARGET_URL:-}" && -n "${READING_TASK_PINNED_AUDIENCE:-}" ]] \
     || fail "READING_TASK_PINNED_TARGET_URL and READING_TASK_PINNED_AUDIENCE must be set together"
   [[ "$READING_TASK_PINNED_TARGET_URL" == https://*---*"/internal/reading-tasks/process" ]] \
@@ -216,7 +236,12 @@ gcloud run revisions describe "$LATEST_REVISION" --project="$PROJECT_ID" --regio
   || fail "revision $LATEST_REVISION has review access OFF: do NOT move traffic to it"
 echo "Deploy finished. Verify /health and /ready (runbook)."
 echo "Note: a tagged revision at 0% traffic remains reachable via its tag URL."
-echo "Rollback:"
-echo "  gcloud run services update-traffic ${SERVICE} --to-revisions=PREVIOUS=100 --region=${REGION} --project=${PROJECT_ID}"
+if [[ "${ORACLY_IOS_RELEASE_WORKER:-}" == "1" ]]; then
+  echo "iOS tag rollback does not move traffic:"
+  echo "  gcloud run services update-traffic ${SERVICE} --remove-tags=ios --region=${REGION} --project=${PROJECT_ID}"
+else
+  echo "Rollback:"
+  echo "  gcloud run services update-traffic ${SERVICE} --to-revisions=PREVIOUS=100 --region=${REGION} --project=${PROJECT_ID}"
+fi
 echo "Coffee V3 creation-only emergency stop (keeps recovery/result reads intact):"
 echo "  gcloud run services update ${SERVICE} --update-env-vars=ORACLY_COFFEE_V3_ENABLED=false --region=${REGION} --project=${PROJECT_ID}"

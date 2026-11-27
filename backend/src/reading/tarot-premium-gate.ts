@@ -79,9 +79,12 @@ export async function admitDeepTarot(input: {
     return { action: 'reply', status: 503, body: errorEnvelope(ErrorCode.noConfiguration) };
   }
   if (mode === 'legacy_gems') {
-    // Store reviewers read Deep Tarot like Premium members without Gems
-    // (store "App access"). Everyone else keeps the unchanged Gem path.
+    // Store reviewers and active Premium members read without a Gem debit.
+    // The new client presents Deep Tarot as membership or a server pass, so
+    // a Premium account must not lose Gems on this path. Non-members stay on
+    // the legacy Gem debit so older builds keep working.
     if (await reviewerActive(input.guard, input.identity)) return { action: 'premium' };
+    if (await premiumActive(input.guard, input.identity)) return { action: 'premium' };
     return { action: 'legacy' };
   }
 
@@ -112,6 +115,18 @@ export async function admitDeepTarot(input: {
   }
   if (reservation.kind === 'replay_window') return { action: 'pass', hold: null };
   return { action: 'reply', status: 403, body: errorEnvelope(ErrorCode.premiumRequired) };
+}
+
+async function premiumActive(
+  guard: SoulmateEntitlementGuard | undefined,
+  identity: string,
+): Promise<boolean> {
+  if (!guard) return false;
+  try {
+    return await guard.isPremiumActive(identity);
+  } catch {
+    return false;
+  }
 }
 
 async function reviewerActive(

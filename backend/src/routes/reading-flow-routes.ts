@@ -8,6 +8,7 @@ import { createAppCheckVerifier } from '../auth/app-check.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope, successEnvelope } from '../errors.js';
+import { refuseWithoutThirdPartyConsent } from '../privacy/third-party-consent.js';
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { ServerClock } from '../reading/clock.js';
@@ -78,6 +79,7 @@ export async function registerReadingFlowRoutes(
     '/v1/reading-operations/:operationId/claim',
     { preHandler: [auth, appCheck] },
     async (request, reply) => {
+      if (await refuseWithoutThirdPartyConsent(request, reply)) return;
       return handle(request, reply, options.flow, clock, async (flow, owner, operationId) => {
         const claimed = await flow.claim(owner, operationId);
         if (

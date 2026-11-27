@@ -2,6 +2,7 @@ import {
   loadGooglePlayCredentials,
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
+import { iosReleaseWorkerProblem } from './reading/ios-release-worker.js';
 import { readingBillingQaActive } from './reading/reading-billing-qa.js';
 import type { IosFortuneRule } from './reading/fortune-cohort.js';
 
@@ -197,6 +198,11 @@ export type AppConfig = {
    */
   readingTaskPinnedTargetUrl: string | null;
   readingTaskPinnedAudience: string | null;
+  /**
+   * True only on the 0% `ios` tag revision. Every durable task then uses
+   * that tag. The traffic revision leaves this false.
+   */
+  iosReleaseWorker: boolean;
   /** Provisional UTC-day AI ceiling in micros (1e-6 USD). Null disables the guard. */
   aiDailySpendCapMicros: number | null;
   /** When true, every AI reservation is refused before the provider. */
@@ -420,7 +426,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serviceName: nonEmpty(env.K_SERVICE),
   });
 
-  return {
+  const config: AppConfig = {
     host: (env.HOST ?? defaultHost).trim() || defaultHost,
     port: clampInt(env.PORT, 8787, 1, 65535),
     appEnv,
@@ -583,6 +589,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     readingTaskAudience: nonEmpty(env.READING_TASK_AUDIENCE),
     readingTaskPinnedTargetUrl: nonEmpty(env.READING_TASK_PINNED_TARGET_URL),
     readingTaskPinnedAudience: nonEmpty(env.READING_TASK_PINNED_AUDIENCE),
+    iosReleaseWorker: parseBool(env.ORACLY_IOS_RELEASE_WORKER, false),
     aiDailySpendCapMicros:
       parseUsdMicros(env.AI_DAILY_SPEND_CAP_USD) ?? (locked ? 5_000_000 : null),
     aiSpendKillSwitch: parseBool(env.AI_SPEND_KILL_SWITCH, false),
@@ -625,6 +632,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     playRtdnAudience: nonEmpty(env.ORACLY_PLAY_RTDN_AUDIENCE),
     playRtdnPushServiceAccount: nonEmpty(env.ORACLY_PLAY_RTDN_PUSH_SERVICE_ACCOUNT),
   };
+  const iosProblem = iosReleaseWorkerProblem({
+    enabled: config.iosReleaseWorker,
+    targetUrl: config.readingTaskTargetUrl,
+    audience: config.readingTaskAudience,
+    pinnedTargetUrl: config.readingTaskPinnedTargetUrl,
+    pinnedAudience: config.readingTaskPinnedAudience,
+    queue: config.readingTaskQueue,
+    serviceAccount: config.readingTaskServiceAccount,
+  });
+  if (iosProblem) throw new Error(`ios_release_worker:${iosProblem}`);
+  return config;
 }
 
 
