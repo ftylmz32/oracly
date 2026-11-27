@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppCheckVerifier } from '../auth/app-check.js';
 import { createAppCheckVerifier } from '../auth/app-check.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
-import { GoogleAdMobSsvVerifier, parseAdMobSsv, type AdMobSsvVerifier } from '../ads/admob-ssv.js';
+import { ADMOB_SSV_PROBE, GoogleAdMobSsvVerifier, parseAdMobSsv, type AdMobSsvVerifier } from '../ads/admob-ssv.js';
 import { newRitualAttemptId, RitualRewardClaims, type RitualRewardKind } from '../ads/ritual-reward-claim.js';
 import { ritualRewardUnitAllowed } from '../ads/ritual-reward-units.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
@@ -61,7 +61,8 @@ export async function registerRitualRewardRoutes(
     if (!options.store || !claims.configured) return reply.code(503).send('unavailable');
     const parsed = parseAdMobSsv(request.raw.url ?? '');
     if (!parsed || !(await verifier.verify(parsed))) return reply.code(400).send('invalid');
-    if (!ritualRewardUnitAllowed(parsed.adUnit, config.ritualRewardUnitIds)) return reply.code(400).send('invalid');
+    if (parsed.customData === ADMOB_SSV_PROBE) return reply.code(200).send('ok');
+    if (!ritualRewardUnitAllowed(parsed.adUnit ?? null, config.ritualRewardUnitIds)) return reply.code(400).send('invalid');
     const claim = claims.verify(parsed.customData, toEpochMs(options.clock.now()));
     if (!claim) return reply.code(400).send('invalid');
     const credited = await creditRitualReward({
