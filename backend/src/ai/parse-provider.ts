@@ -18,7 +18,7 @@ export type DreamData = {
 
 export function parseDreamData(raw: string): DreamData {
   const json = extractJson(raw);
-  if (!json) fail(ErrorCode.invalidResponse);
+  if (!json) fail(ErrorCode.invalidResponse, 200, { stage: 'dream_schema' });
   const summary = pickText(json, ['ozet', 'özet', 'summary']);
   const emotionalTheme = pickText(json, ['duygusalTema', 'emotionalTheme', 'duygu']);
   const interpretation = pickText(json, ['yorum', 'interpretation']);
@@ -36,7 +36,7 @@ export function parseDreamData(raw: string): DreamData {
     dailyLifeReflection === null ||
     !conclusion
   ) {
-    fail(ErrorCode.invalidResponse);
+    fail(ErrorCode.invalidResponse, 200, { stage: 'dream_schema' });
   }
   return {
     summary,

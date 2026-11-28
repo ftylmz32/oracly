@@ -7,7 +7,9 @@ import {
 } from './dream-premium-quality.js';
 import { evaluateDreamQuality, type DreamQualityFailure } from './dream-quality.js';
 import { groundDreamSymbols, leakedSymbol } from './dream-symbol-grounding.js';
-import type { DreamData } from './parse-provider.js';
+import { ProxyError } from '../errors.js';
+import { dreamOutputFields, dreamOutputViolation } from './dream-safety.js';
+import { parseDreamData, type DreamData } from './parse-provider.js';
 
 export type DreamAcceptanceInput = DreamPremiumInput & {
   history?: DreamHistoryItem[];
@@ -46,4 +48,27 @@ export function dreamAcceptanceFailure(
   input: DreamAcceptanceInput,
 ): DreamAcceptanceFailure | null {
   return acceptDreamData(data, input).failure;
+}
+
+export type DreamWriterJudgement =
+  | { data: DreamData; stage: null; resample: false }
+  | { data: null; stage: string; resample: boolean };
+
+/** Parse, output safety, then acceptance. Only a quality miss may be resampled. */
+export function judgeDreamWriterOutput(raw: string, input: DreamAcceptanceInput): DreamWriterJudgement {
+  let data: DreamData;
+  try {
+    data = parseDreamData(raw);
+  } catch (error) {
+    const stage = error instanceof ProxyError && typeof error.details?.stage === 'string'
+      ? error.details.stage
+      : 'dream_schema';
+    return { data: null, stage, resample: false };
+  }
+  if (dreamOutputViolation(dreamOutputFields(data)) !== null) {
+    return { data: null, stage: 'dream_output_safety', resample: false };
+  }
+  const accepted = acceptDreamData(data, input);
+  if (!accepted.data) return { data: null, stage: accepted.failure, resample: true };
+  return { data: accepted.data, stage: null, resample: false };
 }

@@ -78,14 +78,15 @@ workflows:
 
       - name: Create production dart-defines
         script: |
-          # Connect: Distribution 1.0, TestFlight 1.0.0, highest build 11, candidate 12.
+          # Connect: Distribution 1.0, TestFlight 1.0.0. Build 12 is the tested binary. Candidate 13.
           ORACLY_IOS_BUILD_NAME=1.0.0
-          ORACLY_IOS_BUILD_NUMBER=12
+          ORACLY_IOS_BUILD_NUMBER=13
           mkdir -p tool
           cat > tool/dart_defines.production.json <<EOF
           {
             "APP_ENV": "production",
             "ORACLY_COFFEE_V3_ENABLED": "true",
+            "API_BASE_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app",
             "ORACLY_AI_PROXY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete",
             "ORACLY_BILLING_VERIFY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify",
             "ORACLY_AI_MODEL": "gpt-4o",
@@ -122,6 +123,7 @@ workflows:
 
           data = json.loads(path.read_text(encoding="utf-8"))
           app_env = data.get("APP_ENV")
+          api_base = data.get("API_BASE_URL")
           ai = data.get("ORACLY_AI_PROXY_URL")
           billing = data.get("ORACLY_BILLING_VERIFY_URL")
 
@@ -134,8 +136,8 @@ workflows:
           ):
               if data.get(key) != "true":
                   raise SystemExit(f"{key} must be true on the iOS release candidate")
-          if not isinstance(ai, str) or not isinstance(billing, str):
-              raise SystemExit("AI/billing URLs must be strings")
+          if not isinstance(api_base, str) or not isinstance(ai, str) or not isinstance(billing, str):
+              raise SystemExit("API/AI/billing URLs must be strings")
 
           banned_substrings = (
               "REPLACE_WITH",
@@ -179,7 +181,10 @@ workflows:
               if is_private_or_lan(host):
                   raise SystemExit(f"{label} must not use localhost/LAN host {host!r}")
               path = parsed.path.rstrip("/")
-              if not path.endswith(suffix):
+              if suffix == "":
+                  if path or parsed.query or parsed.fragment:
+                      raise SystemExit(f"{label} must be an origin, got {parsed.path!r}")
+              elif not path.endswith(suffix):
                   raise SystemExit(
                       f"{label} must end with {suffix}, got path {parsed.path!r}"
                   )
@@ -188,10 +193,15 @@ workflows:
           validate_https(
               billing, suffix="/v1/billing/verify", label="ORACLY_BILLING_VERIFY_URL"
           )
+          validate_https(api_base, suffix="", label="API_BASE_URL")
 
-          # One permanent production tag. QA, staging, and every other tag fail.
+          # One permanent production tag. QA, staging, the stable Android
+          # host, and every other tag fail. Fortune, ritual, history, and
+          # sync follow API_BASE_URL; it must be the same host as billing.
           ios_release_host = "ios---oracly-api-uya7zqzwra-ew.a.run.app"
+          stable_host = "oracly-api-uya7zqzwra-ew.a.run.app"
           for label, url in (
+              ("API_BASE_URL", api_base),
               ("ORACLY_AI_PROXY_URL", ai),
               ("ORACLY_BILLING_VERIFY_URL", billing),
           ):
@@ -202,7 +212,7 @@ workflows:
                   raise SystemExit(
                       f"{label} tag host must be {ios_release_host}, not {host!r}"
                   )
-              if host != ios_release_host:
+              if host == stable_host or host != ios_release_host:
                   raise SystemExit(
                       f"{label} must use the permanent iOS release tag {ios_release_host}"
                   )
@@ -215,6 +225,7 @@ workflows:
 
           print("Production dart-defines validated")
           print(f"APP_ENV={app_env}")
+          print(f"API_BASE_URL={api_base}")
           print(f"ORACLY_AI_PROXY_URL={ai}")
           print(f"ORACLY_BILLING_VERIFY_URL={billing}")
           PY
@@ -224,7 +235,7 @@ workflows:
           flutter build ipa --release \
             --dart-define-from-file=tool/dart_defines.production.json \
             --build-name=1.0.0 \
-            --build-number=12 \
+            --build-number=13 \
             --export-options-plist=/Users/builder/export_options.plist
           rm -rf /tmp/oracly-ipa
           mkdir -p /tmp/oracly-ipa

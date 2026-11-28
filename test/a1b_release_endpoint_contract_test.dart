@@ -71,6 +71,7 @@ void main() {
       const iosHost = 'ios---oracly-api-uya7zqzwra-ew.a.run.app';
       expect(yaml, contains('https://$iosHost/v1/ai/complete'));
       expect(yaml, contains('https://$iosHost/v1/billing/verify'));
+      expect(yaml, contains('"API_BASE_URL": "https://$iosHost"'));
       final defineBlock = yaml.split('Create production dart-defines').last;
       final urlLines = defineBlock
           .split('\n')

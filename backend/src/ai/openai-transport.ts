@@ -161,14 +161,20 @@ export class OpenAiTransport {
         throw await mapHttpFailure(response);
       }
       const body = (await response.json()) as {
-        choices?: Array<{ message?: { content?: unknown } }>;
+        choices?: Array<{
+          finish_reason?: unknown;
+          message?: { content?: unknown };
+        }>;
         usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
       };
       const content = extractMessageContent(
         body.choices?.[0]?.message?.content,
       );
       if (!content) {
-        throw new ProxyError(ErrorCode.invalidResponse);
+        const reason = body.choices?.[0]?.finish_reason;
+        throw new ProxyError(ErrorCode.invalidResponse, 200, {
+          stage: reason === 'length' ? 'provider_truncated' : 'empty_provider_content',
+        });
       }
       if (this.spend) {
         await this.spend.settle({

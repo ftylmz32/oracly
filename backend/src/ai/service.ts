@@ -8,14 +8,12 @@ import { OpenAiTransport } from './openai-transport.js';
 import { ReadingOperationError } from '../reading/operation-service.js';
 import type { ReadingStagedImageService } from '../reading/operation-staged-image-service.js';
 import { lunaIdentityViolation } from './chat-style.js';
-import { extractChatText, parseDreamData } from './parse-provider.js';
-import { acceptDreamData } from './dream-acceptance.js';
-import { buildDreamCompleteOptions } from './dream-writer-model.js';
+import { extractChatText } from './parse-provider.js';
+import { judgeDreamWriterOutput } from './dream-acceptance.js';
+import { buildDreamCompleteOptions, DREAM_QUALITY_RESAMPLES } from './dream-writer-model.js';
 import type { DreamHistoryItem } from './dream-history.js';
 import {
   assertDreamInputSafe,
-  dreamOutputFields,
-  dreamOutputViolation,
   isSensitiveDreamMemory,
 } from './dream-safety.js';
 import { sanitizeText, stringList } from './sanitize.js';
@@ -228,27 +226,28 @@ export class AiProxyService {
       ? { ...request.payload, memorySummary: undefined }
       : request.payload;
     // Phase 4C.3: server-owned writer; the client model hint is never used.
-    const raw = await this.transport.complete(
-      buildDreamCompleteOptions(this.config, dreamMessages(payload, request.language)),
+    // One HTTP request, one user allowance. A quality miss may take one
+    // identical completion; safety and schema never do.
+    const options = buildDreamCompleteOptions(
+      this.config,
+      dreamMessages(payload, request.language),
     );
-    const data = parseDreamData(raw);
-    // Unsafe prose fails closed: no success body, no retry, no second call.
-    if (dreamOutputViolation(dreamOutputFields(data)) !== null) {
-      fail(ErrorCode.invalidResponse, 200, { stage: 'dream_output_safety' });
-    }
-    // Raw symbols were judged by output safety above; only the sanitized
-    // body (ungrounded provider symbols removed) is ever returned.
-    const accepted = acceptDreamData(data, {
+    const input = {
       narrative: sanitizeText(request.payload.narrative),
       symbols: stringList(request.payload.symbols),
       emotions: stringList(request.payload.emotions),
       language: request.language,
       history: request.payload.history as DreamHistoryItem[] | undefined,
-      // The filtered value: a sensitive memory was already dropped above.
       memorySummary: sanitizeText(payload.memorySummary, 220) || undefined,
-    });
-    if (!accepted.data) fail(ErrorCode.invalidResponse);
-    return accepted.data;
+    };
+    let stage = 'dream_schema';
+    for (let attempt = 0; attempt <= DREAM_QUALITY_RESAMPLES; attempt += 1) {
+      const judged = judgeDreamWriterOutput(await this.transport.complete(options), input);
+      if (judged.data) return judged.data;
+      stage = judged.stage;
+      if (!judged.resample) break;
+    }
+    fail(ErrorCode.invalidResponse, 200, { stage });
   }
 
   private async coffee(

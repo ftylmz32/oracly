@@ -23,6 +23,12 @@ export const FROZEN_DREAM_REASONING_EFFORT = 'medium';
  * so an uncapped reservation does not fit the provisional $5 UTC-day guard.
  */
 export const DREAM_OUTPUT_TOKEN_CEILING = 4_000;
+/**
+ * One extra completion after a quality rejection. The second request is the
+ * same writer body: no repair prompt, no loosened gate. Safety and schema
+ * failures never use it.
+ */
+export const DREAM_QUALITY_RESAMPLES = 1;
 
 /** Locked envs: exact frozen writer + reasoning, or no_configuration. */
 export function assertFrozenDreamWriter(config: AppConfig): void {

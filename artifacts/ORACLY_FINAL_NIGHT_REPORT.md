@@ -2943,3 +2943,55 @@ Codemagic: NOT STARTED. CLI ve API belirteci yok. Build 12 App Store Connect’t
 
 Kalan: GitHub kimliğiyle push. Firebase Hosting oturumuyla gizlilik sayfası. Build 12’nin boş olduğu doğrulandıktan sonra `ios-release`. Sonra TestFlight’ta sandbox satın alma, bir ödüllü reklam ve UMP formu. Altı reklam kotası bu doğrulamadan sonra yalnız sunucu ayarıyla açılır.
 
+## Erişim kurtarma — 27 Kasım 2026, 15:58
+
+Backend yeniden deploy edilmedi. `oracly-api-00158-nos` etiketi `ios` olarak duruyor. `oracly-api-00153-now` yüzde 100.
+
+Gizlilik yayını: PASS. Önceki 403, yetki eksikliği değildi. `ftylmz32@gmail.com` projede owner. Hosting API açıktı. Kota projesi `oracly-7f613` verilince canlı kanal okundu. Kaynak sürüm `e77b92e091b30b85` klonlandı. Yeni sürüm `97c401d1ea47af3a` finalize edildi. Canlı release `1795784286264000`. URL aynı: `https://oracly-7f613.web.app/privacy-policy/`. Doğrulama: HTTP 200, ETag yüklenen dosyayla aynı, Last-Modified 27 Kasım 2026 12:58 UTC, sayfada yürürlük tarihi, OpenAI, AdMob ve `destek@oracly.app` var. Firebase CLI oturumu hâlâ yok. Yeni anahtar oluşturulmadı.
+
+GitHub push: BEKLİYOR. Git Credential Manager’da GitHub hesabı yok. Windows kimlik deposunda GitHub kaydı yok. `~/.git-credentials` yok. GitHub CLI kurulu değil. Etkileşimli giriş açılmadı. Gereken tek giriş: `https://github.com/ftylmz32/oracly` deposuna yazabilen mevcut GitHub hesabının Git Credential Manager oturumu. Dal adı `integrate/single-source-20261125`. Uzakta olmaması beklenen durum. Force push yok.
+
+Codemagic: NOT STARTED. Bu makinede CLI, hesap klasörü ve ortam belirteci yok. Yeni belirteç oluşturulmadı. Push tamamlanmadığı ve Build 12 App Store Connect’te doğrulanmadığı için derleme başlatılmadı. IPA yok. İmza arşivi kontrol edilmedi. TestFlight ve App Store gönderimi kapalı.
+
+Yerel uç: `e223d76862f0fb77b089b38360454fd85b652a91`. Bu rapor satırı o commit’ten sonra yazıldı.
+
+## Build 12 fal adresi — 28 Kasım 2026, 01:40
+
+Kesin neden değişmedi. Üç fal doğrulaması `oracly-api-00158-nos` yerine `oracly-api-00153-now` adresine gitti ve `unknown_product` döndü. Hak yazılmadı. StoreKit, reddedilen doğrulamadan önce kapatılmadı.
+
+Yerel düzeltme, deploy yok, IPA yok. iOS yayın tanımına `API_BASE_URL` eklendi: `https://ios---oracly-api-uya7zqzwra-ew.a.run.app`. Bu, faturalama ve yapay zeka ile aynı kalıcı etiket. `resolveOraclyApiBase` iOS production’da faturalama adresi bu etiketse fal, ritüel kotası, okuma geçmişi ve eşitlemeyi o kökene alır. Kararlı production adresi Android’de durur. `tool/dart_defines.release_26112501.json` değişmedi. Android trafiği değişmedi.
+
+Aynı kararlı adrese düşen diğer canlı istemciler: `fortune-packs/verify`, `access`, `account-tag`, `recover`, `ritual-quota`, `ritual-quota/rewarded/attempt`, `ritual-quota/rewarded/complete`, `readings`, `sync/push`. Premium doğrulama, Premium hesap etiketi, Review Access, Deep Tarot, AI izin ve okuma işlemi zaten etiketli adresteydi. Onlara ikinci bir adres verilmedi.
+
+Doğrulayıcı derlemeden önce şunları reddeder: `API_BASE_URL` eksik veya yol taşıyor, üç adres farklı host, kararlı production hostu, QA, staging, başka bir etiket. Android tanımları bu doğrulayıcıdan geçmez.
+
+Bekleyen Sandbox işlemi: reddedilen yanıtta `finishTransaction` çağrılmaz. Doğru adreste ilk doğrulama üç hakkı bir kez yazar ve `storeFinish` pending kalır. Ancak ondan sonra StoreKit kapanır. İkinci sunum `replayed` olur, ikinci üç hak yazılmaz. Test: 11 geçti. `flutter analyze` bu dosyalarda temiz. Sunucu defteri ve satın alma kaydı değiştirilmedi. Bu TestFlight kurulumunun kendisi hâlâ eski adrese gider. Yeni IPA, kalan cihaz testleri bitene kadar üretilmedi.
+
+## Build 13 rüya — 28 Kasım 2026, 10:20
+
+Build 12 iPhone oturumu, 27 Kasım 2026 22:34:49 ve 22:35:05 UTC. İki `dream_analysis` çağrısı `oracly-api-00158-nos` üzerinde. Süre 10110 ms ve 12252 ms. İkisi de `invalid_response`, `parsedOk` false, tanı alanı yok. Güvenlik kapısı `dream_output_safety` yazmadığı için bu değil. Kota, izin ve adres değil: aynı revizyonda aynı oturumda sohbet, Luna, astroloji, tarot ve yıldızname `ai_complete` 200. Yazar ayarı `gpt-6-astra`, gerekçe `medium`, zaman aşımı 45 sn. Çağrı süresinde bitti. Fal adresi düzeltmesi bu yolu kullanmıyor; rüya yapay zeka vekilinde kalıyor.
+
+Kaynak, kabul veya şema reddini `invalid_response` olarak yutuyor ve kapı adını loglamıyordu. Canlı kayıt bu yüzden hangi kapının düştüğünü taşımıyor. Prompt, kalite eşiği ve tasarım değiştirilmedi. Red artık mevcut `diagnosticStage` alanına kapı adını yazar: `dream_schema`, kabul kapısının kendi kodu, `empty_provider_content` veya `provider_truncated`. Metin loglanmaz.
+
+Yerel aday numarası 13. Codemagic başlatılmadı. App Store Connect’te 13’ün boş olduğu bakılmadı. Deploy ve push yok.
+
+Build 13 GO / NO-GO: NO-GO. Endpoint düzeltmesi adayda duruyor. Rüya okuması bu kayıtla düzelmiş sayılmaz; aynı kapı bir sonraki gerçek rüyada yine reddedebilir. Kapı adı ancak yeni bir çağrıda görünür. IPA üretilmedi.
+
+## Rüya sözleşme karşılaştırması — 28 Kasım 2026, 10:45
+
+4C.2a dondurulmuş 27 canlı çıktı, bugünkü ayrıştırıcı ve kabul kapılarından yeniden geçti. 17 test geçti. Astra’nın o korpusta PASS olan yanıtları hâlâ PASS. Kaybolmuş bir kapı kalibrasyonu yok. Güvenlik reddi canlı kayıtta `dream_output_safety` yazmadığı için elendi. Fal adresi bu yolu kullanmıyor.
+
+Kalan belirsizlik tek: o iki iPhone gövdesi boş muydu, şema mı kırıldı, yoksa bir kabul kapısı mı düştü. Kayıt bunu ayırmıyor. Prompt, kalite eşiği ve tasarım değiştirilmedi. Tanı alanı hata çözümü değildir.
+
+Tek sentetik çağrı çalıştı: `tr-domain-work`, production yazarı. `finishReason=stop`, `contentChars=1009`, `promptTokens=1894`, `completionTokens=298`, `reasoningTokens=0`. Sonuç `invalid_response`, `diagnosticStage=emotion_contradiction`. Kesik gövde, boş gövde ve şema değil. İki gerçek iPhone hatasının kapı adı hâlâ bilinmiyor.
+
+Sentetik gövdenin cümleleri saklanmadı; yalnızca kapı adı duruyor. Kapı, anlatının tek yönde söylediği bir duyguyu yanıt ters çevirirse düşer. Bu anlatı gerginliği olumlar, olumsuzlamaz. Bilinen yanlış pozitif, olumsuzlamayı olumlama sanmaktı. Bu kayıt o kalıba uymuyor. Eşik gevşetilmedi.
+
+Kalite reddinde aynı yazar gövdesiyle en fazla bir ek tamamlama var. Güvenlik ve şema ikinci çağrı açmaz. Geçmeyen metin dönmez. Hak, zaman aşımı ve idempotency aynı istekte kalır. Sahte sağlayıcı: ilk red ikinci geçer, ikisi de red, güvenlik tek çağrı. 7 test geçti. Canlı kabul için yeni çağrı yok. Sonraki gerçek kabul, tek kullanıcı isteği ve en fazla iki model çağrısıdır.
+
+## Build 13 canlı kabul — 28 Kasım 2026, 11:10
+
+Onaylanan tek `tr-domain-work` isteği düzeltilmiş yeniden deneme yoluyla gitti. `outcome=pass`, `stage=none`, `finishReason=stop`. Süre 9101 ms. Model çağrısı 1. İkinci tamamlama gerekmedi; ilk gövde bütün kabul kapılarından geçti. Kota, fal defteri ve hak yolu bu çağrıda yok: servis doğrudan yazarı çağırdı, harcama koruması bağlı değildi. İkinci hak tahakkuku oluşmadı. Prompt ve eşikler duruyor. İki iPhone hatasının kapı adı hâlâ bilinmiyor.
+
+Build 13 GO / NO-GO: GO. Fal adresi ve rüya yeniden denemesi yerel adayda. Deploy, push ve Codemagic yok. IPA üretilmedi.
+
