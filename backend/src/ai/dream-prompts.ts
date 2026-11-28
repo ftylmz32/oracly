@@ -56,7 +56,7 @@ const TR: DreamPromptCopy = {
   lead:
     'Bu rüyayı alan kurallarına göre yorumla. ' +
     'JSON: summary (rüyanın ihtiyacı kadar kısa ve doğal), symbols (metindeki öbekler; boş olabilir), emotionalTheme (belirtilen duygular), ' +
-    'interpretation (ayrıntılar arasındaki ilişki), dailyLifeReflection (yalnız gerçek bağlam destekliyorsa), conclusion (doğal bir kapanış; soru olmak zorunda değil).',
+    'interpretation (ayrıntılar arasındaki ilişki), dailyLifeReflection (yalnız gerçek bağlam destekliyorsa), conclusion (anlatılan imgenin adını taşıyan kapanış; soru yoksa düz cümle, varsa tam bir tane ve ne, nasıl, hangi, nerede, kim veya neden ile).',
   symbols: 'Gözlenen semboller',
   emotions: 'Belirtilen duygular',
   memory:
@@ -87,7 +87,7 @@ const EN: DreamPromptCopy = {
   lead:
     'Read this dream by the field rules. ' +
     'JSON: summary (as concise as this dream naturally needs), symbols (exact phrases from the text; may be empty), emotionalTheme (stated feelings), ' +
-    'interpretation (details in relation), dailyLifeReflection (only when supported by real context), conclusion (a natural close; it need not be a question).',
+    'interpretation (details in relation), dailyLifeReflection (only when supported by real context), conclusion (a close that names a concrete image from the dream; a plain sentence when there is no question, otherwise exactly one using what, how, which, where, who or why).',
   symbols: 'Observed symbols',
   emotions: 'Stated feelings',
   memory:
@@ -118,7 +118,7 @@ const RU: DreamPromptCopy = {
   lead:
     'Истолкуй этот сон по правилам полей. ' +
     'JSON: summary (кратко и естественно для этого сна), symbols (точные словосочетания из текста; может быть пустым), emotionalTheme (названные чувства), ' +
-    'interpretation (детали во взаимосвязи), dailyLifeReflection (только если это поддерживает реальный контекст), conclusion (естественное завершение; вопрос не обязателен).',
+    'interpretation (детали во взаимосвязи), dailyLifeReflection (только если это поддерживает реальный контекст), conclusion (завершение, называющее рассказанный образ; без вопроса — обычная фраза, с вопросом — ровно один, со словом что, как, какой, где, кто или почему).',
   symbols: 'Замеченные символы',
   emotions: 'Названные чувства',
   memory:

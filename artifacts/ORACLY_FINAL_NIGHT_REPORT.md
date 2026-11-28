@@ -2995,3 +2995,19 @@ Onaylanan tek `tr-domain-work` isteği düzeltilmiş yeniden deneme yoluyla gitt
 
 Build 13 GO / NO-GO: GO. Fal adresi ve rüya yeniden denemesi yerel adayda. Deploy, push ve Codemagic yok. IPA üretilmedi.
 
+## Build 13 yayın — 28 Kasım 2026, 11:20
+
+iOS backend: PASS. Cloud Build `4b41e127-2784-4ca0-beda-9902ac3629e7`. İmaj `ios-a0f6991dd404`. Revision `oracly-api-00159-giq`. Etiket `ios`. Trafik 0. `oracly-api-00153-now` yüzde 100. `/health` 200, `/ready` 200. Üç Apple fal kimliği ve `ORACLY_FORTUNE_PACKS_LISTED=true` duruyor. `ORACLY_FREE_READING_REWARD_ADS=0`. `AI_APP_CHECK_BYPASS=false`. `OPENAI_DREAM_MODEL=gpt-6-astra`. İzinsiz AI izin etikette 401, kararlı adreste 404. İmzasız SSV 400. İzinsiz katalog 401. Review Access kapısı PASS. Geri dönüş gerekmedi. Geri dönüş komutu: `gcloud run services update-traffic oracly-api --project oracly-7f613 --region europe-west1 --update-tags ios=oracly-api-00158-nos`.
+
+GitHub: PASS. `integrate/single-source-20261125` uzak ucu `a0f6991dd4048084f6f1f7bf7225bddb9e63f061`. Force push yok.
+
+iOS ağ istemcileri kaynakta doğrulandı. Fal, ritüel kotası, okuma ve eşitleme `resolveOraclyApiBase` üzerinden gider. Yayın tanımları `API_BASE_URL`, yapay zeka vekili ve fatura adresini `ios` etiketine kilitler. Doğrulayıcı kararlı kökü reddeder. Cihazda bu derleme henüz yok.
+
+Codemagic: başlatılmadı. Yerelde CLI ve API anahtarı yok. Workflow `ios-release`, sürüm `1.0.0`, build `13`, bundle `app.oracly`. `submit_to_testflight` ve `submit_to_app_store` kapalı. App Store Connect’te 13’ün boş olduğu bakılmadı. IPA yok. TestFlight’a ulaşmadı. Gizlilik sayfası yeniden yayınlanmadı. Android derlenmedi.
+
+## Rüya prompt sözleşmesi — 29 Kasım 2026, 01:25
+
+29 Kasım 01:17 Türkiye saati, `oracly-api-00159-giq`. Tek istek, `invalid_response`, `diagnosticStage=weak_conclusion`, süre 25253 ms. İkinci model çağrısı çalıştı; log yalnızca son kapıyı tutuyor. İstemci zaman aşımı yok. Soru işaretsiz, anlatılan imgeyi taşıyan düz kapanış mevcut kapıdan geçiyor. `mı/mi` sorusu hâlâ `weak_conclusion`.
+
+Türkçe, İngilizce ve Rusça sonuç cümlesi imgeyi ve tek açık soruyu söylüyor. Düz kapanış duruyor. Duygu cümlesi olumlanan duyguyu ters çevirmeyi yasaklıyor. Sonuç, nesne tekrarı yasağının dışında. Eşik, güvenlik, şema ve yeniden deneme değişmedi. 27 canlı çıktının yeniden sınıflaması 17 testle aynı kaldı. Korpus ve sözleşme testleri dahil 202 test geçti. Ücretli çağrı yok. Bu kaynak henüz revision’da değil. Canlı backend güncellemesi ayrıca onay ister.
+
