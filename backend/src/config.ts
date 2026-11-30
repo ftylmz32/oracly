@@ -2,10 +2,17 @@ import {
   loadGooglePlayCredentials,
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
-import { iosReleaseWorkerProblem } from './reading/ios-release-worker.js';
+import {
+  iosReleaseWorkerProblem,
+  STABLE_SERVICE_ORIGIN,
+} from './reading/ios-release-worker.js';
 import {
   PLAY_QA_DATABASE_ID,
   PLAY_QA_SERVICE,
+  PLAY_QA_RUNTIME_ACCOUNT,
+  PLAY_QA_STAGING_BUCKET,
+  PLAY_QA_TASK_QUEUE,
+  PRODUCTION_DETERMINISTIC_HOST,
   readingBillingQaActive,
 } from './reading/reading-billing-qa.js';
 import type { IosFortuneRule } from './reading/fortune-cohort.js';
@@ -651,6 +658,28 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serviceAccount: config.readingTaskServiceAccount,
   });
   if (iosProblem) throw new Error(`ios_release_worker:${iosProblem}`);
+  const isolationProblem = playQaIsolationProblem({
+    serviceName: nonEmpty(env.K_SERVICE),
+    stagingBucket: config.readingStagingBucket,
+    taskQueue: config.readingTaskQueue,
+    taskUrls: [
+      config.readingTaskTargetUrl,
+      config.readingTaskAudience,
+      config.readingTaskPinnedTargetUrl,
+      config.readingTaskPinnedAudience,
+      config.playRtdnAudience,
+    ],
+    taskServiceAccount: config.readingTaskServiceAccount,
+    // The setting itself is refused: an unreadable path or a malformed key
+    // still names a credential that a library could pick up.
+    playCredentials: config.googlePlayCredentials != null
+      || nonEmpty(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) != null
+      || nonEmpty(env.GOOGLE_APPLICATION_CREDENTIALS) != null,
+    playUseAdc: config.googlePlayUseAdc,
+    applePrivateKey: config.applePrivateKey != null,
+    billingQa: config.readingBillingQa,
+  });
+  if (isolationProblem) throw new Error(`play_qa_isolation:${isolationProblem}`);
   return config;
 }
 
@@ -769,6 +798,52 @@ export function firestoreDatabaseProblem(input: {
   const databaseId = nonEmpty(input.rawDatabaseId);
   if (databaseId === null) return 'missing';
   return databaseId === PLAY_QA_DATABASE_ID ? null : 'qa_mismatch';
+}
+
+/** Both Cloud Run hosts of the production service (stable and deterministic). */
+const PRODUCTION_API_HOSTS = [new URL(STABLE_SERVICE_ORIGIN).hostname, PRODUCTION_DETERMINISTIC_HOST];
+
+function productionApiHost(url: string | null): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
+    return PRODUCTION_API_HOSTS.some((p) => host === p || host.endsWith(`---${p}`));
+  } catch {
+    // Not a URL (no scheme, stray text): refuse if it still names a host.
+    const text = url.toLowerCase();
+    return PRODUCTION_API_HOSTS.some((p) => text.includes(p));
+  }
+}
+
+/**
+ * The Play QA service must not reach production storage, tasks or stores.
+ * A set bucket, queue or task account must be QA's own; a task, audience or
+ * RTDN URL may not name a production API host (stable, deterministic or
+ * tagged; a custom domain is not known here); a Play JSON key or an Apple private key could settle a
+ * real purchase, and ADC is the license-test path only with billing QA.
+ * Unset values keep today's behavior (the feature stays off). Other services
+ * are untouched. The result never carries the configured value.
+ */
+export function playQaIsolationProblem(input: {
+  serviceName: string | null;
+  stagingBucket: string | null;
+  taskQueue: string | null;
+  taskUrls: ReadonlyArray<string | null>;
+  taskServiceAccount: string | null;
+  playCredentials: boolean;
+  playUseAdc: boolean;
+  applePrivateKey: boolean;
+  billingQa: boolean;
+}): 'storage' | 'task_queue' | 'task_target' | 'task_account' | 'store_credentials' | null {
+  if (input.serviceName !== PLAY_QA_SERVICE) return null;
+  if (input.stagingBucket != null && input.stagingBucket !== PLAY_QA_STAGING_BUCKET) return 'storage';
+  if (input.taskQueue != null && input.taskQueue !== PLAY_QA_TASK_QUEUE) return 'task_queue';
+  if (input.taskUrls.some(productionApiHost)) return 'task_target';
+  if (input.taskServiceAccount != null
+    && input.taskServiceAccount.toLowerCase() !== PLAY_QA_RUNTIME_ACCOUNT) return 'task_account';
+  if (input.playCredentials || input.applePrivateKey) return 'store_credentials';
+  if (input.playUseAdc && !input.billingQa) return 'store_credentials';
+  return null;
 }
 
 function nonEmpty(value: string | undefined): string | null {
