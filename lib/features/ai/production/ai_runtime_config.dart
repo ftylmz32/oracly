@@ -7,6 +7,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../../../core/config/app_environment.dart';
 import '../../../core/config/oracly_runtime_config.dart';
 import '../../../core/config/oracly_runtime_keys.dart';
+import '../../../core/config/play_qa_endpoint.dart';
 import '../../../core/config/release_endpoint_policy.dart';
 import '../../../core/security/api_key_provider.dart';
 import 'ai_proxy_url_policy.dart';
@@ -44,11 +45,24 @@ class AiRuntimeConfig {
 
   bool get _releaseLocked => kReleaseMode || simulateReleaseBuild;
 
-  String? get resolvedProxyUrl => AiProxyUrlPolicy.sanitize(
-        raw: proxyUrl,
-        isDevelopment: environment.isDevelopment,
-        releaseLocked: _releaseLocked,
-      );
+  String? get resolvedProxyUrl =>
+      _sanitizeProxy(proxyUrl, environment, _releaseLocked);
+
+  /// QA uses the Play QA policy (fail-closed, no production fallback);
+  /// every other environment keeps the shared release policy.
+  static String? _sanitizeProxy(
+    String? raw,
+    AppEnvironment environment,
+    bool releaseLocked,
+  ) {
+    // accepted() also rejects loopback / LAN hosts.
+    if (environment.isPlayQa) return PlayQaEndpoint.accepted(raw);
+    return AiProxyUrlPolicy.sanitize(
+      raw: raw,
+      isDevelopment: environment.isDevelopment,
+      releaseLocked: releaseLocked,
+    );
+  }
 
   bool get usesProxy => (resolvedProxyUrl ?? '').isNotEmpty;
 
@@ -66,11 +80,12 @@ class AiRuntimeConfig {
   bool get allowsLocalFallback =>
       !isConfigured && environment.isDevelopment && !_releaseLocked;
 
-  String get safeEnvironmentLabel => environment.isStaging
-      ? 'INTERNAL'
-      : environment.isProduction
-          ? 'PRODUCTION'
-          : 'LOCAL';
+  String get safeEnvironmentLabel => switch (environment) {
+        AppEnvironment.staging => 'INTERNAL',
+        AppEnvironment.production => 'PRODUCTION',
+        AppEnvironment.qa => 'QA',
+        AppEnvironment.development => 'LOCAL',
+      };
 
   String get safeHostLabel {
     final raw = resolvedProxyUrl;
@@ -163,11 +178,7 @@ class AiRuntimeConfig {
     }
     return AiRuntimeConfig(
       environment: environment,
-      proxyUrl: AiProxyUrlPolicy.sanitize(
-        raw: proxyUrl,
-        isDevelopment: environment.isDevelopment,
-        releaseLocked: kReleaseMode,
-      ),
+      proxyUrl: _sanitizeProxy(proxyUrl, environment, kReleaseMode),
       openAiKey: key,
       model: runtime.aiModel ?? defaultModel,
       timeout: Duration(

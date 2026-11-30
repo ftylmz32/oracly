@@ -2,6 +2,7 @@
 library;
 
 import 'oracly_runtime_config.dart';
+import 'release_endpoint_policy.dart';
 
 abstract final class PlayQaEndpoint {
   PlayQaEndpoint._();
@@ -12,7 +13,8 @@ abstract final class PlayQaEndpoint {
   }
 
   static bool isProductionHost(String? host) {
-    final value = host?.trim().toLowerCase() ?? '';
+    final value =
+        host?.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '') ?? '';
     if (value.isEmpty) return false;
     final production = Uri.parse(OraclyRuntimeConfig.internalBackendBaseUrl).host;
     return value == production || value.endsWith('---$production');
@@ -25,8 +27,19 @@ abstract final class PlayQaEndpoint {
     if (uri == null || uri.scheme.toLowerCase() != 'https' || uri.host.isEmpty) {
       return null;
     }
+    // A trailing dot is an ambiguous spelling of a host: fail closed.
+    if (uri.host.trim().endsWith('.')) return null;
     if (isProductionHost(uri.host)) return null;
     if (uri.host.toLowerCase().endsWith('.local')) return null;
+    // Only a dotted public DNS name (or dotted IPv4, checked below):
+    // single-label and *.localdomain loopback names fail closed.
+    final host = uri.host.trim().toLowerCase();
+    if (!RegExp(r'^[a-z0-9-]+(\.[a-z0-9-]+)+$').hasMatch(host)) return null;
+    if (host == 'localdomain' || host.endsWith('.localdomain')) return null;
+    if (ReleaseEndpointPolicy.isLoopbackUrl(trimmed) ||
+        ReleaseEndpointPolicy.isPrivateOrLanUrl(trimmed)) {
+      return null;
+    }
     final lower = trimmed.toLowerCase();
     if (lower.contains('replace_with') ||
         lower.contains('placeholder') ||
