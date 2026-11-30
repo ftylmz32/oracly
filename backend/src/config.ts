@@ -9,6 +9,7 @@ import {
 import {
   PLAY_QA_DATABASE_ID,
   PLAY_QA_SERVICE,
+  parseQaNotificationAllowlist,
   PLAY_QA_RUNTIME_ACCOUNT,
   PLAY_QA_STAGING_BUCKET,
   PLAY_QA_TASK_QUEUE,
@@ -294,6 +295,10 @@ export type AppConfig = {
    * the QA Cloud Run service all match. Production keeps the spend gate.
    */
   readingBillingQa: boolean;
+  /** True only on the Play QA Cloud Run service (`K_SERVICE`), independent of the billing flag. */
+  playQaService: boolean;
+  /** QA push allowlist (verified identity keys). Empty: QA sends no push at all. */
+  qaNotificationAllowlist: ReadonlySet<string>;
   /**
    * Personal coffee/palm credits. Off unless ORACLY_PAID_READING_CREDITS
    * is exactly true. A locked environment does not force this on.
@@ -631,6 +636,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     readingCommerceEnabled: parseBool(env.ORACLY_READING_COMMERCE_ENABLED, false),
     readingTrialEnabled: parseBool(env.ORACLY_READING_TRIAL_ENABLED, false),
     readingBillingQa,
+    playQaService: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE,
+    qaNotificationAllowlist: parseQaNotificationAllowlist(env.ORACLY_QA_READING_TEST_USERS),
     paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
     paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),
     paidFortuneCallReserveUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_CALL_RESERVE_USD),

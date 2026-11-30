@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { GoogleAuth } from 'google-auth-library';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import type { AppConfig } from '../config.js';
+import { qaNotificationAllowed } from './reading-billing-qa.js';
 import type { ReadingCompletionNotifier } from './reading-processor.js';
 
 const TOKENS = 'readingNotificationTokens';
@@ -74,6 +75,14 @@ export class FirebaseReadingCompletionNotifier implements ReadingCompletionNotif
   }): Promise<void> {
     const project = this.config.firebaseProjectId;
     if (!project) return;
+    // QA shares the production Firebase project and FCM send rights cannot be
+    // scoped to tokens, so a QA backend calls FCM only for a verified identity
+    // on the QA allowlist (empty or invalid list: no send). This check runs
+    // before any token read. Production keeps today's behavior.
+    if ((this.config.playQaService || this.config.readingBillingQa)
+      && !qaNotificationAllowed(input.ownerUserId, this.config.qaNotificationAllowlist)) {
+      throw new QaNotificationNotAllowlisted();
+    }
     const token = await this.tokens.get(input.ownerUserId);
     if (!token) return;
     const title = input.readingType === 'coffee'
@@ -105,6 +114,17 @@ export class FirebaseReadingCompletionNotifier implements ReadingCompletionNotif
       if (isInvalidTokenError(error)) await this.tokens.unregister(input.ownerUserId, token);
       throw error;
     }
+  }
+}
+
+/**
+ * A QA push refused before any token read or FCM call. The processor logs
+ * only the error name (`notification_send_failed`); no identity or token.
+ */
+export class QaNotificationNotAllowlisted extends Error {
+  constructor() {
+    super('qa_notification_not_allowlisted');
+    this.name = 'QaNotificationNotAllowlisted';
   }
 }
 

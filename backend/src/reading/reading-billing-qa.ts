@@ -7,6 +7,28 @@ export const PLAY_QA_SERVICE = 'oracly-api-play-qa';
 /** QA's own reading staging bucket and task queue (live QA configuration, Q-36). */
 export const PLAY_QA_STAGING_BUCKET = 'oracly-7f613-reading-staging-qa-ew1';
 export const PLAY_QA_TASK_QUEUE = 'oracly-reading-qa';
+/** A verified Firebase subject's identity key (`auth/identity.ts`). */
+const VERIFIED_IDENTITY_KEY = /^sub:[0-9a-f]{24}$/;
+const QA_NOTIFICATION_ALLOWLIST_MAX = 50;
+
+/**
+ * QA notification allowlist from ORACLY_QA_READING_TEST_USERS (comma-separated
+ * verified identity keys). Blank, missing, oversized or any malformed entry
+ * yields an empty set, which lets nobody receive a QA push.
+ */
+export function parseQaNotificationAllowlist(raw: string | null | undefined): ReadonlySet<string> {
+  if (raw == null || raw.trim() === '') return new Set();
+  const entries = raw.split(',').map((item) => item.trim()).filter((item) => item.length > 0);
+  if (entries.length === 0 || entries.length > QA_NOTIFICATION_ALLOWLIST_MAX) return new Set();
+  if (!entries.every((item) => VERIFIED_IDENTITY_KEY.test(item))) return new Set();
+  return new Set(entries);
+}
+
+/** True only for a verified identity key that the QA allowlist names. */
+export function qaNotificationAllowed(ownerUserId: string, allowlist: ReadonlySet<string>): boolean {
+  return VERIFIED_IDENTITY_KEY.test(ownerUserId) && allowlist.has(ownerUserId);
+}
+
 export const PLAY_QA_RUNTIME_ACCOUNT = 'oracly-api-qa-runtime@oracly-7f613.iam.gserviceaccount.com';
 /** Deterministic Cloud Run host of the production service (project number 1075374196330). */
 export const PRODUCTION_DETERMINISTIC_HOST = 'oracly-api-1075374196330.europe-west1.run.app';
