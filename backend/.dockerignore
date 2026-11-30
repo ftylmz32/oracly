@@ -29,6 +29,10 @@ README.md
 *.md
 scripts/deploy-cloud-run.*
 scripts/local-container-verify.*
+# Device screen and preference dumps are never in the build context (SEC-XML-DUMPS, Q-14).
+_or_*.xml
+ui*.xml
+FlutterSharedPreferences.xml
 ../
 ../../
 art_masters

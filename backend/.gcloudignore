@@ -31,6 +31,10 @@ README.md
 scripts/deploy-cloud-run.*
 scripts/local-container-verify.*
 scripts/smoke-production.*
+# Device screen and preference dumps are never uploaded (SEC-XML-DUMPS, Q-14).
+_or_*.xml
+ui*.xml
+FlutterSharedPreferences.xml
 art_masters
 build
 .dart_tool
