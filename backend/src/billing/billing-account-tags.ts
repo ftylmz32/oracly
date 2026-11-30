@@ -4,6 +4,7 @@
  */
 import type { FirestoreLike } from './entitlement-repository.js';
 import { androidAccountTag } from './fortune-account-tag.js';
+import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
 
 export type BillingAccountTagRow = {
   tag: string;
@@ -62,6 +63,8 @@ export function createBillingAccountTagStore(firestore: FirestoreLike | null): B
     async set(id, row) {
       const ref = docs.doc(id);
       await firestore.runTransaction(async (tx) => {
+        // E-06 — a deleted account never gets its account tag back.
+        await assertNoDeletionBarrier(tx, firestore, row.identityKey);
         tx.set(ref, row);
       });
     },

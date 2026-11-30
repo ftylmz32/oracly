@@ -16,6 +16,7 @@ import { registerPremiumAckSweepRoute } from './premium-ack-sweep.js';
 import { billingResult } from '../billing/types.js';
 import { createBillingProviders, verifyPurchase } from '../billing/verify.js';
 import { androidAccountTag } from '../billing/fortune-account-tag.js';
+import { findAccountDeletedError } from '../account/deletion-barrier.js';
 import type { BillingAccountTagStore } from '../billing/billing-account-tags.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
@@ -246,12 +247,20 @@ export async function registerBillingRoutes(
       if (!accountTags || !tag || !identityKey) {
         return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       }
-      await accountTags.remember({
-        tag,
-        subject,
-        identityKey,
-        atMs: Date.now(),
-      });
+      try {
+        await accountTags.remember({
+          tag,
+          subject,
+          identityKey,
+          atMs: Date.now(),
+        });
+      } catch (error) {
+        // E-06 — deleted account: no tag row comes back (deletion barrier).
+        if (findAccountDeletedError(error)) {
+          return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+        }
+        throw error;
+      }
       return reply.code(200).send({ androidTag: tag });
     },
   );

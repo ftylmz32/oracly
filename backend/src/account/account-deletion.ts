@@ -64,6 +64,17 @@ export const IDENTITY_COLLECTIONS = [
  * `luna-speech-settle.ts`). The clips live under `speech-clips/<owner>/`. */
 export const SPEECH_COLLECTIONS = ['speechGrants', 'speechPreviewDay'] as const;
 
+/** Q-27 / E-06 — owner links added after the v12 sweep, reached by an exact
+ * owner-field query: the third-party AI consent record (document id = the
+ * identity key, field `ownerUid`) and the Play account tag (field
+ * `identityKey`; the row also holds the raw auth subject). Neither is a
+ * store-transaction record, so the retention rule in `owner-commerce-sweep.ts`
+ * does not apply; another account's rows never match the query. */
+export const OWNER_LINK_COLLECTIONS = [
+  { collection: 'aiConsentRecords', field: 'ownerUid' },
+  { collection: 'billingAccountTags', field: 'identityKey' },
+] as const;
+
 /** Production deletion is retry-safe: every delete is idempotent and the receipt
  * becomes `accepted` only after content cleanup and purchase-binding
  * anonymization finish. WAVE 3.2 — the SAME receipt document is first written
@@ -225,6 +236,7 @@ export class FirestoreAccountDeletionRepository implements AccountDeletionReposi
       ...DELETE_COLLECTIONS.map((collection) => ({ collection, field: 'ownerUserId' })),
       ...IDENTITY_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
       ...SPEECH_COLLECTIONS.map((collection) => ({ collection, field: 'identity' })),
+      ...OWNER_LINK_COLLECTIONS,
     ];
     for (const { collection, field } of sweeps) {
       const snapshot = await this.firestore.collection(collection)

@@ -22,6 +22,7 @@ export function consentAllowsTransfer(record: AiConsentRecord | null, ownerUid: 
 }
 
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
+import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
 
 export function createAiConsentRecords(firestore: FirestoreLike | null): AiConsentRecords {
   if (!firestore) return new MemoryAiConsentRecords();
@@ -35,6 +36,8 @@ export function createAiConsentRecords(firestore: FirestoreLike | null): AiConse
     async save(record) {
       const ref = docs.doc(record.ownerUid);
       await firestore.runTransaction(async (tx) => {
+        // E-06 — a deleted account never gets a consent row back.
+        await assertNoDeletionBarrier(tx, firestore, record.ownerUid);
         tx.set(ref, record);
       });
     },
