@@ -3,7 +3,11 @@ import {
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
 import { iosReleaseWorkerProblem } from './reading/ios-release-worker.js';
-import { readingBillingQaActive } from './reading/reading-billing-qa.js';
+import {
+  PLAY_QA_DATABASE_ID,
+  PLAY_QA_SERVICE,
+  readingBillingQaActive,
+} from './reading/reading-billing-qa.js';
 import type { IosFortuneRule } from './reading/fortune-cohort.js';
 
 export type AppEnv = 'development' | 'staging' | 'production';
@@ -420,6 +424,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
           false,
         );
   const firestoreDatabaseId = nonEmpty(env.FIRESTORE_DATABASE_ID) ?? '(default)';
+  const databaseProblem = firestoreDatabaseProblem({
+    serviceName: nonEmpty(env.K_SERVICE),
+    rawDatabaseId: env.FIRESTORE_DATABASE_ID,
+  });
+  if (databaseProblem) throw new Error(`firestore_database:${databaseProblem}`);
   const readingBillingQa = readingBillingQaActive({
     requested: parseBool(env.ORACLY_READING_BILLING_QA, false),
     firestoreDatabaseId,
@@ -744,6 +753,22 @@ function clampInt(
   const n = Number.parseInt(value ?? '', 10);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * The Play QA service must name its own database. Without this check a lost
+ * FIRESTORE_DATABASE_ID would fall back to the production `(default)`
+ * database. Other services keep today's behavior. The result never carries
+ * the configured value.
+ */
+export function firestoreDatabaseProblem(input: {
+  serviceName: string | null;
+  rawDatabaseId: string | undefined;
+}): 'missing' | 'qa_mismatch' | null {
+  if (input.serviceName !== PLAY_QA_SERVICE) return null;
+  const databaseId = nonEmpty(input.rawDatabaseId);
+  if (databaseId === null) return 'missing';
+  return databaseId === PLAY_QA_DATABASE_ID ? null : 'qa_mismatch';
 }
 
 function nonEmpty(value: string | undefined): string | null {
