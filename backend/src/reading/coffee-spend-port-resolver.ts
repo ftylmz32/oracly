@@ -240,9 +240,11 @@ export function createQaHeldReconcileWorker(
   if (!coffeeSpendAssemblyReady(inputs)) return null;
   if (!firestore || typeof firestore.runTransaction !== 'function') return null;
   const parts = assembleParts(inputs, firestore, clock);
+  const service = (process.env.K_SERVICE ?? '').trim();
   return createHeldReconcileWorker(firestore, clock, {
     ...parts.deps,
     candidates: firestoreHeldCandidateSource(firestore as FirestoreQueryStoreLike),
-    qaSchedulerBound: true,
+    qaSchedulerBound: service === 'oracly-api-play-qa' || service === '',
+    productionSchedulerBound: service === 'oracly-api',
   });
 }

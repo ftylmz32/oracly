@@ -9,6 +9,11 @@ import {
 } from '../src/config.js';
 import { createHeldReconcileWorker } from '../src/energy/orchestrator/spend-orchestrator.js';
 import { registerEnergyWalletRoutes } from '../src/routes/energy-wallet.js';
+import {
+  ENERGY_PENDING_CONSUME_PATH,
+  HELD_RECONCILE_PATH,
+  registerQaSchedulerWorkerRoutes,
+} from '../src/routes/qa-scheduler-workers.js';
 
 describe('REL-02B-1 / 1B production energy gates & in-flight safety', () => {
   it('keeps production energy default-off and blocks new spend', () => {
@@ -172,6 +177,58 @@ describe('REL-02B-1 / 1B production energy gates & in-flight safety', () => {
       else process.env.K_SERVICE = prevService;
       if (prevFlag === undefined) delete process.env.ORACLY_ENERGY_PRODUCTION_ENABLED;
       else process.env.ORACLY_ENERGY_PRODUCTION_ENABLED = prevFlag;
+    }
+  });
+
+  it('registers pending-consume and held-reconcile on oracly-api even when energy activation is OFF, enforcing OIDC auth', async () => {
+    const prevService = process.env.K_SERVICE;
+    try {
+      process.env.K_SERVICE = 'oracly-api';
+      const config = { ...loadConfig({ APP_ENV: 'production' }), playQaService: false, coffeeSpendOrchestratorEnabled: false };
+
+      // 1. Unauthorized OIDC → 401
+      const appUnauth = Fastify();
+      await registerQaSchedulerWorkerRoutes(
+        appUnauth,
+        config as never,
+        { firestore: null, packs: null, heldWorker: null },
+        async () => false,
+      );
+      const u1 = await appUnauth.inject({ method: 'POST', url: ENERGY_PENDING_CONSUME_PATH });
+      const u2 = await appUnauth.inject({ method: 'POST', url: HELD_RECONCILE_PATH });
+      assert.equal(u1.statusCode, 401);
+      assert.equal(u2.statusCode, 401);
+      await appUnauth.close();
+
+      // 2. Authorized OIDC on empty queue → 200
+      const appAuth = Fastify();
+      const emptyQuery = {
+        where: () => emptyQuery,
+        orderBy: () => emptyQuery,
+        startAfter: () => emptyQuery,
+        limit: () => emptyQuery,
+        get: async () => ({ docs: [] }),
+      };
+      await registerQaSchedulerWorkerRoutes(
+        appAuth,
+        config as never,
+        {
+          firestore: { collection: () => emptyQuery } as never,
+          packs: { retryPendingPlayConsume: async () => ({ status: 'done' }) } as never,
+          heldWorker: {
+            runBatch: async () => ({ scanned: 0, committed: 0, released: 0, stillHeld: 0, notHeld: 0, errors: 0, nextCursor: null }),
+          },
+        },
+        async () => true,
+      );
+      const a1 = await appAuth.inject({ method: 'POST', url: ENERGY_PENDING_CONSUME_PATH, payload: {} });
+      const a2 = await appAuth.inject({ method: 'POST', url: HELD_RECONCILE_PATH, payload: {} });
+      assert.equal(a1.statusCode, 200);
+      assert.equal(a2.statusCode, 200);
+      await appAuth.close();
+    } finally {
+      if (prevService === undefined) delete process.env.K_SERVICE;
+      else process.env.K_SERVICE = prevService;
     }
   });
 });
