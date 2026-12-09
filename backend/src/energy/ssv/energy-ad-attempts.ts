@@ -93,10 +93,27 @@ export type EnergyAdAttemptDoc = {
   acceptUntilMs: number;
   /** D-211: server time of the owner's start-ack (null: not started). */
   startedAtMs: number | null;
+  /** Server time of client-reported abort/load-failure (null/absent: active). */
+  cancelledAtMs?: number | null;
   consumedAtMs: number | null;
   /** Ledger lot the attempt funded (set together with `consumedAtMs`). */
   lotId: string | null;
 };
+
+export type CancelledEnergyAdAttempt = Readonly<{
+  attemptId: string;
+  released: boolean;
+  alreadyCredited: boolean;
+}>;
+
+export type EnergyAdDailyStatusKind = 'available' | 'pending_verification' | 'daily_limit';
+
+export type EnergyAdDailyStatus = Readonly<{
+  status: EnergyAdDailyStatusKind;
+  dailyCredited: boolean;
+  pendingVerification: boolean;
+  globalCapReached: boolean;
+}>;
 
 export type StartedEnergyAdAttempt = Readonly<{
   attemptId: string;
@@ -141,6 +158,8 @@ export function parseEnergyAdAttempt(raw: Record<string, unknown> | undefined, a
   if (typeof raw.day !== 'string' || raw.day !== serverDay(new Date(createdAtMs))) throw bad();
   const started = raw.startedAtMs;
   if (started !== null && (!isCount(started) || started < createdAtMs || started > startExpiresAtMs)) throw bad();
+  const cancelled = raw.cancelledAtMs ?? null;
+  if (cancelled !== null && (!isCount(cancelled) || cancelled < createdAtMs)) throw bad();
   const consumed = raw.consumedAtMs;
   const lotId = raw.lotId;
   if (consumed === null) {
@@ -161,6 +180,7 @@ export function parseEnergyAdAttempt(raw: Record<string, unknown> | undefined, a
     startExpiresAtMs,
     acceptUntilMs,
     startedAtMs: started as number | null,
+    cancelledAtMs: cancelled as number | null,
     consumedAtMs: consumed as number | null,
     lotId: lotId as string | null,
   };
@@ -221,15 +241,16 @@ export class EnergyAdAttemptStore implements EnergyRewardAttemptReader {
       if (existing.exists) throw new EnergyAdError('corrupt_state');
       const personal = parseDailyCounter(personalSnap.exists ? personalSnap.data() : null, { day, identityKey });
       const globalCounter = parseDailyCounter(globalSnap.exists ? globalSnap.data() : null, { day });
-      if (personal.count + activeReservations(personal, nowMs) >= this.policy.caps.perUserDaily) {
+      if (personal.count >= this.policy.caps.perUserDaily) {
         throw new EnergyAdError('daily_cap_reached');
+      }
+      // D-211: simultaneous open slots of this identity (started or not) — pending verification, not daily cap.
+      if (activeReservations(personal, nowMs) >= this.policy.maxOpenAttemptsPerUser
+        || personal.count + activeReservations(personal, nowMs) >= this.policy.caps.perUserDaily) {
+        throw new EnergyAdError('open_attempt_limit');
       }
       if (globalCounter.count + activeReservations(globalCounter, nowMs) >= this.policy.caps.globalDaily) {
         throw new EnergyAdError('global_cap_reached');
-      }
-      // D-211: simultaneous open slots of this identity (started or not).
-      if (activeReservations(personal, nowMs) >= this.policy.maxOpenAttemptsPerUser) {
-        throw new EnergyAdError('open_attempt_limit');
       }
       personal.reservations.set(bucket, (personal.reservations.get(bucket) ?? 0) + 1);
       globalCounter.reservations.set(bucket, (globalCounter.reservations.get(bucket) ?? 0) + 1);
@@ -305,6 +326,81 @@ export class EnergyAdAttemptStore implements EnergyRewardAttemptReader {
       tx.set(globalRef, serializeDailyCounter(globalCounter, { day, nowMs }));
       return Object.freeze({ attemptId, startedAtMs: nowMs, acceptUntilMs: attempt.acceptUntilMs, alreadyStarted: false });
     });
+  }
+
+  /**
+   * Releases an uncredited attempt's reserved slot when the ad failed to load,
+   * was blocked, or was dismissed before reward. Never releases a credited slot
+   * and never increases any cap.
+   */
+  async cancel(identityKey: string, attemptId: string): Promise<CancelledEnergyAdAttempt> {
+    if (typeof identityKey !== 'string' || identityKey.length === 0 || identityKey.length > MAX_IDENTITY_KEY_LENGTH
+      || identityKey.trim() !== identityKey || identityKey.includes('\0')) {
+      throw new EnergyAdError('invalid_input');
+    }
+    if (typeof attemptId !== 'string' || !ENERGY_AD_ATTEMPT_ID.test(attemptId)) throw new EnergyAdError('attempt_not_found');
+    const policy = this.policy;
+    return runLedgerTransaction(this.firestore, async (tx): Promise<CancelledEnergyAdAttempt> => {
+      const nowMs = toEpochMs(this.clock.now());
+      await assertNoDeletionBarrier(tx, this.firestore, identityKey);
+      const ref = this.attemptRef(attemptId);
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new EnergyAdError('attempt_not_found');
+      const attempt = parseEnergyAdAttempt(snap.data(), attemptId);
+      if (attempt.identityKey !== identityKey) throw new EnergyAdError('owner_mismatch');
+      if (attempt.ledgerTarget !== policy.ledgerTarget) throw new EnergyAdError('environment_mismatch');
+      if (attempt.consumedAtMs !== null) {
+        return Object.freeze({ attemptId, released: false, alreadyCredited: true });
+      }
+      if (attempt.cancelledAtMs != null) {
+        return Object.freeze({ attemptId, released: true, alreadyCredited: false });
+      }
+      const day = attempt.day;
+      const personalRef = this.firestore.collection(ENERGY_AD_DAILY).doc(energyAdDailyId(identityKey, day));
+      const globalRef = this.firestore.collection(ENERGY_AD_DAILY_GLOBAL).doc(day);
+      const personalSnap = await tx.get(personalRef);
+      const globalSnap = await tx.get(globalRef);
+      const personal = parseDailyCounter(personalSnap.exists ? personalSnap.data() : null, { day, identityKey });
+      const globalCounter = parseDailyCounter(globalSnap.exists ? globalSnap.data() : null, { day });
+      const bucket = attemptReservationBucket(attempt);
+      if (reservationActive(bucket, nowMs)) {
+        const release = (counter: EnergyAdDailyCounter) => {
+          const left = (counter.reservations.get(bucket) ?? 0) - 1;
+          if (left > 0) counter.reservations.set(bucket, left);
+          else counter.reservations.delete(bucket);
+        };
+        release(personal);
+        release(globalCounter);
+      }
+      tx.set(ref, { ...attempt, cancelledAtMs: nowMs });
+      tx.set(personalRef, serializeDailyCounter(personal, { day, identityKey, nowMs }));
+      tx.set(globalRef, serializeDailyCounter(globalCounter, { day, nowMs }));
+      return Object.freeze({ attemptId, released: true, alreadyCredited: false });
+    });
+  }
+
+  /** Read-only server daily ad status for `identityKey` (credited vs pending vs available). */
+  async dailyStatus(identityKey: string): Promise<EnergyAdDailyStatus> {
+    const now = this.clock.now();
+    const nowMs = toEpochMs(now);
+    const day = serverDay(now);
+    const [personalSnap, globalSnap] = await Promise.all([
+      this.firestore.collection(ENERGY_AD_DAILY).doc(energyAdDailyId(identityKey, day)).get(),
+      this.firestore.collection(ENERGY_AD_DAILY_GLOBAL).doc(day).get(),
+    ]);
+    const personal = parseDailyCounter(personalSnap.exists ? personalSnap.data() : null, { day, identityKey });
+    const globalCounter = parseDailyCounter(globalSnap.exists ? globalSnap.data() : null, { day });
+    const dailyCredited = personal.count >= this.policy.caps.perUserDaily;
+    const pendingVerification = !dailyCredited && activeReservations(personal, nowMs) > 0;
+    const globalCapReached = globalCounter.count + activeReservations(globalCounter, nowMs) >= this.policy.caps.globalDaily;
+    const status: EnergyAdDailyStatusKind = dailyCredited
+      ? 'daily_limit'
+      : pendingVerification
+      ? 'pending_verification'
+      : globalCapReached
+      ? 'daily_limit'
+      : 'available';
+    return Object.freeze({ status, dailyCredited, pendingVerification, globalCapReached });
   }
 
   /** SSV boundary reader: `{ id, identityKey, consumed }` or null (never trusted for the credit). */

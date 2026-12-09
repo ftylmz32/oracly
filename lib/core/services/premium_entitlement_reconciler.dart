@@ -7,6 +7,7 @@ import '../../features/premium/models/premium_entitlement_state.dart';
 import '../../features/premium/models/premium_verify_result.dart';
 import '../../features/premium/services/premium_dev_override.dart';
 import '../../features/premium/services/premium_entitlement_verifier.dart';
+import '../../features/premium/services/premium_ownership_notice.dart';
 import '../../features/premium/services/premium_store_catalog.dart';
 import '../auth/user_local_data_isolation.dart';
 import '../domain/repositories/premium_repository.dart';
@@ -145,8 +146,9 @@ class PremiumEntitlementReconciler {
           definitive: false,
         );
       }
-      return const PremiumReconcileSnapshot(
+      return PremiumReconcileSnapshot(
         entitlement: PremiumEntitlementState.active,
+        message: PremiumOwnershipNotice.recoveredReason(result.reason),
       );
     }
 
@@ -211,8 +213,9 @@ class PremiumEntitlementReconciler {
       if (plan != null) {
         await premium.activatePlan(plan, authoritative: true);
       }
-      return const PremiumReconcileSnapshot(
+      return PremiumReconcileSnapshot(
         entitlement: PremiumEntitlementState.active,
+        message: PremiumOwnershipNotice.recoveredReason(result.reason),
       );
     }
 

@@ -38,7 +38,7 @@
 import { findAccountDeletedError } from '../../account/deletion-barrier.js';
 import type { SharedWindowStore } from '../../rate-limit/shared-window-store.js';
 import { EnergyAdError, type EnergyAdErrorCode } from './energy-ad-caps.js';
-import type { IssuedEnergyAdAttempt, StartedEnergyAdAttempt } from './energy-ad-attempts.js';
+import type { CancelledEnergyAdAttempt, IssuedEnergyAdAttempt, StartedEnergyAdAttempt } from './energy-ad-attempts.js';
 import type { EnergyAdRewards } from './energy-ad-credit.js';
 
 /** JWT-verified subject identity key (`identityKeyFromSubject`). */
@@ -98,6 +98,7 @@ export type EnergyAdGateRejection =
 export type EnergyAdServiceFailure = { ok: false; reason: EnergyAdGateRejection | EnergyAdErrorCode | 'account_deleted' };
 export type EnergyAdIssueResult = { ok: true; attempt: IssuedEnergyAdAttempt } | EnergyAdServiceFailure;
 export type EnergyAdStartResult = { ok: true; started: StartedEnergyAdAttempt } | EnergyAdServiceFailure;
+export type EnergyAdCancelResult = { ok: true; cancelled: CancelledEnergyAdAttempt } | EnergyAdServiceFailure;
 
 const bounded = (value: unknown, min: number, max: number): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : null;
@@ -124,7 +125,7 @@ export function resolveEnergyAdGates(input: EnergyAdGateInput | null | undefined
   return { enabled: true, gates: Object.freeze({ rateLimiter: limiter, accountMax, deviceMax, windowMs }) };
 }
 
-type Operation = 'issue' | 'start';
+type Operation = 'issue' | 'start' | 'cancel';
 
 export class EnergyAdAttemptService {
   constructor(
@@ -151,6 +152,18 @@ export class EnergyAdAttemptService {
     if (!this.rewards.enabled) return { ok: false, reason: 'disabled' };
     try {
       return { ok: true, started: await this.rewards.attempts.start(admitted, attemptId as string) };
+    } catch (error) {
+      return { ok: false, reason: failureReason(error) };
+    }
+  }
+
+  /** Gated cancel (releases an uncredited slot on load failure / dismiss). */
+  async cancel(caller: EnergyAdCaller, attemptId: unknown): Promise<EnergyAdCancelResult> {
+    const admitted = await this.admit(caller, 'cancel');
+    if (typeof admitted !== 'string') return admitted;
+    if (!this.rewards.enabled) return { ok: false, reason: 'disabled' };
+    try {
+      return { ok: true, cancelled: await this.rewards.attempts.cancel(admitted, attemptId as string) };
     } catch (error) {
       return { ok: false, reason: failureReason(error) };
     }

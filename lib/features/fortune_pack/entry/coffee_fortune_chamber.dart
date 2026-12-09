@@ -13,6 +13,7 @@ import '../../coffee/coffee_v3/controllers/coffee_v3_flow_controller.dart';
 import '../../coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
 import '../energy/energy_providers.dart';
+import 'coffee_energy_lobby_screen.dart';
 import '../free_access/free_fortune_access_entry.dart';
 import 'daily_ritual_allowance.dart';
 import '../../reading_operation/models/reading_operation_status.dart';
@@ -151,7 +152,6 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
     // failure, or once the Turkey day has turned, the free photo step stays
     // closed. A bound reading is recovered on entry, not through this gate.
     final allowance = ref.watch(dailyRitualAllowanceProvider).today;
-    final energyLive = ref.watch(energyBalanceProvider).valueOrNull?.known == true;
     final coffeeSpent =
         allowance?.confirmed == true && (allowance?.coffeeRemaining ?? 0) <= 0;
     final freeReady =
@@ -168,13 +168,23 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
       unawaited(_openNewReadingPhotos());
     }
 
+    final hasLegacyRight = fortuneSelectionCovers(
+      ref.watch(selectedFortuneReadingProvider),
+      readingType: ReadingType.coffee,
+      accountId: ref.watch(fortunePackEntryBindingProvider).accountId,
+    );
+
     return switch (_step) {
       _CoffeeFortuneStep.luna => FortunePackLunaNoteScreen(
-        onContinue: energyLive
-            ? openPhotos
-            : () => setState(() => _step = _CoffeeFortuneStep.packs),
+        onContinue: () => setState(() => _step = _CoffeeFortuneStep.packs),
       ),
-      _CoffeeFortuneStep.packs => CoffeePackStore(
+      _CoffeeFortuneStep.packs => energyLiveBuild()
+          ? CoffeeEnergyLobbyScreen(
+              onStartReading: openPhotos,
+              freeReady: photosOpen,
+              hasLegacyRight: hasLegacyRight,
+            )
+          : CoffeePackStore(
         onPaidContinue: () {
           _paidChoice = _choice.state;
           setState(() => _step = _CoffeeFortuneStep.photos);

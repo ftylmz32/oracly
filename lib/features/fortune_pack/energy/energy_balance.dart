@@ -19,19 +19,44 @@ abstract final class EnergyRules {
   };
 }
 
-class EnergyBalance {
-  const EnergyBalance.unavailable() : verified = null, adRewardOpen = false;
+enum EnergyAdStatus { available, pendingVerification, dailyLimit, unavailable }
 
-  const EnergyBalance.verified(int this.verified, {this.adRewardOpen = false})
-    : assert(verified >= 0);
+class EnergyBalance {
+  const EnergyBalance.unavailable()
+    : verified = null,
+      adRewardOpen = false,
+      adRewardStatus = EnergyAdStatus.unavailable,
+      firstFreeAvailable = false,
+      weeklyFreeAvailable = false;
+
+  const EnergyBalance.verified(
+    int this.verified, {
+    this.adRewardOpen = false,
+    EnergyAdStatus? adRewardStatus,
+    this.firstFreeAvailable = false,
+    this.weeklyFreeAvailable = false,
+  }) : assert(verified >= 0),
+       adRewardStatus = adRewardStatus ??
+           (adRewardOpen ? EnergyAdStatus.available : EnergyAdStatus.unavailable);
 
   /// Server-verified energy; null until the energy backend answers.
   final int? verified;
 
-  /// The server can verify a rewarded ad (AdMob SSV) for this account.
+  /// The server can verify a rewarded ad (AdMob SSV) for this account right now.
   final bool adRewardOpen;
 
+  /// Authoritative daily rewarded-ad state from the server.
+  final EnergyAdStatus adRewardStatus;
+
+  /// Authoritative first-free coffee reading availability from the server.
+  final bool firstFreeAvailable;
+
+  /// Authoritative weekly-free coffee reading availability (Monday Istanbul reset).
+  final bool weeklyFreeAvailable;
+
   bool get known => verified != null;
+
+  bool get freeCoffeeAvailable => firstFreeAvailable || weeklyFreeAvailable;
 
   /// Energy still missing for one coffee reading; null when unknown.
   int? get missingForCoffee {

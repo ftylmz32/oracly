@@ -5,6 +5,7 @@ import 'dart:async';
 
 import '../../network/api_result.dart';
 import '../../network/network_exception.dart';
+import '../account_linking_auth_service.dart';
 import '../auth_copy.dart';
 import '../auth_service.dart';
 import '../models/account_reauth_method.dart';
@@ -19,8 +20,9 @@ import 'firebase_auth_errors.dart';
 import 'firebase_auth_gateway.dart';
 import 'firebase_auth_user.dart';
 import 'firebase_session_mapper.dart';
+import 'live_firebase_provider_sign_in.dart';
 
-class FirebaseAuthService implements AuthService {
+class FirebaseAuthService implements AuthService, AccountLinkingAuthService {
   FirebaseAuthService({
     required FirebaseAuthGateway gateway,
     TokenManager? tokens,
@@ -101,6 +103,77 @@ class FirebaseAuthService implements AuthService {
       () => _gateway.signInWithApple(idToken: credentials.idToken),
       provider: AuthProviderKind.apple,
     );
+  }
+
+  @override
+  Future<AccountSignInOutcome> linkOrSignInWithProvider(
+    AuthProviderKind provider,
+  ) async {
+    final gateway = _gateway is ProviderSignInGateway
+        ? _gateway as ProviderSignInGateway
+        : null;
+    if (gateway == null) {
+      return AccountSignInOutcome.failed(AuthCopy.notConfigured);
+    }
+    try {
+      final (user, linked) = await gateway.linkOrSignInWithProvider(provider);
+      final res = await _sessionFromUser(
+        user,
+        forceRefresh: true,
+        provider: provider,
+      );
+      return switch (res) {
+        ApiSuccess(:final data) => linked
+            ? AccountSignInOutcome.linked(data)
+            : AccountSignInOutcome.signedIn(data),
+        ApiFailure(:final error) => AccountSignInOutcome.failed(error.message),
+      };
+    } on AuthGatewayException catch (e) {
+      return _mapProviderError(e);
+    } catch (_) {
+      return AccountSignInOutcome.failed(AuthCopy.failed);
+    }
+  }
+
+  @override
+  Future<AccountSignInOutcome> signInWithExistingProvider(
+    AuthProviderKind provider,
+  ) async {
+    final gateway = _gateway is ProviderSignInGateway
+        ? _gateway as ProviderSignInGateway
+        : null;
+    if (gateway == null) {
+      return AccountSignInOutcome.failed(AuthCopy.notConfigured);
+    }
+    try {
+      final user = await gateway.signInWithExistingProvider(provider);
+      final res = await _sessionFromUser(
+        user,
+        forceRefresh: true,
+        provider: provider,
+      );
+      return switch (res) {
+        ApiSuccess(:final data) => AccountSignInOutcome.signedIn(data),
+        ApiFailure(:final error) => AccountSignInOutcome.failed(error.message),
+      };
+    } on AuthGatewayException catch (e) {
+      return _mapProviderError(e);
+    } catch (_) {
+      return AccountSignInOutcome.failed(AuthCopy.failed);
+    }
+  }
+
+  static AccountSignInOutcome _mapProviderError(AuthGatewayException e) {
+    final code = (e.code ?? '').toLowerCase();
+    if (code == 'credential-already-in-use' ||
+        code == 'email-already-in-use' ||
+        code == 'account-exists-with-different-credential') {
+      return const AccountSignInOutcome.collision();
+    }
+    if (code.contains('cancel') || code == 'popup-closed-by-user') {
+      return const AccountSignInOutcome.cancelled();
+    }
+    return AccountSignInOutcome.failed(FirebaseAuthErrors.map(e).message);
   }
 
   @override

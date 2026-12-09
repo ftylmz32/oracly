@@ -44,7 +44,12 @@ String? energyErrorCode(String body) {
   }
 }
 
-enum EnergyAdRefusal { dailyLimit, accountRequired, unavailable }
+enum EnergyAdRefusal {
+  dailyLimit,
+  pendingVerification,
+  accountRequired,
+  unavailable,
+}
 
 class EnergyAdAttempt {
   const EnergyAdAttempt({this.attemptId, this.customData, this.refusal});
@@ -82,9 +87,21 @@ class EnergyWalletClient {
       final data = energyEnvelopeData(response.body);
       final available = data?['available'];
       if (available is! int || available < 0) return null;
+      final status = switch (data?['adRewardStatus']) {
+        'available' => EnergyAdStatus.available,
+        'pending_verification' => EnergyAdStatus.pendingVerification,
+        'daily_limit' => EnergyAdStatus.dailyLimit,
+        'unavailable' => EnergyAdStatus.unavailable,
+        _ => data?['adRewardAvailable'] == true
+            ? EnergyAdStatus.available
+            : EnergyAdStatus.unavailable,
+      };
       return EnergyBalance.verified(
         available,
-        adRewardOpen: data?['adRewardAvailable'] == true,
+        adRewardOpen: status == EnergyAdStatus.available,
+        adRewardStatus: status,
+        firstFreeAvailable: data?['firstFreeAvailable'] == true,
+        weeklyFreeAvailable: data?['weeklyFreeAvailable'] == true,
       );
     } catch (_) {
       return null;
@@ -113,6 +130,8 @@ class EnergyWalletClient {
       return EnergyAdAttempt(
         refusal: code == 'energy_ad_daily_limit'
             ? EnergyAdRefusal.dailyLimit
+            : code == 'energy_ad_pending_verification'
+            ? EnergyAdRefusal.pendingVerification
             : response.statusCode == 403
             ? EnergyAdRefusal.accountRequired
             : EnergyAdRefusal.unavailable,
@@ -127,6 +146,23 @@ class EnergyWalletClient {
       final response = await _client
           .post(
             Uri.parse(ApiEndpoints.energyAdAttemptStart(attemptId)),
+            headers: await _headers(),
+            body: '{}',
+          )
+          .timeout(_timeout);
+      return response.statusCode == 200 && energyEnvelopeData(response.body) != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Releases an uncredited attempt slot on load failure / dismiss so the
+  /// user's daily right is not consumed without a reward.
+  Future<bool> cancelAdAttempt(String attemptId) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse(ApiEndpoints.energyAdAttemptCancel(attemptId)),
             headers: await _headers(),
             body: '{}',
           )

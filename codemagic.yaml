@@ -252,3 +252,223 @@ workflows:
         auth: integration
         submit_to_testflight: false
         submit_to_app_store: false
+
+  ios-qa:
+    name: ORACLY iOS QA (TestFlight Internal)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+
+    integrations:
+      app_store_connect: "ORACLY Codemagic"
+
+    environment:
+      groups:
+        - ios_secrets
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.oracly
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+
+    scripts:
+      - name: Restore Firebase iOS config
+        script: |
+          if [ -z "${FIREBASE_IOS_PLIST_B64:-}" ]; then
+            echo "FIREBASE_IOS_PLIST_B64 is not configured"
+            exit 1
+          fi
+          mkdir -p ios/Runner
+          printf '%s' "$FIREBASE_IOS_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          plutil -lint ios/Runner/GoogleService-Info.plist
+          FIREBASE_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' ios/Runner/GoogleService-Info.plist)
+          FIREBASE_PROJECT_ID=$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' ios/Runner/GoogleService-Info.plist)
+          FIREBASE_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :GOOGLE_APP_ID' ios/Runner/GoogleService-Info.plist)
+          if [ "$FIREBASE_BUNDLE_ID" != "app.oracly" ]; then
+            echo "Firebase iOS config bundle mismatch: $FIREBASE_BUNDLE_ID"
+            exit 1
+          fi
+          if [ "$FIREBASE_PROJECT_ID" != "oracly-7f613" ]; then
+            echo "Firebase iOS project mismatch: $FIREBASE_PROJECT_ID"
+            exit 1
+          fi
+          if [ "$FIREBASE_APP_ID" != "1:1075374196330:ios:5b526f23f001847eef2c13" ]; then
+            echo "Firebase iOS app id mismatch"
+            exit 1
+          fi
+          echo "Firebase iOS config restored and verified for app.oracly"
+
+      - name: Validate iOS plists and entitlements
+        script: |
+          plutil -lint ios/Runner/Info.plist
+          plutil -lint ios/Runner/Runner.entitlements
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          gs = plistlib.loads(Path("ios/Runner/GoogleService-Info.plist").read_bytes())
+          info = plistlib.loads(Path("ios/Runner/Info.plist").read_bytes())
+          ent = plistlib.loads(Path("ios/Runner/Runner.entitlements").read_bytes())
+
+          rev = gs.get("REVERSED_CLIENT_ID", "")
+          if not isinstance(rev, str) or not rev.startswith("com.googleusercontent.apps."):
+              raise SystemExit("GoogleService-Info.plist missing valid REVERSED_CLIENT_ID")
+
+          schemes = [
+              s
+              for t in info.get("CFBundleURLTypes", [])
+              for s in t.get("CFBundleURLSchemes", [])
+          ]
+          if "oracly" not in schemes:
+              raise SystemExit("Info.plist missing oracly URL scheme")
+          if rev not in schemes:
+              raise SystemExit("Info.plist missing REVERSED_CLIENT_ID URL scheme")
+
+          if ent.get("com.apple.developer.applesignin") != ["Default"]:
+              raise SystemExit("Runner.entitlements missing Sign in with Apple Default")
+          if ent.get("com.apple.developer.devicecheck.appattest-environment") != "production":
+              raise SystemExit("Runner.entitlements missing App Attest production")
+          if "aps-environment" not in ent:
+              raise SystemExit("Runner.entitlements missing aps-environment")
+
+          print("iOS plists and entitlements validated (no secrets printed)")
+          PY
+
+      - name: Align FlutterFire iOS SDK versions
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("pubspec.yaml")
+          text = p.read_text(encoding="utf-8")
+          replacements = {
+              "  firebase_core: ^4.13.0": "  firebase_core: 4.14.0",
+              "  firebase_auth: ^6.6.1": "  firebase_auth: 6.6.1",
+              "  firebase_app_check: 0.4.6": "  firebase_app_check: 0.4.7",
+              "  firebase_messaging: ^16.6.0": "  firebase_messaging: 16.6.0",
+          }
+          for old, new in replacements.items():
+              if old not in text:
+                  raise SystemExit(f"Expected dependency line not found: {old}")
+              text = text.replace(old, new, 1)
+          p.write_text(text, encoding="utf-8")
+          print("Aligned FlutterFire packages to Firebase iOS SDK 12.18.0")
+          PY
+          rm -rf .dart_tool ios/Flutter/ephemeral
+          flutter pub get
+
+      - name: Refresh Xcode project tooling
+        script: gem update xcodeproj --no-document
+
+      - name: Normalize Xcode project encoding
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ios/Runner.xcodeproj/project.pbxproj")
+          data = p.read_bytes()
+          if data.startswith(b"\xef\xbb\xbf"):
+              p.write_bytes(data[3:])
+              print("Removed UTF-8 BOM from project.pbxproj")
+          else:
+              print("project.pbxproj has no UTF-8 BOM")
+          PY
+
+      - name: Set up iOS code signing
+        script: xcode-project use-profiles --project ios/Runner.xcodeproj --custom-export-options='{"testFlightInternalTestingOnly": true}' --verbose
+
+      - name: Create QA dart-defines
+        script: |
+          ORACLY_IOS_BUILD_NAME=1.0.2
+          ORACLY_IOS_BUILD_NUMBER=15
+          mkdir -p tool
+          cat > tool/dart_defines.ios_qa.json <<EOF
+          {
+            "APP_ENV": "qa",
+            "ORACLY_COFFEE_V3_ENABLED": "true",
+            "API_BASE_URL": "https://oracly-api-play-qa-uya7zqzwra-ew.a.run.app",
+            "ORACLY_AI_PROXY_URL": "https://oracly-api-play-qa-uya7zqzwra-ew.a.run.app/v1/ai/complete",
+            "ORACLY_BILLING_VERIFY_URL": "https://oracly-api-play-qa-uya7zqzwra-ew.a.run.app/v1/billing/verify",
+            "ORACLY_AI_MODEL": "gpt-4o",
+            "ORACLY_AI_VISION": "true",
+            "ORACLY_AI_TIMEOUT_SECONDS": "45",
+            "ORACLY_AI_IMAGE_TIMEOUT_SECONDS": "120",
+            "ORACLY_PRIVACY_POLICY_URL": "https://oracly-7f613.web.app/privacy-policy/",
+            "ORACLY_TERMS_OF_USE_URL": "https://oracly-7f613.web.app/terms-of-use/",
+            "ORACLY_DATA_DELETION_URL": "https://oracly-7f613.web.app/data-deletion/",
+            "ORACLY_APP_VERSION": "${ORACLY_IOS_BUILD_NAME}",
+            "ORACLY_BUILD_NUMBER": "${ORACLY_IOS_BUILD_NUMBER}",
+            "ORACLY_FORTUNE_PACK_CHECKOUT_READY": "true",
+            "ORACLY_ADS_RELEASE_APPROVED": "true",
+            "ORACLY_ADS_V1_ENABLED": "true",
+            "ORACLY_ENERGY_REWARDED_UNIT": "ca-app-pub-8094570449180229/4612783877"
+          }
+          EOF
+          echo "Created tool/dart_defines.ios_qa.json (build ${ORACLY_IOS_BUILD_NUMBER})"
+
+      - name: Validate QA dart-defines
+        script: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from urllib.parse import urlparse
+
+          path = Path("tool/dart_defines.ios_qa.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+
+          if data.get("APP_ENV") != "qa":
+              raise SystemExit(f"APP_ENV must be qa, got {data.get('APP_ENV')!r}")
+
+          qa_host = "oracly-api-play-qa-uya7zqzwra-ew.a.run.app"
+          for key in ("API_BASE_URL", "ORACLY_AI_PROXY_URL", "ORACLY_BILLING_VERIFY_URL"):
+              host = (urlparse(str(data.get(key, "")).strip()).hostname or "").lower()
+              if host != qa_host:
+                  raise SystemExit(f"{key} must target QA host {qa_host}, got {host!r}")
+
+          for flag in (
+              "ORACLY_FORTUNE_PACK_CHECKOUT_READY",
+              "ORACLY_ADS_RELEASE_APPROVED",
+              "ORACLY_ADS_V1_ENABLED",
+          ):
+              if data.get(flag) != "true":
+                  raise SystemExit(f"{flag} must be true for iOS QA")
+
+          if data.get("ORACLY_ENERGY_REWARDED_UNIT") != "ca-app-pub-8094570449180229/4612783877":
+              raise SystemExit("ORACLY_ENERGY_REWARDED_UNIT must match iOS Rewarded Energy unit")
+
+          for forbidden in ("OPENAI_API_KEY", "API_KEY", "SECRET", "PASSWORD", "TOKEN"):
+              for key in data:
+                  if forbidden in key.upper():
+                      raise SystemExit(f"forbidden secret-like key in dart-defines: {key}")
+
+          print("iOS QA dart-defines validated for oracly-api-play-qa")
+          PY
+
+      - name: Build iOS QA IPA
+        script: |
+          flutter build ipa --release \
+            --dart-define-from-file=tool/dart_defines.ios_qa.json \
+            --build-name=1.0.2 \
+            --build-number=15 \
+            --export-options-plist=/Users/builder/export_options.plist
+          rm -rf /tmp/oracly-ipa
+          mkdir -p /tmp/oracly-ipa
+          unzip -q build/ios/ipa/*.ipa -d /tmp/oracly-ipa
+          codesign -d --entitlements :- /tmp/oracly-ipa/Payload/Runner.app > /tmp/oracly-ent.plist
+          python3 tool/ios/signed_entitlements.py /tmp/oracly-ent.plist
+          python3 - <<'PY'
+          import plistlib
+          ent = plistlib.loads(open("/tmp/oracly-ent.plist", "rb").read())
+          if ent.get("com.apple.developer.applesignin") != ["Default"]:
+              raise SystemExit("STOP: signed IPA missing com.apple.developer.applesignin=Default")
+          print("Signed IPA Sign in with Apple entitlement OK")
+          PY
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

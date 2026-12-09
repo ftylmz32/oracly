@@ -37,12 +37,16 @@ final energyWalletProvider = Provider<EnergyWalletClient?>((ref) {
 final energyBalanceProvider = FutureProvider<EnergyBalance>((ref) async {
   final wallet = ref.watch(energyWalletProvider);
   if (wallet == null) return const EnergyBalance.unavailable();
-  ref.watch(backend.firebaseAuthUserProvider.select((u) => u.valueOrNull?.uid));
+  ref.watch(
+    backend.firebaseAuthUserProvider
+        .select((u) => (u.valueOrNull?.uid, u.valueOrNull?.isAnonymous)),
+  );
   return await wallet.balance() ?? const EnergyBalance.unavailable();
 });
 
 /// Guest (anonymous) accounts neither earn nor buy energy.
 final energySignedInProvider = Provider<bool Function()>((ref) {
+  ref.watch(backend.firebaseAuthUserProvider);
   return () => !ref.read(authServiceProvider).isCurrentUserAnonymous;
 });
 

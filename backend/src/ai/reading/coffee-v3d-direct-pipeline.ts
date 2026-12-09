@@ -150,6 +150,14 @@ export function checkCoffeeV3DirectDelivery(raw: string): CoffeeV3DDelivery {
 
 export type CoffeeV3DRejection = { attempt: number; outputSha256: string; outputChars: number; failures: string[]; terms: string[] };
 
+/**
+ * Completion budget sent to the V3D direct vision-writer (including low-effort
+ * reasoning tokens) and used 1:1 as the spend-guard reservation ceiling.
+ * Matches the existing 4_000 completion ceiling pattern (never the model's
+ * theoretical 128_000 capacity) while leaving wide headroom for MAX_WORDS=700.
+ */
+export const COFFEE_V3D_OUTPUT_TOKEN_CEILING = 4_000;
+
 export async function runCoffeeV3DirectReading(input: {
   config: AppConfig;
   transport: Transport;
@@ -198,6 +206,8 @@ export async function runCoffeeV3DirectReading(input: {
         { role: 'user', content },
       ],
       reasoningEffort: input.config.openaiReadingReasoningEffort,
+      maxCompletionTokens: COFFEE_V3D_OUTPUT_TOKEN_CEILING,
+      rejectTruncated: true,
       temperature: undefined,
     });
     const delivery = checkCoffeeV3DirectDelivery(raw);

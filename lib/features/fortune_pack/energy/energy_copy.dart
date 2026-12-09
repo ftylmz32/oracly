@@ -38,6 +38,7 @@ abstract final class EnergyCopy {
   static String adCredited(int amount) => _t('energy.state.ad_credited', n: amount);
   static String get adLimit => _t('energy.state.ad_limit');
   static String get adNotDone => _t('energy.state.ad_not_done');
+  static String get adLoadFailed => _t('energy.state.ad_load_failed');
   static String get unavailable => _t('energy.state.unavailable');
 
   /// Outcome of the pack purchase flow; only a server credit says "added".

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../core/copy/resilience_copy.dart';
 import '../../../core/domain/models/user_profile.dart';
+import '../../../core/providers/backend_providers.dart'
+    show firebaseAuthUserProvider;
 import '../../../features/premium/providers/premium_providers.dart';
 import '../../../shared/navigation/oracly_navigation.dart';
 import '../../../shared/ui/oracly_dialog.dart';
@@ -95,6 +97,7 @@ class _ProfileReferenceScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(firebaseAuthUserProvider);
     final profileAsync = ref.watch(userProfileProvider);
     final premium = ref.watch(premiumStatusProvider).isPremium;
     final photo = ref.watch(profilePhotoProvider);

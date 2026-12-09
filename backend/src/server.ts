@@ -130,6 +130,8 @@ export type BuildOptions = {
   entitlementRepository?: EntitlementBindingRepository;
   /** Override the durable reading-operation store (tests). */
   readingOperationRepository?: ReadingOperationRepository;
+  /** Production-wired reading operation service (carries coffeeSpend reserve port when enabled). */
+  readingOperations?: ReadingOperationService;
   /** Durable store for a reading operation's structured input (Soulmate). */
   readingOperationInputRepository?: ReadingOperationInputRepository;
   readingClock?: ServerClock;
@@ -431,6 +433,7 @@ export async function buildServer(options: BuildOptions) {
   await registerReadingOperationRoutes(app, config, {
     appCheck,
     repository: readingOperationRepository,
+    service: options.readingOperations,
     clock: readingClock,
     policy: readingWaitPolicy,
     // Was missing entirely: without this, `POST /v1/reading-operations`

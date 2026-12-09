@@ -14,6 +14,7 @@ import '../safety/dream_safety_presentation.dart';
 import '../services/dream_experience_service.dart';
 import '../services/dream_narrative_language.dart';
 import '../services/dream_owner_guard.dart';
+import '../services/dream_reinterpret_attempt.dart';
 import 'dream_analysis_failure.dart';
 
 enum DreamJourneyPhase {
@@ -30,8 +31,8 @@ enum DreamJourneyPhase {
 class DreamAnalysisController extends ChangeNotifier {
   DreamAnalysisController(
     this._service, {
-    Duration organizingDelay = const Duration(milliseconds: 480),
-  }) : _organizingDelay = organizingDelay;
+    this._organizingDelay = const Duration(milliseconds: 480),
+  });
 
   final DreamExperienceService _service;
   final Duration _organizingDelay;
@@ -46,6 +47,7 @@ class DreamAnalysisController extends ChangeNotifier {
   bool _versionAdded = false;
   int _versionReloadToken = 0;
   bool _reinterpretFailed = false;
+  final _reinterpretAttempt = DreamReinterpretAttempt();
 
   @override
   void dispose() {
@@ -93,6 +95,14 @@ class DreamAnalysisController extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// D-224: the reading is already committed — a history-list read failure
+  /// must not relabel it as a failed analysis (paid retry screen).
+  Future<void> _refreshHistoryAfterSuccess(int token) async {
+    try {
+      await _loadHistoryFor(token);
+    } catch (_) {}
+  }
+
   Future<void> submit({
     required String narrative,
     List<DreamEmotion> emotions = const [],
@@ -122,7 +132,7 @@ class DreamAnalysisController extends ChangeNotifier {
       if (_stale(token)) return;
       _dream = result.dream;
       _phase = DreamJourneyPhase.complete;
-      await _loadHistoryFor(token);
+      await _refreshHistoryAfterSuccess(token);
     } catch (error) {
       if (_stale(token)) return;
       if (error is DreamOwnerChangedException) return _returnToEntry(token);
@@ -141,18 +151,23 @@ class DreamAnalysisController extends ChangeNotifier {
     if (current == null) {
       throw StateError('dream reinterpret failed');
     }
+    // D-226: a retry of a failed reinterpret keeps its attempt key.
+    final retry = reinterpretFailed;
     final token = ++_generation;
     _phase = DreamJourneyPhase.reflecting;
     _errorMessage = null;
     _safeNotify();
     try {
-      final result = await _service.reinterpret(current);
+      final result = await _reinterpretAttempt.run(
+        () => _service.reinterpret(current),
+        retry: retry,
+      );
       if (_stale(token)) return;
       _versionAdded = result.versionAdded;
       if (result.versionAdded) {
         _dream = result.dream;
         _versionReloadToken++;
-        await _loadHistoryFor(token);
+        await _refreshHistoryAfterSuccess(token);
         if (_stale(token)) return;
       }
       _phase = DreamJourneyPhase.complete;

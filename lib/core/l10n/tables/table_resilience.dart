@@ -285,4 +285,59 @@ const kL10nResilience = <String, L10nTriple>{
     'The account could not be deleted. Local data and the account remain.',
     'Не удалось удалить аккаунт. Локальные данные и аккаунт сохранены.',
   ),
+  'auth.sign_in_title': L10nTriple(
+    'Hesabını Bağla',
+    'Connect Account',
+    'Привязать аккаунт',
+  ),
+  'auth.sign_in_subtitle': L10nTriple(
+    'Keşiflerini, enerjini ve haklarını güvenle sakla.',
+    'Keep your readings, energy, and access safely linked.',
+    'Надёжно сохрани свои открытия, энергию и доступ.',
+  ),
+  'auth.sign_in_body': L10nTriple(
+    'Mevcut misafir geçmişin, enerjin ve hakların bu hesaba aktarılır. İstediğin zaman misafir olarak devam edebilirsin.',
+    'Your current guest history, energy, and access stay with this account. You can always continue as a guest.',
+    'Текущая гостевая история, энергия и доступ сохранятся в этом аккаунте. Ты всегда можешь продолжить как гость.',
+  ),
+  'auth.continue_google': L10nTriple(
+    'Google ile Devam Et',
+    'Continue with Google',
+    'Продолжить с Google',
+  ),
+  'auth.continue_apple': L10nTriple(
+    'Apple ile Devam Et',
+    'Continue with Apple',
+    'Продолжить с Apple',
+  ),
+  'auth.linked_success': L10nTriple(
+    'Hesabın bağlandı. Verilerin güvenle korundu.',
+    'Your account is connected. Your data is safely preserved.',
+    'Аккаунт привязан. Твои данные сохранены.',
+  ),
+  'auth.signed_in_success': L10nTriple(
+    'Hesabına giriş yapıldı.',
+    'Signed in to your account.',
+    'Вход в аккаунт выполнен.',
+  ),
+  'auth.collision_title': L10nTriple(
+    'Bu Hesap Zaten Kayıtlı',
+    'Account Already Exists',
+    'Аккаунт уже существует',
+  ),
+  'auth.collision_body': L10nTriple(
+    'Bu hesap ORACLY\'de zaten kayıtlı. Mevcut hesabına geçersen o hesabın geçmişi ve bakiyesi açılır; bu cihazdaki misafir oturumu kapanır.',
+    'This account is already registered in ORACLY. Switching opens that account\'s own history and balance, and closes this device\'s guest session.',
+    'Этот аккаунт уже зарегистрирован в ORACLY. При переходе откроются его история и баланс, а гостевой сеанс на этом устройстве закроется.',
+  ),
+  'auth.collision_switch': L10nTriple(
+    'Mevcut Hesaba Geç',
+    'Switch to Existing Account',
+    'Перейти в существующий аккаунт',
+  ),
+  'auth.collision_cancel': L10nTriple(
+    'Vazgeç',
+    'Cancel',
+    'Отмена',
+  ),
 };

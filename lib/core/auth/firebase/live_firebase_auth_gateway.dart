@@ -2,13 +2,17 @@
 library;
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../client_auth_deletion_policy.dart';
+import '../models/auth_session.dart';
 import 'firebase_auth_gateway.dart';
 import 'firebase_auth_user.dart';
 import 'live_firebase_auth_reauth.dart';
+import 'live_firebase_provider_sign_in.dart';
 
-class LiveFirebaseAuthGateway implements FirebaseAuthGateway {
+class LiveFirebaseAuthGateway
+    implements FirebaseAuthGateway, ProviderSignInGateway {
   LiveFirebaseAuthGateway([FirebaseAuth? auth])
       : _auth = auth ?? FirebaseAuth.instance;
 
@@ -22,7 +26,38 @@ class LiveFirebaseAuthGateway implements FirebaseAuthGateway {
 
   @override
   Stream<FirebaseAuthUserSnapshot?> authStateChanges() =>
-      _auth.authStateChanges().map(_map);
+      _auth.userChanges().map(_map).distinct(_sameIdentity);
+
+  static bool _sameIdentity(
+    FirebaseAuthUserSnapshot? a,
+    FirebaseAuthUserSnapshot? b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.uid == b.uid &&
+        a.isAnonymous == b.isAnonymous &&
+        a.email == b.email &&
+        a.displayName == b.displayName &&
+        listEquals(a.providerIds, b.providerIds);
+  }
+
+  @override
+  Future<(FirebaseAuthUserSnapshot, bool)> linkOrSignInWithProvider(
+    AuthProviderKind provider,
+  ) async {
+    final (user, linked) =
+        await LiveFirebaseProviderSignIn.linkOrSignIn(_auth, provider);
+    return (_require(user), linked);
+  }
+
+  @override
+  Future<FirebaseAuthUserSnapshot> signInWithExistingProvider(
+    AuthProviderKind provider,
+  ) async {
+    final user =
+        await LiveFirebaseProviderSignIn.signInExisting(_auth, provider);
+    return _require(user);
+  }
 
   @override
   Future<String?> currentIdToken({bool forceRefresh = false}) async {

@@ -70,6 +70,7 @@ const FORBIDDEN_BODY_KEYS = [
 export type ReadingOperationRouteOptions = {
   appCheck?: AppCheckVerifier;
   repository?: ReadingOperationRepository;
+  service?: ReadingOperationService;
   clock?: ServerClock;
   policy?: WaitPolicy;
   flow?: ReadingFlow;
@@ -85,11 +86,13 @@ export async function registerReadingOperationRoutes(
   const appCheck = requireAppCheck(
     options.appCheck ?? createAppCheckVerifier(config),
   );
-  const service = new ReadingOperationService(
-    options.repository ?? createReadingOperationRepository(config),
-    options.clock ?? systemClock(),
-    options.policy ?? provisionalWaitPolicy(),
-  );
+  const service =
+    options.service ??
+    new ReadingOperationService(
+      options.repository ?? createReadingOperationRepository(config),
+      options.clock ?? systemClock(),
+      options.policy ?? provisionalWaitPolicy(),
+    );
 
   app.post(
     '/v1/reading-operations',
@@ -115,14 +118,22 @@ export async function registerReadingOperationRoutes(
         return reply.code(409).send(errorEnvelope(ErrorCode.coffeeV3Required));
       }
       try {
-        const commerce = await openCommerceCreate({
-          config,
-          store: options.commerceStore ?? null,
-          service,
-          ownerUserId: owner,
-          nowMs: toEpochMs(serviceClock(options)),
-          body: parsed,
-        });
+        // When the coffee spend orchestrator is enabled, coffee creates go
+        // through service.create() (first_free -> weekly_free -> protected ->
+        // energy) rather than the legacy reading-commerce entitlement gate.
+        const useSpendOrchestrator =
+          config.coffeeSpendOrchestratorEnabled === true &&
+          parsed.readingType === 'coffee';
+        const commerce = useSpendOrchestrator
+          ? ({ kind: 'skip' } as const)
+          : await openCommerceCreate({
+              config,
+              store: options.commerceStore ?? null,
+              service,
+              ownerUserId: owner,
+              nowMs: toEpochMs(serviceClock(options)),
+              body: parsed,
+            });
         if (commerce.kind === 'error') {
           return reply.code(commerce.httpStatus).send(errorEnvelope(commerce.code));
         }
@@ -265,6 +276,12 @@ function parseCreateBody(body: unknown, coffeeV3CreationEnabled: boolean):
 
 function sendServiceError(reply: FastifyReply, error: unknown) {
   if (error instanceof ReadingOperationError) {
+    if (error.code === 'credit_required') {
+      return reply.code(403).send(errorEnvelope(ErrorCode.readingEntitlementRequired));
+    }
+    if (error.code === 'conflict') {
+      return reply.code(409).send(errorEnvelope(ErrorCode.invalidRequest));
+    }
     if (error.code === 'not_found' || error.code === 'forbidden') {
       return reply.code(404).send(errorEnvelope(ErrorCode.invalidRequest));
     }

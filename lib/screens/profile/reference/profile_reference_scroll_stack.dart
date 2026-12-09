@@ -8,6 +8,8 @@ import '../../../core/experience/providers/continue_where_you_left_off_provider.
 import '../../../core/experience/widgets/continue_where_you_left_off_button.dart';
 import '../../../core/navigation/oracly_navigation_service.dart';
 import '../../../shared/widgets/oracly_skeleton_loader.dart';
+import 'profile_account_entry_row.dart';
+import 'profile_energy_entry_row.dart';
 import 'profile_journal_compact.dart';
 import 'profile_moments_strip.dart';
 import 'profile_my_story_entry.dart';
@@ -40,6 +42,8 @@ class ProfileReferenceScrollStack extends StatelessWidget {
           ContinueWhereYouLeftOffButton(target: resumeTarget!),
           SizedBox(height: ProfileReferenceTokens.afterHighlight),
         ],
+        const ProfileAccountEntryRow(),
+        const ProfileEnergyEntryRow(),
         if (discoveryLoading)
           OraclySkeletonLoader(
             message: ResilienceCopy.profileLoading,

@@ -162,9 +162,9 @@ const kL10nPrivacyControl = <String, L10nTriple>{
     'Удалить аккаунт навсегда?',
   ),
   'privacy.control.delete.confirm.body': L10nTriple(
-    'Bu işlem hesabını kalıcı olarak siler. Yerel geçmiş, favoriler, hafıza ve Premium önbelleği de temizlenir. Yalnızca yerel verileri temizlemek için yukarıdaki ayrı kontrolleri kullan.',
-    'This permanently deletes your account. Local history, favorites, memory, and Premium cache are also cleared. To clear local data only, use the separate controls above.',
-    'Это навсегда удаляет аккаунт. Также очищаются история, избранное, память и кэш Premium. Чтобы очистить только локальные данные, используй отдельные действия выше.',
+    'Bu işlem hesabını kalıcı olarak siler. Yerel geçmiş, favoriler, hafıza ve Premium önbelleği de temizlenir. Yalnızca yerel verileri temizlemek için yukarıdaki ayrı kontrolleri kullan.\n\nHesabını silmek App Store / Google Play aboneliğini iptal etmez; yenilemeyi durdurmak için aboneliğini mağazadan ayrıca iptal et.',
+    'This permanently deletes your account. Local history, favorites, memory, and Premium cache are also cleared. To clear local data only, use the separate controls above.\n\nDeleting your account does not cancel an App Store / Google Play subscription; to stop renewal, cancel the subscription separately in the store.',
+    'Это навсегда удаляет аккаунт. Также очищаются история, избранное, память и кэш Premium. Чтобы очистить только локальные данные, используй отдельные действия выше.\n\nУдаление аккаунта не отменяет подписку в App Store / Google Play; чтобы остановить продление, отмени подписку отдельно в магазине.',
   ),
   'privacy.control.delete.confirm.action': L10nTriple(
     'Hesabı sil',

@@ -70,6 +70,8 @@ abstract final class ApiEndpoints {
   static String get energyAdAttempts => '$_prefix/energy/ad-attempts';
   static String energyAdAttemptStart(String attemptId) =>
       '$_prefix/energy/ad-attempts/${Uri.encodeComponent(attemptId)}/start';
+  static String energyAdAttemptCancel(String attemptId) =>
+      '$_prefix/energy/ad-attempts/${Uri.encodeComponent(attemptId)}/cancel';
   static String get energyPurchaseBinding => '$_prefix/energy/purchase-binding';
   static String get energyPurchases => '$_prefix/energy/purchases';
   static String get energyPurchasesRecover => '$_prefix/energy/purchases/recover';

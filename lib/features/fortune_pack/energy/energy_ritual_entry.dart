@@ -7,11 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/presentation/account_sign_in_sheet.dart';
 import '../../ads/ads_request_policy.dart';
 import '../../ads/debug/debug_ad_attempt.dart';
 import '../../ads/debug/debug_fullscreen_show.dart';
 import '../../ads/providers/ads_providers.dart';
-import '../../share_reopen/services/share_feature_open.dart';
 import 'energy_ad_watch.dart';
 import 'energy_balance.dart';
 import 'energy_copy.dart';
@@ -58,7 +58,12 @@ class _EnergyRitualEntryState extends ConsumerState<EnergyRitualEntry>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _attempt.onLifecycle(state);
 
-  void _signIn() => ShareFeatureOpen.openSignIn(context);
+  Future<void> _signIn() async {
+    final connected = await AccountSignInSheet.open(context);
+    if (!mounted || !connected) return;
+    ref.invalidate(energyBalanceProvider);
+    setState(() => _notice = null);
+  }
 
   Future<void> _watch(String unit) async {
     final wallet = ref.read(energyWalletProvider);
@@ -68,27 +73,40 @@ class _EnergyRitualEntryState extends ConsumerState<EnergyRitualEntry>
       _notice = EnergyCopy.adPreparing;
     });
     final gate = ref.read(adsGateProvider);
-    if (!gate.canRequestAds) await gate.prepare(userInitiated: true);
+    final ready = await gate.prepareVoluntaryRewardedAd();
     if (!mounted) return;
+    if (!ready) {
+      setState(() {
+        _busy = false;
+        _notice = EnergyCopy.adLoadFailed;
+      });
+      return;
+    }
     _attempt.begin();
     final note = await watchEnergyAd(
       wallet: wallet,
       adUnitId: unit,
       mounted: () => mounted,
-      show: (customData) => showEnergyRewardedAd(
+      show: (customData, onShowing) => showEnergyRewardedAd(
         adUnitId: unit,
         releaseMode: kReleaseMode,
-        canRequestAds: ref.read(adsGateProvider).canRequestAds,
+        canRequestAds: ready,
         abandoned: () => _attempt.abandonedBeforeShow,
-        markShowing: () => _attempt.showing = true,
+        markShowing: () {
+          _attempt.showing = true;
+          onShowing();
+        },
         customData: customData,
         debugShow: () => showDebugFullscreenAd(
           format: OraclyDebugAdFormat.rewarded,
-          canRequestAds: ref.read(adsGateProvider).canRequestAds,
+          canRequestAds: ready,
           premium: false,
           paidReading: false,
           abandoned: () => _attempt.abandonedBeforeShow,
-          markShowing: () => _attempt.showing = true,
+          markShowing: () {
+            _attempt.showing = true;
+            onShowing();
+          },
           serverCustomData: customData,
           rewardedUnit: unit,
         ),
@@ -109,9 +127,16 @@ class _EnergyRitualEntryState extends ConsumerState<EnergyRitualEntry>
     final purchases = ref.watch(energyPurchasesProvider);
     final unit = EnergyRewardedUnit.forWatch(playQaLive: energyLiveBuild());
     final canWatch = signedIn && unit != null && balance.adRewardOpen && ref.watch(energyWalletProvider) != null;
+    final serverHint = !signedIn
+        ? EnergyCopy.accountRequired
+        : switch (balance.adRewardStatus) {
+            EnergyAdStatus.dailyLimit => EnergyCopy.adLimit,
+            EnergyAdStatus.pendingVerification => EnergyCopy.adVerifying,
+            EnergyAdStatus.available || EnergyAdStatus.unavailable => null,
+          };
     return EnergyRitualScreen(
       balance: balance,
-      notice: _notice ?? (signedIn ? null : EnergyCopy.accountRequired),
+      notice: _notice ?? serverHint,
       onWatchAd: signedIn ? (canWatch ? () => _watch(unit) : null) : _signIn,
       onOpenPacks: signedIn
           ? (purchases != null

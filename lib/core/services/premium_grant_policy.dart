@@ -57,7 +57,9 @@ class PremiumGrantPolicy {
         authoritative: true,
         credentials: creds,
       );
-      return committed ? result : PremiumPurchaseResult.unverified();
+      return committed
+          ? result.withOwnershipReason(verify.reason)
+          : PremiumPurchaseResult.unverified();
     }
 
     if (verify.status == PremiumVerifyStatus.pending) {
@@ -83,10 +85,11 @@ class PremiumGrantPolicy {
         );
         return committed ? result : PremiumPurchaseResult.unverified();
       }
-      return PremiumPurchaseResult.unverified();
+      return PremiumPurchaseResult.unverifiedFor(verify.reason);
     }
 
-    return PremiumPurchaseResult.unverified();
+    // D-189 — an ownership reason travels to the UI (mapped, never raw).
+    return PremiumPurchaseResult.unverifiedFor(verify.reason);
   }
 
   Future<PremiumVerifyResult> _runVerify(

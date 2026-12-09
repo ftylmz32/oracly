@@ -13,6 +13,9 @@ abstract final class FirebaseAuthErrors {
     if (code.contains('network')) {
       return NetworkException.noConnection();
     }
+    if (code == 'operation-not-allowed') {
+      return NetworkException.unauthorized(AuthCopy.notConfigured);
+    }
     if (code == 'no-current-user') {
       return NetworkException.unauthorized(AuthCopy.noCurrentUser);
     }

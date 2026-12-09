@@ -30,7 +30,10 @@ import { ErrorCode, errorEnvelope, successEnvelope, type ErrorCodeName } from '.
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createSharedWindowStore, type SharedWindowStore } from '../rate-limit/shared-window-store.js';
-import { systemClock, type ServerClock } from '../reading/clock.js';
+import { systemClock, toEpochMs, type ServerClock } from '../reading/clock.js';
+import { firstFreeRef } from '../energy/orchestrator/free-first-reading.js';
+import { weeklyFreeRef } from '../energy/orchestrator/weekly-free-reading.js';
+import { istanbulWeekKey } from '../energy/orchestrator/week-key.js';
 import { createEnergyStoreNotices, createEnergyWallet, type EnergyWallet } from './energy-wallet-wiring.js';
 
 export { createEnergyStoreNotices };
@@ -58,7 +61,7 @@ const REFUSAL: Readonly<Record<string, readonly [number, ErrorCodeName]>> = {
   rate_limited: [429, ErrorCode.rateLimited],
   daily_cap_reached: [429, ErrorCode.energyAdDailyLimit],
   global_cap_reached: [429, ErrorCode.energyAdDailyLimit],
-  open_attempt_limit: [429, ErrorCode.energyAdDailyLimit],
+  open_attempt_limit: [409, ErrorCode.energyAdPendingVerification],
 };
 
 function refuse(reply: FastifyReply, failure: EnergyAdServiceFailure) {
@@ -96,10 +99,31 @@ export async function registerEnergyWalletRoutes(
     if (!wallet.ledger) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
     try {
       const balance = await wallet.ledger.getBalance(identityKey);
+      let adRewardStatus: 'available' | 'pending_verification' | 'daily_limit' | 'unavailable' = 'unavailable';
+      if (ssv !== null && wallet.rewards.enabled) {
+        const daily = await wallet.rewards.attempts.dailyStatus(identityKey);
+        adRewardStatus = daily.status;
+      }
+      let firstFreeAvailable = false;
+      let weeklyFreeAvailable = false;
+      if (config.coffeeSpendOrchestratorEnabled && deps.firestore) {
+        const nowMs = toEpochMs((deps.clock ?? systemClock()).now());
+        const weekKey = istanbulWeekKey(nowMs);
+        const [firstSnap, weeklySnap] = await Promise.all([
+          firstFreeRef(deps.firestore, identityKey).get(),
+          weeklyFreeRef(deps.firestore, identityKey, weekKey).get(),
+        ]);
+        firstFreeAvailable = !firstSnap.exists;
+        weeklyFreeAvailable = !weeklySnap.exists;
+      }
       return reply.code(200).send(successEnvelope({
         available: balance.available,
         reserved: balance.reserved,
-        adRewardAvailable: ssv !== null,
+        adRewardAvailable: adRewardStatus === 'available',
+        adRewardStatus,
+        firstFreeAvailable,
+        weeklyFreeAvailable,
+        coffeeCost: 20,
       }));
     } catch {
       return reply.code(503).send(errorEnvelope(ErrorCode.internalError));
@@ -118,6 +142,13 @@ export async function registerEnergyWalletRoutes(
     const attemptId = (request.params as { attemptId?: unknown } | null)?.attemptId;
     const started = await wallet.attempts.start(caller(request), attemptId);
     return started.ok ? reply.code(200).send(successEnvelope(started.started)) : refuse(reply, started);
+  });
+
+  app.post('/v1/energy/ad-attempts/:attemptId/cancel', { preHandler: [auth, appCheck] }, async (request, reply) => {
+    if (!ssv) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+    const attemptId = (request.params as { attemptId?: unknown } | null)?.attemptId;
+    const cancelled = await wallet.attempts.cancel(caller(request), attemptId);
+    return cancelled.ok ? reply.code(200).send(successEnvelope(cancelled.cancelled)) : refuse(reply, cancelled);
   });
 
   app.get('/v1/energy/ad-ssv', async (request, reply) => {

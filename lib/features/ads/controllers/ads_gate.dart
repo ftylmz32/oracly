@@ -262,6 +262,51 @@ class AdsGate extends ChangeNotifier {
     return _set(AdsGateStatus.ready);
   }
 
+  /// Prepares UMP consent + MobileAds SDK for a **voluntary, user-initiated**
+  /// rewarded ad (e.g. Energy ad) even when Premium suppresses passive ads.
+  /// Never enables passive ads (`_status` stays unchanged when blocked).
+  Future<bool> prepareVoluntaryRewardedAd() async {
+    if (_disposed || !_rolloutEnabled()) return false;
+    if (!_environment.supportedPlatform ||
+        !_environment.appIdConfigured ||
+        !_environment.releaseApproved) {
+      return false;
+    }
+    if (canRequestAds) return true;
+    try {
+      await _port.requestConsentInfoUpdate().timeout(stepTimeout);
+    } catch (_) {
+      return false;
+    }
+    if (_disposed) return false;
+    final status = await _consentStatus();
+    if (_disposed) return false;
+    if (status == AdsConsentStatus.required) {
+      if (!_formLock.tryAcquire()) return false;
+      try {
+        await _port.loadAndShowConsentFormIfRequired().timeout(
+          const Duration(minutes: 10),
+        );
+      } catch (_) {
+        return false;
+      } finally {
+        _formLock.release();
+      }
+      if (_disposed) return false;
+    }
+    final allowed = await _safe(_port.canRequestAds);
+    if (_disposed || !allowed) return false;
+    if (!_sdkStarted) {
+      try {
+        await _port.initialize().timeout(stepTimeout);
+        _sdkStarted = true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return !_disposed;
+  }
+
   /// Opens UMP's privacy options (re-consent / withdraw) — separate from
   /// the initial consent form, user-opened only, never while another UMP
   /// form is open. Re-evaluates afterwards: withdrawn consent drops the

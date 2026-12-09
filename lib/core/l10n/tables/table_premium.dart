@@ -204,6 +204,36 @@ const kL10nPremium = <String, L10nTriple>{
     'We could not find your purchase details. Try restoring your purchases.',
     'Не удалось найти данные покупки. Попробуй восстановить покупки.',
   ),
+  'premium.ownership_review_pending': L10nTriple(
+    'Bu satın alma için sahiplik incelemesi sürüyor. İnceleme tamamlanınca üyelik durumun burada güncellenir; yeniden satın alman gerekmez.',
+    'An ownership review is in progress for this purchase. Your membership status will update here once it is complete; you do not need to buy again.',
+    'Для этой покупки идёт проверка владения. Когда она завершится, статус подписки обновится здесь; покупать заново не нужно.',
+  ),
+  'premium.ownership_review_denied': L10nTriple(
+    'Bu satın alma bu hesapta doğrulanamadı. Bir yanlışlık olduğunu düşünüyorsan destekle iletişime geç.',
+    'This purchase could not be confirmed for this account. If you think this is a mistake, please contact support.',
+    'Эту покупку не удалось подтвердить для этого аккаунта. Если считаешь, что это ошибка, свяжись с поддержкой.',
+  ),
+  'premium.ownership_check_unavailable': L10nTriple(
+    'Üyelik sahipliği şu anda kontrol edilemiyor. Bu geçici bir durum; lütfen daha sonra tekrar dene.',
+    'We cannot check membership ownership right now. This is temporary; please try again later.',
+    'Сейчас не удаётся проверить владение подпиской. Это временно; попробуй позже.',
+  ),
+  'premium.ownership_account_deleted': L10nTriple(
+    'Bu hesap silindiği ya da silinme sürecinde olduğu için üyelik bu hesapta kullanılamıyor. Yardım için destekle iletişime geç.',
+    'This account has been deleted or is being deleted, so the membership cannot be used on it. Please contact support if you need help.',
+    'Этот аккаунт удалён или удаляется, поэтому подписку нельзя использовать в нём. Если нужна помощь, свяжись с поддержкой.',
+  ),
+  'premium.ownership_recovered': L10nTriple(
+    'Premium üyeliğin bu hesapta yeniden etkinleştirildi.',
+    'Your Premium membership is active again on this account.',
+    'Премиум-подписка снова активна в этом аккаунте.',
+  ),
+  'premium.ownership_support': L10nTriple(
+    'Destekle iletişime geç',
+    'Contact support',
+    'Связаться с поддержкой',
+  ),
   'premium.unlock_title': L10nTriple(
     'ÜCRETSİZ KALAN',
     'WHAT STAYS FREE',

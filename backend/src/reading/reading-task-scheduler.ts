@@ -72,7 +72,12 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
     // E-07: a reconcile task ALWAYS targets this release; the pinned revision
     // predates the ledger and cannot reconcile.
     const reconcile = input.trigger === 'reconcile';
-    const pinned = !reconcile && input.route === 'coffee-v3' && !paid && !this.config.iosReleaseWorker;
+    const pinned =
+      !reconcile &&
+      input.route === 'coffee-v3' &&
+      !paid &&
+      !this.config.iosReleaseWorker &&
+      !this.config.coffeeSpendOrchestratorEnabled;
     const iosProblem = iosReleaseWorkerProblem({
       enabled: this.config.iosReleaseWorker,
       targetUrl: this.config.readingTaskTargetUrl,

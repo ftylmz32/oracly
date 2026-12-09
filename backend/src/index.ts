@@ -128,6 +128,7 @@ const app = await buildServer({
   logger: true,
   spendGuard,
   readingOperationRepository: readingWiring.repository,
+  readingOperations: readingWiring.operations,
   readingClock: readingWiring.clock,
   readingWaitPolicy: readingWiring.policy,
   gemLedger: readingWiring.gemLedger ?? undefined,

@@ -242,6 +242,7 @@ function buildSsvEnergyVerifier(deps: SsvCoreDeps, brand: WeakSet<object>): SsvE
         return none({ rejected: true, reason: 'claim_unverified' });
       }
       const claimRecord = claim as Record<string, unknown>;
+      const claimAdUnitId = primitiveField(claimRecord, 'adUnitId');
       const claimFields = Object.freeze({
         purpose: primitiveField(claimRecord, 'purpose'),
         owner: primitiveField(claimRecord, 'owner'),
@@ -267,7 +268,7 @@ function buildSsvEnergyVerifier(deps: SsvCoreDeps, brand: WeakSet<object>): SsvE
       }
       const verification = Object.freeze({
         transactionId: primitive(parsed.transactionId),
-        adUnit: primitive(parsed.adUnit),
+        adUnit: resolveAuthorizedAdUnit(primitive(parsed.adUnit), claimAdUnitId),
         claim: claimFields,
         attempt,
       });
@@ -309,4 +310,23 @@ function primitive(value: unknown): unknown {
 
 function primitiveField(record: Record<string, unknown>, key: string): unknown {
   return Object.prototype.hasOwnProperty.call(record, key) ? primitive(record[key]) : undefined;
+}
+
+const NUMERIC_AD_UNIT_SLOT = /^\d{6,20}$/;
+
+/**
+ * Matches Google AdMob SSV's numeric `ad_unit` slot ID (e.g. `6322159208`)
+ * ONLY against the exact `/` suffix of the HMAC-verified `claimAdUnitId`
+ * (`ca-app-pub-8094570449180229/6322159208`). Anything else passes through
+ * untouched (fail closed).
+ */
+export function resolveAuthorizedAdUnit(rawAdUnit: unknown, claimAdUnitId: unknown): unknown {
+  if (typeof rawAdUnit !== 'string' || typeof claimAdUnitId !== 'string') return rawAdUnit;
+  const raw = rawAdUnit.trim();
+  const claimed = claimAdUnitId.trim();
+  if (raw === claimed) return claimed;
+  if (!NUMERIC_AD_UNIT_SLOT.test(raw)) return rawAdUnit;
+  const slash = claimed.lastIndexOf('/');
+  if (slash <= 0 || slash === claimed.length - 1) return rawAdUnit;
+  return claimed.slice(slash + 1) === raw ? claimed : rawAdUnit;
 }

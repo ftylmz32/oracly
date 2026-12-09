@@ -200,8 +200,9 @@ export class EnergyAdCreditService {
         const personal = parseDailyCounter(personalSnap.exists ? personalSnap.data() : null, { day, identityKey });
         const globalDay = parseDailyCounter(globalSnap.exists ? globalSnap.data() : null, { day });
         // D-211: started → acceptance bucket; not started → start bucket.
+        // A cancelled attempt already released its reservation; treat as unheld.
         const bucket = attemptReservationBucket(attempt);
-        const held = reservationActive(bucket, nowMs);
+        const held = attempt.cancelledAtMs == null && reservationActive(bucket, nowMs);
         if (held) {
           // The attempt still holds its slot: it must be recorded in both counters.
           if ((personal.reservations.get(bucket) ?? 0) < 1 || (globalDay.reservations.get(bucket) ?? 0) < 1) {
@@ -212,9 +213,9 @@ export class EnergyAdCreditService {
           if (personal.count + activeReservations(personal, nowMs) > policy.caps.perUserDaily) throw new EnergyAdError('daily_cap_reached');
           if (globalDay.count + activeReservations(globalDay, nowMs) > policy.caps.globalDaily) throw new EnergyAdError('global_cap_reached');
         } else {
-          // A started attempt keeps its slot until acceptUntilMs (checked above).
-          if (attempt.startedAtMs !== null) throw new EnergyAdError('corrupt_state');
-          // D-211: never started and its short start reservation lapsed →
+          // A started (non-cancelled) attempt keeps its slot until acceptUntilMs (checked above).
+          if (attempt.startedAtMs !== null && attempt.cancelledAtMs == null) throw new EnergyAdError('corrupt_state');
+          // D-211: never started (or cancelled) and reservation released →
           // credited only if one more unit still fits BOTH ceilings now.
           if (personal.count + activeReservations(personal, nowMs) + 1 > policy.caps.perUserDaily) throw new EnergyAdError('daily_cap_reached');
           if (globalDay.count + activeReservations(globalDay, nowMs) + 1 > policy.caps.globalDaily) throw new EnergyAdError('global_cap_reached');

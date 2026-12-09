@@ -50,9 +50,27 @@ const kL10nEnergy = <String, L10nTriple>{
     'Сегодняшняя реклама уже использована. Завтра она откроется снова.',
   ),
   'energy.state.ad_not_done': L10nTriple(
-    'Reklam tamamlanmadı. Enerji eklenmedi.',
-    'The ad was not completed. No energy was added.',
-    'Реклама не завершена. Энергия не добавлена.',
+    'Reklam tamamlanmadı. Enerji eklenmedi; günlük hakkın korundu.',
+    'The ad was not completed. No energy was added; your daily right is preserved.',
+    'Реклама не завершена. Энергия не добавлена; дневное право сохранено.',
+  ),
+  'energy.state.ad_load_failed': L10nTriple(
+    'Reklam şu an yüklenemedi. Günlük hakkın korundu; tekrar deneyebilirsin.',
+    'The ad could not load right now. Your daily right is preserved; you can try again.',
+    'Реклама сейчас не загрузилась. Дневное право сохранено; попробуй ещё раз.',
+  ),
+  'energy.lobby.start': L10nTriple('Falına Başla', 'Start Reading', 'Начать гадание'),
+  'energy.lobby.earn': L10nTriple('Enerji Kazan', 'Earn Energy', 'Получить энергию'),
+  'energy.lobby.buy': L10nTriple('Enerji Satın Al', 'Buy Energy', 'Купить энергию'),
+  'energy.lobby.need_access': L10nTriple(
+    'Fotoğraf yüklemeye geçmek için 20 enerji veya aktif fal hakkı gerekiyor.',
+    'You need 20 energy or an active reading right before uploading photos.',
+    'Для загрузки фото нужно 20 энергии или активное право на гадание.',
+  ),
+  'energy.lobby.rules': L10nTriple(
+    'İlk kahve falın ücretsiz ve reklamsız. Haftada 1 ücretsiz kahve falı Pazartesi (İstanbul saati) yenilenir. Günde 1 gönüllü reklam +5 enerji.',
+    'Your first coffee reading is free and ad-free. 1 free weekly coffee reading resets Monday (Istanbul time). 1 voluntary ad per day grants +5 energy.',
+    'Первое гадание на кофе бесплатно и без рекламы. 1 бесплатное гадание в неделю обновляется в понедельник (время Стамбула). 1 добровольная реклама в день даёт +5 энергии.',
   ),
   'energy.state.unavailable': L10nTriple(
     'Şu anda açılamadı. Enerji eklenmedi; biraz sonra yeniden deneyebilirsin.',

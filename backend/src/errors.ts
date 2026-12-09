@@ -50,6 +50,8 @@ export const ErrorCode = {
   rewardedAdRequired: 'rewarded_ad_required',
   /** PO FIX 21 — today's rewarded-ad energy is already earned (or the day's ad pool is full). */
   energyAdDailyLimit: 'energy_ad_daily_limit',
+  /** An uncredited ad attempt is still awaiting SSV verification. */
+  energyAdPendingVerification: 'energy_ad_pending_verification',
   /** D-223 K8 — coffee spend flag on: a standard coffee create must use the V3 capture contract. */
   coffeeV3Required: 'coffee_v3_required',
   /** D-223 K10 — coffee spend flag on: coffee is created on the standard route, not the paid one. */
