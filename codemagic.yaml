@@ -375,7 +375,40 @@ workflows:
 
       - name: Set up iOS code signing
         script: |
+          set -eo pipefail
           xcode-project use-profiles --project ios/Runner.xcodeproj --custom-export-options='{"testFlightInternalTestingOnly": true}' --verbose
+          python3 - <<'PY'
+          import glob
+          import os
+          import plistlib
+          import subprocess
+
+          profile_dirs = [
+              os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles"),
+              "/Users/builder/Library/MobileDevice/Provisioning Profiles",
+          ]
+          profiles = []
+          for d in profile_dirs:
+              profiles.extend(glob.glob(os.path.join(d, "*.mobileprovision")))
+          if not profiles:
+              raise SystemExit("STOP: no provisioning profiles found after use-profiles")
+
+          matched = False
+          for path in sorted(set(profiles)):
+              raw = subprocess.check_output(["security", "cms", "-D", "-i", path])
+              data = plistlib.loads(raw)
+              ent = data.get("Entitlements", {})
+              app_id = ent.get("application-identifier", "")
+              if isinstance(app_id, str) and app_id.endswith(".app.oracly"):
+                  if ent.get("com.apple.developer.applesignin") != ["Default"]:
+                      raise SystemExit(
+                          "STOP: app.oracly provisioning profile missing com.apple.developer.applesignin=['Default']"
+                      )
+                  matched = True
+          if not matched:
+              raise SystemExit("STOP: no provisioning profile matched *.app.oracly")
+          print("Provisioning profile preflight OK: app.oracly has Sign in with Apple Default")
+          PY
 
       - name: Create QA dart-defines
         script: |
@@ -446,14 +479,21 @@ workflows:
 
       - name: Build iOS QA IPA
         script: |
+          set -eo pipefail
           flutter build ipa --release \
             --dart-define-from-file=tool/dart_defines.ios_qa.json \
             --build-name=1.0.2 \
             --build-number=15 \
             --export-options-plist=/Users/builder/export_options.plist
+          shopt -s nullglob
+          ipas=(build/ios/ipa/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ] || [ ! -f "${ipas[0]}" ]; then
+            echo "STOP: expected exactly 1 IPA under build/ios/ipa, found ${#ipas[@]}"
+            exit 1
+          fi
           rm -rf /tmp/oracly-ipa
           mkdir -p /tmp/oracly-ipa
-          unzip -q build/ios/ipa/*.ipa -d /tmp/oracly-ipa
+          unzip -q "${ipas[0]}" -d /tmp/oracly-ipa
           codesign -d --entitlements :- /tmp/oracly-ipa/Payload/Runner.app > /tmp/oracly-ent.plist
           python3 tool/ios/signed_entitlements.py /tmp/oracly-ent.plist
           python3 - <<'PY'
