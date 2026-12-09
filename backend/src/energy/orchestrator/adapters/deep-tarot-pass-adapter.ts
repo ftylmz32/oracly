@@ -40,6 +40,7 @@ import { spendCorrupt } from '../spend-decision-model.js';
 import {
   issueAdapterHold,
   issueAdapterSettle,
+  registerAdapterClass,
   type ProtectedHold,
   type ProtectedReserveInput,
   type ProtectedRightAdapter,
@@ -228,3 +229,6 @@ function requireOp(doc: DeepTarotPassLedgerDoc, opKey: string): DeepTarotPassOpR
 function cloneDoc(doc: DeepTarotPassLedgerDoc): DeepTarotPassLedgerDoc {
   return { ...doc, ops: { ...doc.ops }, migrations: { ...doc.migrations } };
 }
+
+// D-208: the ONE real class allowed for `deep_tarot_pass` (module top level, once).
+registerAdapterClass('deep_tarot_pass', DeepTarotPassAdapter);
