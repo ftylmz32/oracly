@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import {
   COFFEE_SPEND_PRODUCTION_ENABLED,
@@ -7,7 +8,18 @@ import {
   loadConfig,
   productionEnergyAuthorized,
 } from '../src/config.js';
-import { createHeldReconcileWorker } from '../src/energy/orchestrator/spend-orchestrator.js';
+import { FirestoreEnergyLedger } from '../src/energy/energy-ledger.js';
+import { balanceId, ENERGY_CONSUMPTION_PRIORITY, lotIdFor, sourceRefHashFor } from '../src/energy/energy-ledger-model.js';
+import { createHeldReconcileWorker, createSpendOrchestrator } from '../src/energy/orchestrator/spend-orchestrator.js';
+import { decisionIdFor } from '../src/energy/orchestrator/spend-decision-model.js';
+import {
+  APPROVED_PILOT_ENERGY_COST_TABLE,
+  coffeeSpendPrerequisitesFor,
+  createQaHeldReconcileWorker,
+} from '../src/reading/coffee-spend-port-resolver.js';
+import { createCoffeeSpendProtectedAdapters } from '../src/energy/orchestrator/adapters/index.js';
+import { COFFEE_V3_CAPTURE_CONTRACT } from '../src/reading/operation-model.js';
+import { FirestoreReadingCreditLedger } from '../src/reading/reading-credit-ledger.js';
 import { registerEnergyWalletRoutes } from '../src/routes/energy-wallet.js';
 import {
   ENERGY_PENDING_CONSUME_PATH,
@@ -266,6 +278,168 @@ describe('REL-02B-1 / 1B production energy gates & in-flight safety', () => {
       assert.equal((await prodApp.inject({ method: 'POST', url: ENERGY_PENDING_CONSUME_PATH })).statusCode, 401);
       assert.equal((await prodApp.inject({ method: 'POST', url: HELD_RECONCILE_PATH })).statusCode, 401);
       await prodApp.close();
+
+      // 4. Real buildServer + createQaHeldReconcileWorker + createCoffeeSpendProtectedAdapters:
+      //    - activation=false & admissionCeilingMicros=null
+      //    - synthetic held_unknown reservation genuinely recovered to released (balance restored)
+      //    - new energy spend remains closed (createReserve === null)
+      type Doc = Record<string, unknown>;
+      const docs = new Map<string, Doc>();
+      const makeRef = (path: string) => ({
+        path,
+        async get() {
+          const d = docs.get(path);
+          return { exists: d !== undefined, data: () => (d ? { ...d } : undefined) };
+        },
+      });
+      const fakeDb = {
+        collection(name: string) {
+          const makeQuery = (filters: Array<[string, unknown]>, order: string | null, after: unknown, lim: number | null) => ({
+            where: (field: string, _op: string, value: unknown) => makeQuery([...filters, [field, value]], order, after, lim),
+            orderBy: (field: unknown) => makeQuery(filters, field as string, after, lim),
+            startAfter: (value: unknown) => makeQuery(filters, order, value, lim),
+            limit: (n: number) => makeQuery(filters, order, after, n),
+            async get() {
+              let rows = [...docs.entries()]
+                .filter(([path]) => path.startsWith(`${name}/`) && !path.slice(name.length + 1).includes('/'))
+                .map(([path, data]) => ({ id: path.slice(name.length + 1), data }))
+                .filter((r) => filters.every(([f, v]) => r.data[f] === v));
+              if (order) rows.sort((x, y) => String(x.data[order]).localeCompare(String(y.data[order])));
+              if (order && after !== undefined) rows = rows.filter((r) => String(r.data[order]) > String(after));
+              if (lim !== null) rows = rows.slice(0, lim);
+              return { docs: rows.map((r) => ({ id: r.id, data: () => ({ ...r.data }) })) };
+            },
+          });
+          return { doc: (id: string) => makeRef(`${name}/${id}`), ...makeQuery([], null, undefined, null) };
+        },
+        async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+          const pending = new Map<string, Doc | null>();
+          const p = (ref: unknown) => (ref as { path: string }).path;
+          const tx = {
+            get: async (ref: unknown) => {
+              const d = pending.has(p(ref)) ? pending.get(p(ref)) : docs.get(p(ref));
+              return { exists: d != null, data: () => (d ? { ...d } : undefined) };
+            },
+            set: (ref: unknown, data: Doc) => { pending.set(p(ref), { ...data }); },
+            update: (ref: unknown, data: Doc) => { pending.set(p(ref), { ...(docs.get(p(ref)) ?? {}), ...data }); },
+            delete: (ref: unknown) => { pending.set(p(ref), null); },
+          };
+          const out = await fn(tx);
+          for (const [path, data] of pending) {
+            if (data === null) docs.delete(path);
+            else docs.set(path, data);
+          }
+          return out;
+        },
+      };
+
+      const owner = 'sub:rel02d2-synthetic-owner';
+      const operationId = createHash('sha256').update('rel02d2-synthetic-held-op').digest('hex').slice(0, 32);
+      const clock = { now: () => new Date('2026-12-09T12:00:00Z'), nowMs: () => Date.parse('2026-12-09T12:00:00Z') };
+      const sourceRef = 'synthetic\0rel02d2-lot';
+      const lotId = lotIdFor('purchase', sourceRef);
+      docs.set(`energyLots/${lotId}`, {
+        schemaVersion: 2, lotId, identityKey: owner, ownerRemoved: false, source: 'purchase',
+        sourceRefHash: sourceRefHashFor('purchase', sourceRef), amount: 20, remaining: 20, reserved: 0,
+        committed: 0, revoked: 0, forfeited: 0, createdAtMs: 1_000, updatedAtMs: 1_000, expiresAtMs: null, pendingRevocation: false,
+      });
+      docs.set(`energyBalances/${balanceId(owner)}`, {
+        schemaVersion: 1, identityKey: owner, available: 20, reserved: 0,
+        openLots: [{ lotId, source: 'purchase', priority: ENERGY_CONSUMPTION_PRIORITY.purchase, createdAtMs: 1_000 }],
+        version: 1, createdAtMs: 1_000, updatedAtMs: 1_000,
+      });
+      docs.set(`readingOperations/${operationId}`, {
+        schemaVersion: 1, operationId, ownerUserId: owner, readingType: 'coffee', language: 'tr', status: 'waiting',
+        createdAtMs: 1_000, readyAtMs: 1_000, updatedAtMs: 1_000, sourceRequestId: 'synthetic-src-rel02d2',
+        resultId: null, failureCode: null, acceleratedAtMs: null, gemDebitId: null, executionStartedAtMs: null,
+        executionMode: 'durable', coffeeIntention: null, coffeeInputContract: null, coffeeCaptureContract: COFFEE_V3_CAPTURE_CONTRACT,
+      });
+
+      // Seed a canonical held_unknown decision using the real orchestrator in local test setup,
+      // then transition the operation to failed so persisted evidence proves not_delivered -> refund.
+      const prevVitest = process.env.VITEST;
+      process.env.VITEST = 'true';
+      try {
+        const creditLedger = new FirestoreReadingCreditLedger(fakeDb as never, clock as never);
+        const seedPort = createSpendOrchestrator(fakeDb as never, clock as never, {
+          energyLedger: new FirestoreEnergyLedger(fakeDb as never, clock as never),
+          costTable: APPROVED_PILOT_ENERGY_COST_TABLE,
+          weeklyFreeKinds: new Set(),
+          adapters: createCoffeeSpendProtectedAdapters(fakeDb as never, creditLedger),
+          readingFlowSettlement: true,
+        });
+        await seedPort.reserve({ identityKey: owner }, { operationId });
+        // Mark operation as failed without delivery so release transitions through held_unknown → reconciled
+        const dId = decisionIdFor(owner, operationId);
+        const decisionDoc = docs.get(`spendDecisions/${dId}`)!;
+        docs.set(`spendDecisions/${dId}`, { ...decisionDoc, state: 'held_unknown', heldAtMs: clock.nowMs() });
+        docs.set(`readingOperations/${operationId}`, {
+          ...docs.get(`readingOperations/${operationId}`)!,
+          status: 'failed',
+          failureCode: 'unavailable',
+        });
+      } finally {
+        if (prevVitest === undefined) delete process.env.VITEST;
+        else process.env.VITEST = prevVitest;
+      }
+
+      const dId = decisionIdFor(owner, operationId);
+      assert.equal(docs.get(`spendDecisions/${dId}`)?.state, 'held_unknown');
+      assert.equal((docs.get(`energyBalances/${balanceId(owner)}`)?.reserved as number) > 0, true);
+
+      // Verify new energy spend remains CLOSED when protectedAdapters=null (activation=false)
+      const closedNewSpend = coffeeSpendPrerequisitesFor({
+        costTable: APPROVED_PILOT_ENERGY_COST_TABLE,
+        firstFreePolicy: 'oncePerAccountPilot',
+        weeklyFreeKinds: new Set(['coffee']),
+        spendCapMicros: 5_000_000,
+        killSwitch: false,
+        admissionCeilingMicros: null,
+        protectedAdapters: null,
+      });
+      assert.equal(closedNewSpend.createReserve, null);
+      assert.equal(closedNewSpend.createBinding, null);
+
+      // Now assemble the REAL production held-reconcile worker (activation=false, admissionCeilingMicros=null)
+      const realWorker = createQaHeldReconcileWorker(
+        {
+          costTable: APPROVED_PILOT_ENERGY_COST_TABLE,
+          firstFreePolicy: 'oncePerAccountPilot',
+          weeklyFreeKinds: new Set(['coffee']),
+          spendCapMicros: 5_000_000,
+          killSwitch: false,
+          admissionCeilingMicros: null,
+          protectedAdapters: createCoffeeSpendProtectedAdapters,
+        },
+        fakeDb as never,
+        clock as never,
+      );
+      assert.ok(realWorker !== null, 'heldWorker must assemble even with admissionCeilingMicros=null and activation=false');
+      const liveApp = await buildServer({
+        config: config as never,
+        appCheck: { mode: 'bypass', verify: async () => ({ ok: true }) } as never,
+        aiConsentRecords: stubConsent,
+        registerReviewAccess: async () => {},
+        registerEnergyWallet: async (routeApp, routeConfig) => {
+          await registerQaSchedulerWorkerRoutes(
+            routeApp,
+            routeConfig,
+            { firestore: fakeDb as never, packs: null, heldWorker: realWorker },
+            async () => true,
+          );
+        },
+      });
+      const heldRes = await liveApp.inject({ method: 'POST', url: HELD_RECONCILE_PATH, payload: {} });
+      assert.equal(heldRes.statusCode, 200);
+      const heldBody = heldRes.json() as { status: string; scanned: number; items: Array<{ decisionId: string; outcome: string }> };
+      assert.equal(heldBody.status, 'ok');
+      assert.equal(heldBody.scanned, 1);
+      assert.equal(heldBody.items[0]?.decisionId, dId);
+      assert.equal(heldBody.items[0]?.outcome, 'released');
+      assert.equal(docs.get(`spendDecisions/${dId}`)?.state, 'released');
+      assert.equal(docs.get(`energyBalances/${balanceId(owner)}`)?.available, 20);
+      assert.equal(docs.get(`energyBalances/${balanceId(owner)}`)?.reserved, 0);
+      await liveApp.close();
     } finally {
       if (prevService === undefined) delete process.env.K_SERVICE;
       else process.env.K_SERVICE = prevService;

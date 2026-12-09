@@ -237,12 +237,20 @@ export function createQaHeldReconcileWorker(
   firestore: FirestoreLike,
   clock: ServerClock,
 ): HeldReconcileWorker | null {
-  if (!coffeeSpendAssemblyReady(inputs)) return null;
+  if (!inputs || !validCostTable(inputs.costTable) || typeof inputs.protectedAdapters !== 'function') return null;
   if (!firestore || typeof firestore.runTransaction !== 'function') return null;
-  const parts = assembleParts(inputs, firestore, clock);
+  const ledger = new FirestoreReadingCreditLedger(firestore, clock);
+  const deps: Partial<SpendOrchestratorDeps> = {
+    energyLedger: new FirestoreEnergyLedger(firestore, clock),
+    costTable: inputs.costTable as EnergyCostTable,
+    weeklyFreeKinds: new Set<string>(inputs.weeklyFreeKinds ?? []),
+    ...(inputs.firstFreePolicy ? { firstFreePolicy: inputs.firstFreePolicy } : {}),
+    adapters: inputs.protectedAdapters(firestore, ledger),
+    readingFlowSettlement: true,
+  };
   const service = (process.env.K_SERVICE ?? '').trim();
   return createHeldReconcileWorker(firestore, clock, {
-    ...parts.deps,
+    ...deps,
     candidates: firestoreHeldCandidateSource(firestore as FirestoreQueryStoreLike),
     qaSchedulerBound: service === 'oracly-api-play-qa' || service === '',
     productionSchedulerBound: service === 'oracly-api',

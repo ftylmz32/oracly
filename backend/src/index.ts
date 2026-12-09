@@ -161,7 +161,11 @@ const app = await buildServer({
     if ((!routeConfig.playQaService && !prodRecoveryAllowed) || !clock) return;
     const packs = createEnergyStorePacks(routeConfig, firestore, clock).packs;
     const heldWorker = firestore
-      ? createQaHeldReconcileWorker(coffeeSpendAssembly, firestore, clock)
+      ? createQaHeldReconcileWorker(
+          { ...coffeeSpendAssembly, protectedAdapters: createCoffeeSpendProtectedAdapters },
+          firestore,
+          clock,
+        )
       : null;
     await registerQaSchedulerWorkerRoutes(routeApp, routeConfig, {
       firestore,
