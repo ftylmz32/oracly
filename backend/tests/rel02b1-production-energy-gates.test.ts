@@ -14,6 +14,7 @@ import {
   HELD_RECONCILE_PATH,
   registerQaSchedulerWorkerRoutes,
 } from '../src/routes/qa-scheduler-workers.js';
+import { buildServer } from '../src/server.js';
 
 describe('REL-02B-1 / 1B production energy gates & in-flight safety', () => {
   it('keeps production energy default-off and blocks new spend', () => {
@@ -226,6 +227,45 @@ describe('REL-02B-1 / 1B production energy gates & in-flight safety', () => {
       assert.equal(a1.statusCode, 200);
       assert.equal(a2.statusCode, 200);
       await appAuth.close();
+
+      // 3. Real buildServer startup chain: fail-closed on wrong DB (404), registered on (default) (401 unauth)
+      const stubConsent = { get: async () => null, save: async () => {} } as never;
+      const wrongDbConfig = { ...config, firestoreDatabaseId: 'oracly-play-qa' };
+      const wrongApp = await buildServer({
+        config: wrongDbConfig as never,
+        appCheck: { mode: 'bypass', verify: async () => ({ ok: true }) } as never,
+        aiConsentRecords: stubConsent,
+        registerReviewAccess: async () => {},
+        registerEnergyWallet: async (routeApp, routeConfig) => {
+          const prodRecoveryAllowed =
+            routeConfig.appEnv === 'production'
+            && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
+            && (routeConfig.firestoreDatabaseId === null || routeConfig.firestoreDatabaseId === '(default)');
+          if (!routeConfig.playQaService && !prodRecoveryAllowed) return;
+          await registerQaSchedulerWorkerRoutes(routeApp, routeConfig, { firestore: null, packs: null, heldWorker: null }, async () => false);
+        },
+      });
+      assert.equal((await wrongApp.inject({ method: 'POST', url: ENERGY_PENDING_CONSUME_PATH })).statusCode, 404);
+      assert.equal((await wrongApp.inject({ method: 'POST', url: HELD_RECONCILE_PATH })).statusCode, 404);
+      await wrongApp.close();
+
+      const prodApp = await buildServer({
+        config: config as never,
+        appCheck: { mode: 'bypass', verify: async () => ({ ok: true }) } as never,
+        aiConsentRecords: stubConsent,
+        registerReviewAccess: async () => {},
+        registerEnergyWallet: async (routeApp, routeConfig) => {
+          const prodRecoveryAllowed =
+            routeConfig.appEnv === 'production'
+            && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
+            && (routeConfig.firestoreDatabaseId === null || routeConfig.firestoreDatabaseId === '(default)');
+          if (!routeConfig.playQaService && !prodRecoveryAllowed) return;
+          await registerQaSchedulerWorkerRoutes(routeApp, routeConfig, { firestore: null, packs: null, heldWorker: null }, async () => false);
+        },
+      });
+      assert.equal((await prodApp.inject({ method: 'POST', url: ENERGY_PENDING_CONSUME_PATH })).statusCode, 401);
+      assert.equal((await prodApp.inject({ method: 'POST', url: HELD_RECONCILE_PATH })).statusCode, 401);
+      await prodApp.close();
     } finally {
       if (prevService === undefined) delete process.env.K_SERVICE;
       else process.env.K_SERVICE = prevService;

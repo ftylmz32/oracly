@@ -55,7 +55,9 @@ export async function registerQaSchedulerWorkerRoutes(
   authorize: (request: FastifyRequest) => Promise<boolean> = verifyCloudTask(config),
 ): Promise<void> {
   const productionRecoveryAllowed =
-    config.appEnv === 'production' && (process.env.K_SERVICE ?? '').trim() === 'oracly-api';
+    config.appEnv === 'production'
+    && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
+    && (config.firestoreDatabaseId === null || config.firestoreDatabaseId === '(default)');
   if (!config.playQaService && !productionRecoveryAllowed) return;
 
   app.post(ENERGY_PENDING_CONSUME_PATH, async (request, reply) => {

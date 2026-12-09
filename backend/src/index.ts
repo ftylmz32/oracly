@@ -154,7 +154,11 @@ const app = await buildServer({
       clock,
       sharedWindowStore: deps.sharedWindowStore,
     });
-    if (!routeConfig.playQaService || !clock) return;
+    const prodRecoveryAllowed =
+      routeConfig.appEnv === 'production'
+      && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
+      && (routeConfig.firestoreDatabaseId === null || routeConfig.firestoreDatabaseId === '(default)');
+    if ((!routeConfig.playQaService && !prodRecoveryAllowed) || !clock) return;
     const packs = createEnergyStorePacks(routeConfig, firestore, clock).packs;
     const heldWorker = firestore
       ? createQaHeldReconcileWorker(coffeeSpendAssembly, firestore, clock)
