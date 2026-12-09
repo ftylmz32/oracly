@@ -67,16 +67,27 @@ export type EnergyWallet = Readonly<{
   accountTokens: FirestoreReadingCreditLedger | null;
 }>;
 
-function qaLedgerTarget(config: AppConfig): 'qa' | null {
+function walletLedgerTarget(config: AppConfig): 'qa' | 'production' | null {
   try {
-    return energyLedgerTarget(config) === 'qa' ? 'qa' : null;
+    const target = energyLedgerTarget(config);
+    if (config.playQaService) return target === 'qa' ? 'qa' : null;
+    const service = (process.env.K_SERVICE ?? '').trim();
+    if (
+      target === 'production'
+      && config.appEnv === 'production'
+      && service === 'oracly-api'
+      && (config.firestoreDatabaseId === null || config.firestoreDatabaseId === '(default)')
+    ) {
+      return 'production';
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
 export function createEnergyWallet(config: AppConfig, deps: EnergyWalletDeps): EnergyWallet {
-  const target = config.playQaService ? qaLedgerTarget(config) : null;
+  const target = walletLedgerTarget(config);
   const firestore = target ? deps.firestore : null;
   const ledger = firestore ? new FirestoreEnergyLedger(firestore, deps.clock) : null;
   const ads = target ? config.energyAds : null;
@@ -168,7 +179,7 @@ export function createEnergyStoreNotices(
 ): (notice: EnergyStoreNotice) => Promise<NotificationReply | null> {
   const packs = deps.firestore ? createEnergyStorePacks(config, deps.firestore, deps.clock).packs : null;
   return async (notice) => {
-    const target = config.playQaService ? qaLedgerTarget(config) : null;
+    const target = walletLedgerTarget(config);
     if (!target) return null;
     const catalog = productionEnergyCatalog();
     const firestore = deps.firestore;
@@ -191,7 +202,7 @@ export function createEnergyStoreNotices(
           return { status: evidence, ledgerTarget: n.environment === 'Sandbox' ? 'qa' : 'production' };
         },
       });
-      return noticeReply(await refunds(config, firestore, deps.clock, lookup).process({
+      return noticeReply(await refunds(config, firestore, deps.clock, lookup, target).process({
         platform: 'ios', productId: n.productId, storeTransactionId: n.transactionId, noticeId: notice.noticeId,
       }));
     }
@@ -229,18 +240,24 @@ export function createEnergyStoreNotices(
       }
       return energyIgnored(outcome.status === 'rejected' ? outcome.reason : 'purchase_observed');
     }
-    return noticeReply(await refunds(config, firestore, deps.clock, playRefundLookup(config)).process({
+    return noticeReply(await refunds(config, firestore, deps.clock, playRefundLookup(config), target).process({
       platform: 'android', productId, storeTransactionId: notice.purchaseToken, noticeId: notice.noticeId,
     }));
   };
 }
 
-function refunds(config: AppConfig, firestore: FirestoreLike, clock: ServerClock, lookup: EnergyRefundLookup) {
+function refunds(
+  config: AppConfig,
+  firestore: FirestoreLike,
+  clock: ServerClock,
+  lookup: EnergyRefundLookup,
+  ledgerTarget: 'qa' | 'production',
+) {
   return createEnergyPackRefundProcessor({
     firestore,
     clock,
     lookup,
-    ledgerTarget: 'qa',
+    ledgerTarget,
     playPackageName: config.playPackageName,
     appleBundleId: config.appleBundleId,
   });

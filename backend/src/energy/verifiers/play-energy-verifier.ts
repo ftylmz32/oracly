@@ -277,7 +277,12 @@ function buildPlayEnergyVerifier(deps: PlayCoreDeps, brand: WeakSet<object>): Pl
  */
 function productionPlayLookup(config: PlayEnergyProductionConfig, ledgerTarget: EnergyLedgerTarget): PlayProductPurchaseLookup {
   const configured = Boolean(config?.googlePlayCredentials) || config?.googlePlayUseAdc === true;
-  if (configured && ledgerTarget === 'qa') {
+  const prodAllowed =
+    ledgerTarget === 'production'
+    && config?.playQaService === false
+    && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
+    && (config?.firestoreDatabaseId === null || config?.firestoreDatabaseId === '(default)');
+  if (configured && (ledgerTarget === 'qa' || prodAllowed)) {
     const client = createPlayConsumableClient(config);
     return Object.freeze({
       getProductPurchase: (input: { packageName: string; productId: string; purchaseToken: string }) => client.read(input),

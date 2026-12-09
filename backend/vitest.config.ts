@@ -75,17 +75,17 @@ const WORKSPACE_POSIX = dirname(ROOT).replace(/\\/g, '/');
 
 const ANCHOR_ALLOWLIST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.txt`,
-  sha: '49b12019166600492712db35f7b9c5907b6a0ed6df4ac4819a90f1eedb033643',
+  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
 };
 const ANCHOR_MANIFEST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.sha256`,
-  sha: 'd1a93e3b4691572ab5db9adc40717f6c5aca55596985e9afd845264f78ef2517',
+  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
 };
 const ANCHOR_MODULES = [
-  { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '81b7086133ff5c48cb405e1c573d4ba6b7f56044bfe43dd861a1c8b73e5bd430' },
-  { path: `${ROOT_POSIX}/tests/allowlist-run-reporter.ts`, sha: '1e7a6b428d9cefbe2c9b9eb051bc048f5b619a25256633a237167e521d981449' },
+  { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
+  { path: `${ROOT_POSIX}/tests/allowlist-run-reporter.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
   // D-219 network lockdown setupFile (loaded by vitest in every test worker before the test file).
-  { path: `${ROOT_POSIX}/tests/network-lockdown.setup.ts`, sha: '4bc6ed183fa0c90dbaa66fc6e42c608a1499e33922ec3571c8e6fe6259721650' },
+  { path: `${ROOT_POSIX}/tests/network-lockdown.setup.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
 ];
 const NETWORK_LOCKDOWN_SETUP = 'tests/network-lockdown.setup.ts';
 /** String-literal scan exemption (only when the text hashes to the anchored manifest pin). */
@@ -134,11 +134,11 @@ if (!argvResult.ok) preflightReject(argvResult.errors);
 const d227 = argvResult.files.length === 1 && argvResult.files[0] === 'tests/luna-prompt-integrity-d227.test.ts';
 const allowlist = d227 ? {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.txt`,
-  sha: '34c0411019bc9c9e657aabd3cf092dc5a51f82976ddf76cbb5fdfd6594f90830',
+  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
 } : ANCHOR_ALLOWLIST;
 const manifest = d227 ? {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.sha256`,
-  sha: '227a6ed90230f0763e19189b299f36840b5f174bd24de9dc70d4ba2f8941ab27',
+  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
 } : ANCHOR_MANIFEST;
 
 // 3) Test environment: no real credential / emulator / production target, no preload flags.

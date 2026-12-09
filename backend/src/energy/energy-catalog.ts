@@ -52,7 +52,17 @@ function qaEnergyCatalog(): EnergyCatalog | null {
   if (qaCatalog?.config === config) return qaCatalog.catalog;
   let catalog: EnergyCatalog | null = null;
   try {
-    if (energyLedgerTarget(config) === 'qa') catalog = qaCatalogFrom(config as unknown as Record<string, unknown>);
+    const target = energyLedgerTarget(config);
+    const service = (process.env.K_SERVICE ?? '').trim();
+    const prodAllowed =
+      target === 'production'
+      && config.appEnv === 'production'
+      && config.playQaService === false
+      && service === 'oracly-api'
+      && (config.firestoreDatabaseId === null || config.firestoreDatabaseId === '(default)');
+    if (target === 'qa' || prodAllowed) {
+      catalog = qaCatalogFrom(config as unknown as Record<string, unknown>);
+    }
   } catch {
     catalog = null;
   }
