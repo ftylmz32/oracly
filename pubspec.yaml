@@ -2,7 +2,7 @@ name: oracly_new
 description: "ORACLY — premium digital sanctuary for reflection."
 publish_to: 'none'
 
-version: 1.0.1+26112501
+version: 1.0.2+26120901
 
 environment:
   sdk: ^3.12.2

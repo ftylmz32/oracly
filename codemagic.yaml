@@ -78,9 +78,9 @@ workflows:
 
       - name: Create production dart-defines
         script: |
-          # Connect: Distribution 1.0, TestFlight 1.0.0. Build 12 is the tested binary. Candidate 13.
-          ORACLY_IOS_BUILD_NAME=1.0.0
-          ORACLY_IOS_BUILD_NUMBER=13
+          # Connect: ORACLY 1.0.2 release candidate (build 14). Auto App Store submit disabled.
+          ORACLY_IOS_BUILD_NAME=1.0.2
+          ORACLY_IOS_BUILD_NUMBER=14
           mkdir -p tool
           cat > tool/dart_defines.production.json <<EOF
           {
@@ -234,8 +234,8 @@ workflows:
         script: |
           flutter build ipa --release \
             --dart-define-from-file=tool/dart_defines.production.json \
-            --build-name=1.0.0 \
-            --build-number=13 \
+            --build-name=1.0.2 \
+            --build-number=14 \
             --export-options-plist=/Users/builder/export_options.plist
           rm -rf /tmp/oracly-ipa
           mkdir -p /tmp/oracly-ipa
