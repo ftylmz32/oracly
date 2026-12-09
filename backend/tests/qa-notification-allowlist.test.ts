@@ -27,6 +27,7 @@ const FCM_TOKEN = 'fcm-token-for-test-device';
 
 function qaConfig(list: string | undefined, billingQa: boolean): AppConfig {
   const env: Record<string, string> = {
+    APP_ENV: 'production',
     FIREBASE_PROJECT_ID: 'oracly-test',
     K_SERVICE: PLAY_QA_SERVICE,
     FIRESTORE_DATABASE_ID: PLAY_QA_DATABASE_ID,
@@ -113,7 +114,7 @@ describe('QA completion push', () => {
 
 describe('production and other services are unchanged', () => {
   it('production sends to any owner with a token and ignores the QA list', async () => {
-    const config = testConfig({ FIREBASE_PROJECT_ID: 'oracly-test', K_SERVICE: 'oracly-api', ORACLY_QA_READING_TEST_USERS: ALLOWED });
+    const config = testConfig({ FIREBASE_PROJECT_ID: 'oracly-test', K_SERVICE: 'oracly-api', APP_ENV: 'production', ORACLY_QA_READING_TEST_USERS: ALLOWED });
     expect(config.playQaService).toBe(false);
     expect(config.readingBillingQa).toBe(false);
     const h = await harness(config, 'owner-with-any-key');
@@ -128,7 +129,7 @@ describe('production and other services are unchanged', () => {
   });
 
   it('loadConfig marks only the QA service and parses the list there', () => {
-    const qa = loadConfig({ OPENAI_API_KEY: '', K_SERVICE: PLAY_QA_SERVICE, FIRESTORE_DATABASE_ID: PLAY_QA_DATABASE_ID, ORACLY_QA_READING_TEST_USERS: ALLOWED });
+    const qa = loadConfig({ APP_ENV: 'production', OPENAI_API_KEY: '', K_SERVICE: PLAY_QA_SERVICE, FIRESTORE_DATABASE_ID: PLAY_QA_DATABASE_ID, ORACLY_QA_READING_TEST_USERS: ALLOWED });
     expect(qa.playQaService).toBe(true);
     expect([...qa.qaNotificationAllowlist]).toEqual([ALLOWED]);
     const prod = loadConfig({ APP_ENV: 'production', OPENAI_API_KEY: 'sk-test', K_SERVICE: 'oracly-api' });

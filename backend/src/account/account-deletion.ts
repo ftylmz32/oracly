@@ -1,11 +1,23 @@
 import { createHash } from 'node:crypto';
-import { Firestore, FieldValue, Timestamp } from '@google-cloud/firestore';
-import { Storage } from '@google-cloud/storage';
+import { FieldValue, Timestamp, type Firestore } from '@google-cloud/firestore';
+import type { Storage } from '@google-cloud/storage';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
+import { stagingStorageFor } from '../cloud-target-clients.js';
 import { ACCOUNT_DELETION_RECEIPTS, accountDeletionReceiptId } from './deletion-barrier.js';
 import { isOwnedSpeechObject, speechOwnerPrefix } from '../reading/speech-retention.js';
 import { sweepOwnerCommerceRecords, type CommerceSweepStore } from './owner-commerce-sweep.js';
+import { sweepOwnerEnergyRecords } from '../energy/energy-owner-sweep.js';
+import { sweepOwnerSpendRecords } from '../energy/orchestrator/spend-owner-sweep.js';
+import { sweepOwnerEnergyAdRecords } from '../energy/ssv/energy-ad-sweep.js';
 import { ACCOUNT_DELETION_CODES, deletionCodeTombstone } from './deletion-code.js';
+import {
+  APPLE_DENIED_REQUESTERS_FIELD,
+  APPLE_REVIEW_ADMITTED_FIELD,
+  APPLE_SUBSCRIPTION_OWNERS_COLLECTION,
+  PREMIUM_ACK_OUTBOX_COLLECTION,
+  VERIFIED_SUB_IDENTITY,
+} from '../billing/entitlement-repository.js';
 
 export type DeletionReceipt = {
   receiptId: string;
@@ -255,6 +267,24 @@ export class FirestoreAccountDeletionRepository implements AccountDeletionReposi
       this.firestore as unknown as CommerceSweepStore, identityKey);
     deletedDocuments += commerce.deletedDocuments;
 
+    // D-206 — energy ledger: events / reservations / balance deleted, lots
+    // become owner-less shells (replay guard only). Any failure propagates.
+    const energy = await sweepOwnerEnergyRecords(
+      this.firestore as unknown as CommerceSweepStore, identityKey);
+    deletedDocuments += energy.deletedDocuments;
+
+    // D-207 — spend decisions / events / recoveries and the first-free and
+    // weekly free-right documents: deleted, no tombstone. Any failure propagates.
+    const spend = await sweepOwnerSpendRecords(
+      this.firestore as unknown as CommerceSweepStore, identityKey);
+    deletedDocuments += spend.deletedDocuments;
+
+    // D-209 — rewarded-ad energy attempts and personal day counters: deleted
+    // (the global day counter holds no identity). Any failure propagates.
+    const energyAd = await sweepOwnerEnergyAdRecords(
+      this.firestore as unknown as CommerceSweepStore, identityKey);
+    deletedDocuments += energyAd.deletedDocuments;
+
     const bindings = await this.firestore.collection('purchaseBindings')
       .where('identityKey', '==', identityKey).get();
     for (const binding of bindings.docs) {
@@ -271,12 +301,123 @@ export class FirestoreAccountDeletionRepository implements AccountDeletionReposi
         });
       });
     }
+    const appleOwnerRecords = await this.anonymizeAppleOwnerIndex(identityKey);
+    // D-216 — Premium acknowledge jobs of this owner (both schemas).
+    const ackJobs = await this.sweepPremiumAckJobs(identityKey);
+    deletedDocuments += ackJobs.deleted;
     return {
       deletedDocuments,
       deletedObjects,
       anonymizedPurchaseBindings: bindings.size,
-      anonymizedCommerceRecords: commerce.anonymizedRecords,
+      anonymizedCommerceRecords: commerce.anonymizedRecords + energy.anonymizedRecords + appleOwnerRecords + ackJobs.anonymized,
     };
+  }
+
+  /** D-216 (P-5 A) — Premium acknowledge jobs (`billingAckOutbox`) of the
+   * deleted account, found by an exact query on either schema (legacy
+   * `identityKey`, new `ownerHash = sha256(identityKey)`), re-checked inside
+   * one transaction per document:
+   *  - definitive (done / closed recoverable:false) → deleted;
+   *  - open (pending / closed recoverable:true / unknown) → `identityKey`
+   *    removed, `ownerHash` kept / written (verified `sub:` identity only,
+   *    P-6) and `ownerDeleted: true`; token, lease, attempts and budget are
+   *    NOT touched, so an acknowledge of a purchase delivered before the
+   *    barrier can still finish (delivery gate on the anonymized binding).
+   * Never writes an entitlement, binding, profile or user document. Runs
+   * after the barrier (no new job can be created). Idempotent; any failure
+   * propagates and the receipt stays `deleting`. */
+  private async sweepPremiumAckJobs(identityKey: string): Promise<{ deleted: number; anonymized: number }> {
+    const outbox = this.firestore.collection(PREMIUM_ACK_OUTBOX_COLLECTION);
+    const ownerHash = digest(identityKey);
+    const writeHash = VERIFIED_SUB_IDENTITY.test(identityKey);
+    const legacy = await outbox.where('identityKey', '==', identityKey).get();
+    const hashed = await outbox.where('ownerHash', '==', ownerHash).get();
+    const refs = new Map<string, (typeof legacy.docs)[number]['ref']>();
+    for (const doc of [...legacy.docs, ...hashed.docs]) refs.set(doc.ref.path, doc.ref);
+    let deleted = 0;
+    let anonymized = 0;
+    for (const ref of refs.values()) {
+      const change = await this.firestore.runTransaction(async tx => {
+        const current = await tx.get(ref);
+        const data = current.exists ? current.data() : undefined;
+        if (!data) return 'none' as const;
+        const owned = data.identityKey === identityKey || data.ownerHash === ownerHash;
+        if (!owned) return 'none' as const;
+        const definitive = data.status === 'done' || (data.status === 'closed' && data.recoverable !== true);
+        if (definitive) {
+          tx.delete(ref);
+          return 'deleted' as const;
+        }
+        if (!('identityKey' in data) && data.ownerDeleted === true && (!writeHash || data.ownerHash === ownerHash)) {
+          return 'none' as const;
+        }
+        const next: Record<string, unknown> = { ...data };
+        delete next.identityKey;
+        if (writeHash) next.ownerHash = ownerHash;
+        next.ownerDeleted = true;
+        tx.set(ref, next);
+        return 'anonymized' as const;
+      });
+      if (change === 'deleted') deleted += 1;
+      else if (change === 'anonymized') anonymized += 1;
+    }
+    return { deleted, anonymized };
+  }
+
+  /** D-187 (D-186 P1-B) — iOS subscription ownership documents
+   * (`appleSubscriptionOwners`). The document is kept (it blocks a
+   * first-come transfer of the subscription), but it no longer names the
+   * deleted account: the owner becomes `identityKey: null` with
+   * `ownerDeleted` / `ownerDeletedAtMs`, `proof` (token / legacy kind, not an
+   * identity) stays; the account's requester hash leaves every review list
+   * and (D-189) every operator-denied list (`deniedRequesterHashes`); an
+   * operator-admitted `reviewAdmittedHash` naming it becomes null (the admit
+   * lock is kept).
+   * Nothing new is written (no hash, salt, token or transaction id). Reached
+   * only by exact queries, re-checked inside one transaction per document,
+   * so another account's owner or requester entry is never touched. Runs
+   * after the barrier: a later claim of this identity sees the barrier and
+   * writes nothing. A repeat finds nothing (idempotent); any failure
+   * propagates and the receipt stays `deleting`. */
+  private async anonymizeAppleOwnerIndex(identityKey: string): Promise<number> {
+    const owners = this.firestore.collection(APPLE_SUBSCRIPTION_OWNERS_COLLECTION);
+    const requesterHash = digest(identityKey);
+    const owned = await owners.where('identityKey', '==', identityKey).get();
+    const requested = await owners.where('reviewRequesterHashes', 'array-contains', requesterHash).get();
+    // D-189 — operator-denied requesters (flat SHA-256(identityKey) strings).
+    const denied = await owners.where(APPLE_DENIED_REQUESTERS_FIELD, 'array-contains', requesterHash).get();
+    // D-189 P1-ADMIT — operator-admitted requester (single SHA-256 string).
+    const admitted = await owners.where(APPLE_REVIEW_ADMITTED_FIELD, '==', requesterHash).get();
+    const refs = new Map<string, (typeof owned.docs)[number]['ref']>();
+    for (const doc of [...owned.docs, ...requested.docs, ...denied.docs, ...admitted.docs]) refs.set(doc.ref.path, doc.ref);
+    let changed = 0;
+    for (const ref of refs.values()) {
+      changed += await this.firestore.runTransaction(async tx => {
+        const current = await tx.get(ref);
+        const data = current.exists ? current.data() : undefined;
+        if (!data) return 0;
+        const patch: Record<string, unknown> = {};
+        if (data.identityKey === identityKey) {
+          patch.identityKey = null;
+          patch.ownerDeleted = true;
+          patch.ownerDeletedAtMs = Date.now();
+        }
+        const hashes = data.reviewRequesterHashes;
+        if (Array.isArray(hashes) && hashes.includes(requesterHash)) {
+          patch.reviewRequesterHashes = hashes.filter(value => value !== requesterHash);
+        }
+        const deniedHashes = data[APPLE_DENIED_REQUESTERS_FIELD];
+        if (Array.isArray(deniedHashes) && deniedHashes.includes(requesterHash)) {
+          patch[APPLE_DENIED_REQUESTERS_FIELD] = deniedHashes.filter(value => value !== requesterHash);
+        }
+        // The admit lock (reviewLockedUntilMs) is intentionally left as is.
+        if (data[APPLE_REVIEW_ADMITTED_FIELD] === requesterHash) patch[APPLE_REVIEW_ADMITTED_FIELD] = null;
+        if (Object.keys(patch).length === 0) return 0;
+        tx.update(ref, { ...patch, updatedAt: Timestamp.now() });
+        return 1;
+      });
+    }
+    return changed;
   }
 
   /** Deletes `speech-clips/<owner>/` objects of exactly this identity.
@@ -312,13 +453,22 @@ export class FailClosedAccountDeletionRepository implements AccountDeletionRepos
   }
 }
 
+/**
+ * WP4 (D-198) — destructive path: durable storage is required (never a
+ * project-only real client, W09-DESTRUCTIVE-BYPASS-DURABLE); Firestore comes
+ * from the WP3 factory (gate-registered target only) and object storage from
+ * the WP5 policy (registered live target, the environment's own bucket).
+ * Any refusal → fail closed (the route answers 503; nothing is deleted).
+ */
 export function createAccountDeletionRepository(config: AppConfig): AccountDeletionRepository {
-  if (!config.firebaseProjectId) return new FailClosedAccountDeletionRepository();
+  if (!config.firebaseProjectId || !config.entitlementDurableRequired) return new FailClosedAccountDeletionRepository();
   try {
+    const firestore = durableFirestoreFor(config);
+    const objects = config.readingStagingBucket ? stagingStorageFor(config) : null;
     return new FirestoreAccountDeletionRepository(
-      new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId }),
-      config.readingStagingBucket ? new Storage({ projectId: config.firebaseProjectId }) : null,
-      config.readingStagingBucket,
+      firestore,
+      objects ? objects.storage : null,
+      objects ? objects.bucket : null,
     );
   } catch {
     return new FailClosedAccountDeletionRepository();

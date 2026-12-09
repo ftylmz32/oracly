@@ -16,8 +16,8 @@
  * the only thing that selects an account, and only a digest of an issued
  * code finds it. A Firebase UID, an order number or a guess finds nothing.
  */
-import { Firestore } from '@google-cloud/firestore';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 import type { AppConfig } from '../config.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import { createAppCheckVerifier, type AppCheckVerifier } from '../auth/app-check.js';
@@ -61,11 +61,11 @@ class FailClosedDeletionCodeStore implements DeletionCodeStore {
   async markRedeeming(): Promise<void> { throw new Error('deletion_code_storage_unavailable'); }
 }
 
+/** WP4 (D-198): durable required; client from the WP3 factory (registered target only). */
 export function createDeletionCodeStore(config: AppConfig): DeletionCodeStore {
-  if (!config.firebaseProjectId) return new FailClosedDeletionCodeStore();
+  if (!config.firebaseProjectId || !config.entitlementDurableRequired) return new FailClosedDeletionCodeStore();
   try {
-    return new FirestoreDeletionCodeStore(
-      new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId }));
+    return new FirestoreDeletionCodeStore(durableFirestoreFor(config));
   } catch {
     return new FailClosedDeletionCodeStore();
   }
@@ -97,7 +97,7 @@ export async function registerAccountDeletionCodeRoutes(
   const appCheck = requireAppCheck(options.appCheck ?? createAppCheckVerifier(config));
   const repository = options.repository ?? createAccountDeletionRepository(config);
   const codes = options.codes ?? createDeletionCodeStore(config);
-  const authUsers = options.authUsers ?? createFirebaseAuthUserDeleter(config.firebaseProjectId);
+  const authUsers = options.authUsers ?? createFirebaseAuthUserDeleter(config);
   const origins = new Set(options.webOrigins ?? DEFAULT_DELETION_WEB_ORIGINS);
   const limit = windowLimiter(options.sharedWindowStore ?? createSharedWindowStore(config));
 

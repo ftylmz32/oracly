@@ -19,15 +19,25 @@ class DeletionCodeResult {
 }
 
 class AccountDeletionCodeService {
-  const AccountDeletionCodeService({required this.send});
+  const AccountDeletionCodeService({
+    required this.send,
+    required this.deletionAllowed,
+  });
 
   final ReadingOperationSender? send;
+
+  /// D-201 — the same environment decision as in-app deletion
+  /// (AccountDeletionServerScope): a code is the first step of a web
+  /// deletion on this build's backend, so a build that may not delete there
+  /// (internal / staging / unknown) never asks for one. Required: no
+  /// fail-open default.
+  final bool Function() deletionAllowed;
 
   static final _shape = RegExp(r'^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$');
 
   Future<DeletionCodeResult> issue() async {
     final send = this.send;
-    if (send == null) {
+    if (send == null || !deletionAllowed()) {
       return const DeletionCodeResult.failed(DeletionCodeFailure.unavailable);
     }
     try {

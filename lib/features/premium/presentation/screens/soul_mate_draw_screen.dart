@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/copy/resilience_copy.dart';
+import '../../../../core/copy/transparency_copy.dart';
 import '../../../../features/birth_chart/providers/birth_information_provider.dart';
 import '../../../../shared/ui/oracly_snackbar.dart';
 import '../../../reading_operation/models/reading_failure_code.dart';
@@ -60,6 +61,7 @@ class _SoulMateDrawScreenState extends ConsumerState<SoulMateDrawScreen> {
   Timer? _pollTimer;
   int _pollToken = 0;
   bool _staleLegacy = false;
+  bool _needsAiConsent = false;
   DateTime? _activeSince;
   String? _targetOperationId;
   bool _opening = true;
@@ -293,6 +295,14 @@ class _SoulMateDrawScreenState extends ConsumerState<SoulMateDrawScreen> {
           _busy = false;
           _statusMessage = SoulMateCopy.unavailable;
         });
+      case SoulMateDurableKind.aiConsentRequired:
+        _pollTimer?.cancel();
+        setState(() {
+          _activeSince = null;
+          _busy = false;
+          _needsAiConsent = true;
+          _statusMessage = TransparencyCopy.aiConsentRequired;
+        });
       case SoulMateDurableKind.none:
         _pollTimer?.cancel();
     }
@@ -456,6 +466,7 @@ class _SoulMateDrawScreenState extends ConsumerState<SoulMateDrawScreen> {
         _busy = true;
         _activeSince = DateTime.now();
         _staleLegacy = false;
+        _needsAiConsent = false;
         _statusMessage = SoulMateCopy.drawing;
         _result = null;
         _interpretation = null;
@@ -535,6 +546,7 @@ class _SoulMateDrawScreenState extends ConsumerState<SoulMateDrawScreen> {
               onGender: (value) => setState(() => _gender = value),
               busy: _busy,
               statusMessage: _statusMessage,
+              needsAiConsent: _needsAiConsent,
               result: _result,
               savedId: _savedId,
               onDraw: _draw,

@@ -47,6 +47,9 @@ Duration proxyAiClientTimeoutFor(
   required Duration configTimeout,
 }) {
   return switch (operation) {
+    // D-224: server Dream route allows 135s; client waits 135 + 15 margin
+    // (under the 175s Cloud Run ceiling) so it never closes first.
+    AiOperation.dreamAnalysis => const Duration(seconds: 150),
     AiOperation.soulmateDraw ||
     AiOperation.coffeeAnalysis ||
     AiOperation.palmAnalysis =>
@@ -94,7 +97,7 @@ class ProxyAiTransport implements AiTransport {
       accessToken: _accessToken,
       appCheckToken: _appCheckToken,
       liveGateway: _liveGateway,
-    );
+    ).timeout(AiProxyReadiness.preflightLimit, onTimeout: AiFailure.authPending);
     if (blocked != null) {
       ProxyAiTransportLog.preflight(request.operation, blocked.kind.name);
       return AiOutcome.failure(blocked);

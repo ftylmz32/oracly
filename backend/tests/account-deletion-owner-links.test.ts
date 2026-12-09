@@ -13,6 +13,13 @@ import type { FirestoreLike } from '../src/billing/entitlement-repository.js';
 import { createAiConsentRecords } from '../src/privacy/ai-consent-record.js';
 import { createBillingAccountTagStore } from '../src/billing/billing-account-tags.js';
 import { androidAccountTag } from '../src/billing/fortune-account-tag.js';
+import { bindReviewIdentityDocId } from '../src/account/review-identity-port.js';
+
+// D-222 (D-221 Z2 follow-up, same pattern as protected-right-adapters-d208) — the owner-commerce
+// sweep takes the review identity doc id from a port bound by the composition root (unbound →
+// ReviewIdentityPortUnbound). TEST-ONLY binding: this file never seeds or asserts reviewer
+// documents, so any deterministic non-empty id keeps the sweep assertions intact.
+bindReviewIdentityDocId((identityKey: string) => `test-review-doc-${identityKey.length}`);
 
 /**
  * E-06 / Q-27 — account deletion now also removes the third-party AI consent

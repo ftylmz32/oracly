@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../core/auth/account_deletion_owner_bootstrap.dart';
 import '../../../core/auth/account_deletion_pending_state.dart';
+import '../../../core/auth/auth_copy.dart';
 import '../../../core/auth/presentation/account_deletion_pending_screen.dart';
 import '../../../shared/ui/oracly_dialog.dart';
 import '../../../shared/ui/oracly_snackbar.dart';
@@ -36,6 +37,14 @@ abstract final class AccountDeletionConfirmFlow {
       destructive: true,
     );
     if (confirmed != true || !context.mounted) return;
+
+    // D-201: environment gate BEFORE the re-auth prompt — a build that may
+    // not delete on its backend shows the existing failure message and
+    // opens no re-auth prompt, sends nothing, deletes nothing.
+    if (!ref.read(accountDeletionAllowedProvider)()) {
+      OraclySnackBar.show(context, message: AuthCopy.deleteFailed);
+      return;
+    }
 
     final auth = ref.read(authServiceProvider);
     final reauth = auth.isCurrentUserAnonymous
@@ -70,8 +79,7 @@ abstract final class AccountDeletionConfirmFlow {
       } else {
         OraclySnackBar.show(
           context,
-          message: result.errorOrNull?.message ??
-              PrivacyControlCopy.confirmDeleteBody,
+          message: failureMessage(result.errorOrNull?.message),
         );
       }
       return;
@@ -85,5 +93,13 @@ abstract final class AccountDeletionConfirmFlow {
     ref.invalidate(privacyControlSnapshotProvider);
     OraclySnackBar.show(context, message: PrivacyControlCopy.successDelete);
     Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  /// D-206: the failure snackbar falls back to the existing deletion
+  /// failure line. The confirm body (with the subscription notice) belongs
+  /// to the confirm dialog only.
+  static String failureMessage(String? message) {
+    final text = message?.trim() ?? '';
+    return text.isEmpty ? AuthCopy.deleteFailed : text;
   }
 }

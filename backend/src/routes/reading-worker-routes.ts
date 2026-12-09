@@ -23,6 +23,8 @@ export type ReadingWorkerRouteOptions = {
   verifyTask?: (request: FastifyRequest) => Promise<boolean>;
   /** SMD1 — durable Soulmate portrait storage, for the authenticated fetch route below. */
   soulmatePortraits?: SoulmatePortraitStore;
+  /** E-07 S1 — ledger view of a paid result (FirestoreReadingCreditLedger.resultVisibility). */
+  paidResultVisibility?: (operationId: string) => Promise<'free' | 'visible' | 'hidden'>;
 };
 
 export async function registerReadingWorkerRoutes(
@@ -35,12 +37,21 @@ export async function registerReadingWorkerRoutes(
       return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
     }
     logWorkerStage(request.log, 'reading_task_auth_verified', {});
-    const body = request.body as { operationId?: unknown } | null;
+    const body = request.body as { operationId?: unknown; intent?: unknown } | null;
     if (!body || typeof body.operationId !== 'string') {
       return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
     }
+    if (body.intent != null && body.intent !== 'reconcile') {
+      return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
+    }
     try {
-      const outcome = await options.processor.process(body.operationId, request.log);
+      // E-07 — the intent selects reconciliation only; no other field (owner,
+      // time, outcome) is read from the verified task body.
+      const outcome = await options.processor.process(
+        body.operationId,
+        request.log,
+        body.intent === 'reconcile' ? 'reconcile' : undefined,
+      );
       return reply.code(200).send(successEnvelope({ outcome }));
     } catch (error) {
       const failure =
@@ -74,6 +85,12 @@ export async function registerReadingWorkerRoutes(
       }
       const result = await options.results.get(operationId);
       if (!result || result.ownerUserId !== request.identityKey) {
+        return reply.code(404).send(errorEnvelope(ErrorCode.invalidRequest));
+      }
+      // E-07 S1 — a paid result is shown only when the operation is ready, its
+      // credit consumed and it is not fenced. Free / Soulmate stay unchanged.
+      if (options.paidResultVisibility &&
+          (await options.paidResultVisibility(operationId)) === 'hidden') {
         return reply.code(404).send(errorEnvelope(ErrorCode.invalidRequest));
       }
       return reply.code(200).send(successEnvelope({

@@ -13,7 +13,20 @@ export type ConsumableVerifyRequest = {
 };
 
 export type ConsumableVerifyResult =
-  | { ok: true; transactionId: string; environment?: 'Production' | 'Sandbox'; licenseTest?: boolean }
+  | {
+      ok: true;
+      transactionId: string;
+      environment?: 'Production' | 'Sandbox';
+      licenseTest?: boolean;
+      /** D-209 — Android store account tag (Play obfuscatedExternalAccountId). Never logged. */
+      externalAccountId?: string | null;
+      /**
+       * D-211 — iOS: `appAccountToken` of the signature-verified App Store
+       * transaction (never a client field). Null / absent → the transaction
+       * carries no token. Never logged.
+       */
+      appAccountToken?: string | null;
+    }
   | {
       ok: false;
       reason:
@@ -25,7 +38,9 @@ export type ConsumableVerifyResult =
         | 'revoked'
         | 'invalid'
         | 'product_mismatch'
-        | 'bundle_mismatch';
+        | 'bundle_mismatch'
+        /** D-211 — App Store environment is not the one this ledger accepts. */
+        | 'environment_not_allowed';
       transactionId?: string;
     };
 

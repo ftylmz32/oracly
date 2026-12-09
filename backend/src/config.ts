@@ -291,6 +291,32 @@ export type AppConfig = {
    */
   readingTrialEnabled: boolean;
   /**
+   * D-211 — dark. Coffee operations spend through the central spend
+   * orchestrator (reserve at create, decision gate before the paid provider
+   * call, settlement together with ready / failed). Off unless
+   * ORACLY_COFFEE_SPEND_ORCHESTRATOR is exactly 'true', and ALWAYS off in a
+   * locked environment (production / staging) or on Cloud Run while the code
+   * constant `COFFEE_SPEND_PRODUCTION_ENABLED` is false. Off = the existing
+   * coffee flow, unchanged.
+   */
+  coffeeSpendOrchestratorEnabled: boolean;
+  /**
+   * D-222 TX-0 — ceiling (micros, 1e-6 USD) of the AI budget ADMISSION hold a
+   * spend-paid coffee create reserves before the user's spend source
+   * (reading/coffee-budget-admission.ts). Read from
+   * ORACLY_COFFEE_BUDGET_ADMISSION_CEILING_USD; NO default value is decided
+   * here: unset / invalid → null → every spend-paid coffee admission is
+   * refused (fail-closed). Not consulted by any other flow.
+   */
+  coffeeBudgetAdmissionCeilingMicros: number | null;
+  /**
+   * PO FIX 21 — rewarded-ad energy settings, read ONLY on the Play QA service
+   * bound to the QA database (null everywhere else: production stays closed).
+   * Every value is mandatory and has no default; anything missing keeps
+   * energy from ads disabled (energy/ssv `resolveEnergyAdPolicy` / gates).
+   */
+  energyAds: EnergyAdsConfig | null;
+  /**
    * Billing-only Play QA. True only when the flag, the QA database, and
    * the QA Cloud Run service all match. Production keeps the spend gate.
    */
@@ -635,6 +661,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     palmEngine: env.ORACLY_PALM_ENGINE?.trim() === 'structured' ? 'structured' : 'direct',
     readingCommerceEnabled: parseBool(env.ORACLY_READING_COMMERCE_ENABLED, false),
     readingTrialEnabled: parseBool(env.ORACLY_READING_TRIAL_ENABLED, false),
+    coffeeSpendOrchestratorEnabled: coffeeSpendOrchestratorEnabled({
+      raw: env.ORACLY_COFFEE_SPEND_ORCHESTRATOR,
+      locked,
+      cloudRun: nonEmpty(env.K_SERVICE) !== null,
+      playQa: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID,
+    }),
+    coffeeBudgetAdmissionCeilingMicros: parseUsdMicros(env.ORACLY_COFFEE_BUDGET_ADMISSION_CEILING_USD),
+    energyAds: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID
+      ? parseEnergyAdsConfig(env)
+      : null,
     readingBillingQa,
     playQaService: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE,
     qaNotificationAllowlist: parseQaNotificationAllowlist(env.ORACLY_QA_READING_TEST_USERS),
@@ -687,9 +723,84 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     billingQa: config.readingBillingQa,
   });
   if (isolationProblem) throw new Error(`play_qa_isolation:${isolationProblem}`);
-  return config;
+  // G10E-ENV — on Cloud Run the environment must be explicitly locked. Runs
+  // after the Play QA checks so their refusals keep their order. Never
+  // upgrades the environment; the message never carries the value.
+  const cloudRunProblem = cloudRunAppEnvProblem({
+    serviceName: nonEmpty(env.K_SERVICE),
+    rawAppEnv: env.APP_ENV,
+    rawNodeEnv: env.NODE_ENV,
+  });
+  if (cloudRunProblem) throw new Error(`app_env:${cloudRunProblem}`);
+  if (nonEmpty(env.K_SERVICE) !== null && !locked) throw new Error('app_env:cloud_run_unlocked');
+  // W-09 / WP2–WP3 (D-197): the returned config is frozen so its security
+  // fields (project, database, env, durability, QA service) cannot change
+  // after the Firestore startup gate checked them. Shallow: no field is
+  // reassigned anywhere in src (verified), copies (`{ ...config }`) stay free.
+  return Object.freeze(config);
 }
 
+/** Environment names that lock the service (same trim + case rule as parseEnv). */
+const LOCKED_APP_ENV_NAMES = new Set(['production', 'prod', 'staging', 'stage']);
+/** Known unlocked names: refused on Cloud Run as `cloud_run_unlocked`. */
+const UNLOCKED_APP_ENV_NAMES = new Set(['development', 'dev', 'test', 'local']);
+
+export type CloudRunAppEnvProblem =
+  | 'cloud_run_app_env_empty'
+  | 'cloud_run_app_env_unrecognized'
+  | 'cloud_run_unlocked'
+  | 'cloud_run_env_missing';
+
+/**
+ * G10E-ENV (RISK-DURABLE-ENV-GATED). Cloud Run sets K_SERVICE on every
+ * service; a non-empty K_SERVICE means "running on Cloud Run". There the
+ * environment must resolve to production or staging from an explicit value:
+ *  - APP_ENV set: it must be production/prod/staging/stage (empty, blank,
+ *    unlocked or unknown values are refused);
+ *  - APP_ENV absent: NODE_ENV decides exactly as `APP_ENV ?? NODE_ENV` does,
+ *    and must be one of the same names; absent or blank → refused.
+ * Outside Cloud Run (no K_SERVICE) nothing changes. Never upgrades a value.
+ * The result is a fixed code, never the configured value.
+ */
+export function cloudRunAppEnvProblem(input: {
+  serviceName: string | null;
+  rawAppEnv: string | undefined;
+  rawNodeEnv: string | undefined;
+}): CloudRunAppEnvProblem | null {
+  if (input.serviceName === null) return null;
+  if (input.rawAppEnv !== undefined) {
+    const name = input.rawAppEnv.trim().toLowerCase();
+    if (name === '') return 'cloud_run_app_env_empty';
+    if (LOCKED_APP_ENV_NAMES.has(name)) return null;
+    return UNLOCKED_APP_ENV_NAMES.has(name) ? 'cloud_run_unlocked' : 'cloud_run_app_env_unrecognized';
+  }
+  const fallback = (input.rawNodeEnv ?? '').trim().toLowerCase();
+  if (fallback === '') return 'cloud_run_env_missing';
+  return LOCKED_APP_ENV_NAMES.has(fallback) ? null : 'cloud_run_unlocked';
+}
+
+
+export type EnergyAdsConfig = Readonly<{
+  claimSecret: string | null;
+  adUnitIds: readonly string[];
+  globalDailyCap: number | null;
+  startWindowMs: number | null;
+  callbackAcceptWindowMs: number | null;
+  accountRateMax: number | null;
+  rateWindowMs: number | null;
+}>;
+
+function parseEnergyAdsConfig(env: NodeJS.ProcessEnv): EnergyAdsConfig {
+  return Object.freeze({
+    claimSecret: nonEmpty(env.ORACLY_ENERGY_AD_CLAIM_SECRET),
+    adUnitIds: Object.freeze(parseList(env.ORACLY_ENERGY_AD_UNIT_IDS, [])),
+    globalDailyCap: positiveIntOrNull(env.ORACLY_ENERGY_AD_GLOBAL_DAILY_CAP),
+    startWindowMs: positiveIntOrNull(env.ORACLY_ENERGY_AD_START_WINDOW_MS),
+    callbackAcceptWindowMs: positiveIntOrNull(env.ORACLY_ENERGY_AD_CALLBACK_WINDOW_MS),
+    accountRateMax: positiveIntOrNull(env.ORACLY_ENERGY_AD_RATE_MAX),
+    rateWindowMs: positiveIntOrNull(env.ORACLY_ENERGY_AD_RATE_WINDOW_MS),
+  });
+}
 
 /** A positive integer (milliseconds), or null when unset/invalid. Never
  * honored in production/staging — see `readingWaitOverrideMs` above. */
@@ -761,6 +872,29 @@ function parseIosFortuneAccess(value: string | undefined): IosFortuneRule | 'inv
   if (!text || text === 'cohort_by_account_age') return 'cohort_by_account_age';
   if (text === 'free_until_ios_paid_client') return 'free_until_ios_paid_client';
   return 'invalid';
+}
+
+/**
+ * D-211 production lock of the coffee spend orchestrator (code constant, not
+ * an environment value; same principle as the WP6 CLI lock). While false, a
+ * locked environment (production / staging) or a Cloud Run service never
+ * enables the flag, whatever the environment says. Changing it is a separate,
+ * PO-approved code change. PO FIX 20: the one exception is the Play QA service
+ * on its own QA database (`playQa`), never the production service.
+ */
+export const COFFEE_SPEND_PRODUCTION_ENABLED = false;
+
+/** Exactly 'true' opens the flag; the production lock always wins outside Play QA. */
+export function coffeeSpendOrchestratorEnabled(input: {
+  raw: string | undefined;
+  locked: boolean;
+  cloudRun: boolean;
+  playQa?: boolean;
+}): boolean {
+  if (input.raw?.trim() !== 'true') return false;
+  if (input.playQa === true) return true;
+  if ((input.locked || input.cloudRun) && !COFFEE_SPEND_PRODUCTION_ENABLED) return false;
+  return true;
 }
 
 function parseBool(value: string | undefined, fallback: boolean): boolean {

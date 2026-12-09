@@ -28,7 +28,7 @@ import type {
 import { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
 import { readingDocId } from '../reading/reading-entitlement-ids.js';
 import { passDocId } from '../reading/deep-tarot-passes.js';
-import { reviewDocId } from '../review/review-access-repository.js';
+import { reviewIdentityDocId as reviewDocId } from './review-identity-port.js'; // D-221 Z2: bound by the composition root
 
 type QueryDoc = { ref: { path: string }; data(): Record<string, unknown> | undefined };
 type QueryResult = { docs: QueryDoc[] };
@@ -54,6 +54,8 @@ export const COMMERCE_DELETE_BY_OWNER = [
   { collection: 'readingCreditEvents', field: 'ownerUserId' },
   { collection: 'readingCreditGrants', field: 'ownerUserId' },
   { collection: 'readingCreditRecoveries', field: 'ownerUserId' },
+  // E-07 refund fences (no TTL; removed only with the account).
+  { collection: 'readingCreditFences', field: 'ownerUserId' },
   { collection: 'readingCreditPools', field: 'ownerUserId' },
   { collection: 'readingCreditOwnerIndexes', field: 'ownerUserId' },
   { collection: 'readingCreditAccountTags', field: 'ownerUserId' },
@@ -141,6 +143,22 @@ export async function sweepOwnerCommerceRecords(
   //    transaction id and product (refund / replay integrity). A later replay
   //    of the same purchase is rejected as owned by another account.
   for (const doc of (await store.collection('readingEntitlementPurchases').where('ownerUserId', '==', owner).get()).docs) {
+    anonymizedRecords += await store.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref as never);
+      if (!snap.exists || snap.data()?.ownerUserId !== owner) return 0;
+      tx.update(doc.ref as never, {
+        ownerUserId: null,
+        previousOwnerHash: digest(owner),
+        ownerRemovedAtMs: nowMs(),
+      });
+      return 1;
+    });
+  }
+
+  // 4b. D-210 — manual-review records of reading purchases: the same
+  //     retention as the purchases above (drop the owner, keep token hash,
+  //     product and store order id). Retention period is a PO / legal decision.
+  for (const doc of (await store.collection('readingEntitlementPurchaseReviews').where('ownerUserId', '==', owner).get()).docs) {
     anonymizedRecords += await store.runTransaction(async (tx) => {
       const snap = await tx.get(doc.ref as never);
       if (!snap.exists || snap.data()?.ownerUserId !== owner) return 0;

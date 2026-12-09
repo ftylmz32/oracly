@@ -5,7 +5,12 @@ import {
   looksLikeOpenAiKey,
   parseBearer,
 } from './identity.js';
-import { jwtVerifyOptions, subjectFromPayload, type JwtVerifyEnv } from './jwt-options.js';
+import {
+  jwtVerifyOptions,
+  signInProviderFromPayload,
+  subjectFromPayload,
+  type JwtVerifyEnv,
+} from './jwt-options.js';
 
 export class JwksAuthenticationService implements AuthenticationService {
   constructor(
@@ -35,6 +40,7 @@ export class JwksAuthenticationService implements AuthenticationService {
         identity: {
           subject,
           identityKey: identityKeyFromSubject(subject),
+          ...signInProviderFromPayload(payload),
         },
       };
     } catch {

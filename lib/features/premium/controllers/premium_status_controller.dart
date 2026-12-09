@@ -335,7 +335,7 @@ class PremiumStatusController extends ChangeNotifier {
       case PremiumPurchaseOutcome.restoreFailed:
         _fail(result.message);
       case PremiumPurchaseOutcome.unverified:
-        _set(PremiumEntitlementState.unverified, result.message);
+        _set(PremiumEntitlementState.unverified, result.reason ?? result.message);
       case PremiumPurchaseOutcome.cancelled:
       case PremiumPurchaseOutcome.noneFound:
       case PremiumPurchaseOutcome.granted:

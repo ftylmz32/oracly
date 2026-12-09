@@ -21,6 +21,7 @@ import {
   type ReadingType,
 } from './operation-model.js';
 import { ReadingStorageUnavailable } from './operation-repository.js';
+import { decisionIdFor, SPEND_DECISIONS } from '../energy/orchestrator/spend-decision-model.js';
 
 const OPERATIONS = 'readingOperations';
 const TRANSACTIONS = 'gemTransactions';
@@ -338,6 +339,24 @@ export class GemLedger {
             canonicalCost: cost,
             priceToken,
           };
+        }
+        // D-211 P1-1 -- an operation paid by an orchestrator spend decision
+        // (any state) is never accelerated with gems: the gem debit would be a
+        // second payment and makes the spend gate refuse the reading. Read
+        // only, before any write, and only on the path that would charge (or
+        // quote a changed price). No decision exists while the coffee spend
+        // flag is off, so the outcome is unchanged there (one extra read).
+        const decisionSnap = await tx.get(
+          this.firestore.collection(SPEND_DECISIONS).doc(decisionIdFor(input.ownerUserId, operation.operationId)),
+        );
+        if (decisionSnap.exists) {
+          throw new GemLedgerError('conflict');
+        }
+        // D-221 K9 -- a server-marked spend-required operation is paid only by
+        // its orchestrator decision: never by gems, even before the decision
+        // exists (an orphaned create would otherwise become gem-paid).
+        if (operation.spendRequired === true) {
+          throw new GemLedgerError('conflict');
         }
         // Price confirmation -- not authority. The server still computed
         // `cost` itself above; a mismatch just means the deployed policy

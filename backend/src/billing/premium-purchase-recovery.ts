@@ -9,8 +9,32 @@ import {
   type EntitlementBindingRepository,
   type PlayAckWrite,
 } from './entitlement-repository.js';
-import { ackJobId } from './premium-play-ack.js';
+import { premiumPlayAckWrite, readPurchaseTimeMs, reflectDisposition } from './premium-play-ack.js';
 import { productKind } from './catalog.js';
+
+/**
+ * D-204 — thrown by the RTDN wiring (server.ts) for a `retryable` recovery so
+ * the notice handler answers the existing G10B 503 (Pub/Sub redelivers). Not
+ * a generic error: only this class turns into a 503; every other throw keeps
+ * the pre-D-204 handling.
+ */
+export class PremiumRecoveryRetryableError extends Error {
+  constructor() {
+    super('premium_recovery_retryable');
+    this.name = 'PremiumRecoveryRetryableError';
+  }
+}
+
+/**
+ * Outcomes. `rejected` is PERMANENT (another live owner, or a deleted /
+ * being-deleted account): nothing is written, nothing is acknowledged.
+ * `retryable` (D-204) is TRANSIENT: a storage read (owner pre-check, account
+ * tag), the Play verify (D-205: throw or a non-definitive answer) or the
+ * claim transaction (incl. the deletion-barrier read) failed —
+ * nothing is written or acknowledged, and the caller must let the notice be
+ * redelivered instead of closing it. No retry loop here.
+ */
+export type PremiumRecoveryOutcome = 'swept' | 'claimed' | 'unowned' | 'pending' | 'rejected' | 'retryable';
 
 export async function recoverUncommittedPremiumPurchase(input: {
   purchaseToken: string;
@@ -22,19 +46,44 @@ export async function recoverUncommittedPremiumPurchase(input: {
   claim: EntitlementBindingRepository['claim'];
   sweep: () => Promise<void>;
   nowMs: number;
-}): Promise<'swept' | 'claimed' | 'unowned' | 'pending' | 'rejected'> {
+}): Promise<PremiumRecoveryOutcome> {
   const bindingKey = purchaseBindingKey('android', input.purchaseToken);
-  if (await input.peekOwner(bindingKey)) {
+  let owner: string | null;
+  try {
+    owner = await input.peekOwner(bindingKey);
+  } catch {
+    // D-204 — storage read failed: transient, never "unowned".
+    return 'retryable';
+  }
+  if (owner) {
     await input.sweep();
     return 'swept';
   }
   const productId = input.productId?.trim() ?? '';
   if (!productId || !input.tags) return 'unowned';
-  const result = await input.verify(productId, input.purchaseToken);
+  let result: BillingVerifyResult;
+  try {
+    result = await input.verify(productId, input.purchaseToken);
+  } catch {
+    // D-205 — the Play read itself failed: transient, never "unowned".
+    return 'retryable';
+  }
   if (result.status === 'pending') return 'pending';
-  if (result.status !== 'active') return 'unowned';
+  // D-205 (RECOVERY-PLAY-VERIFY-TRANSIENT) — only a definitive Play answer
+  // (the same `reflectDisposition` the verify route uses before it writes a
+  // non-active snapshot) closes the notice as `unowned`. Provider / network /
+  // 401 / 403 / 429 / 5xx / not configured / unknown state is `retryable`.
+  if (result.status !== 'active') return reflectDisposition(result) === 'write' ? 'unowned' : 'retryable';
   const tag = result.playAccountTag?.trim().toLowerCase() ?? '';
-  const row = tag ? await input.tags.lookup(tag) : null;
+  let row: Awaited<ReturnType<BillingAccountTagStore['lookup']>> = null;
+  if (tag) {
+    try {
+      row = await input.tags.lookup(tag);
+    } catch {
+      // D-204 — account-tag read failed: transient, never "unowned".
+      return 'retryable';
+    }
+  }
   const kind = productKind(productId);
   if (!row || !kind) return 'unowned';
   const meta = {
@@ -47,24 +96,44 @@ export async function recoverUncommittedPremiumPurchase(input: {
       kind,
     },
   };
+  const purchaseTimeMs = readPurchaseTimeMs(result);
+  // D-216 — shared builder (Faz 1 gate; id = ackJobId = binding document id).
   const ack: PlayAckWrite | null = result.acknowledgementPending === true
-    ? {
-        id: ackJobId('android', input.purchaseToken),
+    ? premiumPlayAckWrite({
         identityKey: row.identityKey,
-        platform: 'android',
         productId,
         purchaseToken: input.purchaseToken,
-        attempts: 0,
-        createdAtMs: input.nowMs,
-        nextAttemptAtMs: input.nowMs,
-        status: 'pending',
-        lastReason: 'awaiting_ack',
-      }
+        nowMs: input.nowMs,
+        ...(purchaseTimeMs != null ? { purchaseTimeMs } : {}),
+      })
     : null;
-  const outcome = ack && input.claimWithPlayAck
-    ? await input.claimWithPlayAck(bindingKey, row.identityKey, meta, ack)
-    : await input.claim(bindingKey, row.identityKey, meta);
-  if (outcome === 'owned_by_other' || outcome === 'error') return 'rejected';
+  let outcome: Awaited<ReturnType<EntitlementBindingRepository['claim']>>;
+  try {
+    outcome = ack && input.claimWithPlayAck
+      ? await input.claimWithPlayAck(bindingKey, row.identityKey, meta, ack)
+      : await input.claim(bindingKey, row.identityKey, meta);
+  } catch {
+    // D-204 — a throwing claim committed nothing it can prove: transient.
+    return 'retryable';
+  }
+  // D-203 — exhaustive: a new claim outcome is a compile error here, never a
+  // silent "claimed". A deleted / being-deleted account is rejected (no sweep / ack).
+  // D-204 — `error` (transaction / barrier-read failure, entitlement-repository
+  // claimInTransaction) is transient: retryable, NOT a permanent rejection.
+  switch (outcome) {
+    case 'owned_by_other':
+    case 'account_deleted':
+      return 'rejected';
+    case 'error':
+      return 'retryable';
+    case 'claimed':
+    case 'already_owned':
+      break;
+    default: {
+      const unhandled: never = outcome;
+      throw new Error(`unhandled_claim_outcome:${String(unhandled)}`);
+    }
+  }
   await input.sweep();
   return 'claimed';
 }

@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers/app_providers.dart';
 import '../../../../core/audio/oracly_feedback_gate.dart';
 import '../../../../core/audio/oracly_sound_chamber.dart';
+import '../../../../core/copy/premium_copy.dart';
 import '../../../../shared/ui/oracly_snackbar.dart';
 import '../../models/premium_purchase_result.dart';
+import '../../services/premium_ownership_notice.dart';
 
 Future<void> finishPremiumReferenceOutcome(
   WidgetRef ref,
@@ -17,6 +19,13 @@ Future<void> finishPremiumReferenceOutcome(
   required bool restore,
 }) async {
   final analytics = ref.read(analyticsServiceProvider);
+  // D-189 — a raw backend code never reaches a snackbar.
+  final text = PremiumOwnershipNotice.userText(
+    result.reason ?? result.message,
+    fallback: result.granted
+        ? PremiumCopy.activatedMessage
+        : PremiumCopy.entitlementUnverified,
+  );
   ref.invalidate(premiumActiveProvider);
   ref.invalidate(userProfileProvider);
   if (result.granted) {
@@ -28,7 +37,7 @@ Future<void> finishPremiumReferenceOutcome(
       success: true,
     );
     OraclyFeedbackGate.playCue(OraclySoundCue.premiumPurchase);
-    OraclySnackBar.success(context, result.message);
+    OraclySnackBar.success(context, text);
     return;
   }
   final cancelled = result.outcome == PremiumPurchaseOutcome.cancelled;
@@ -46,12 +55,12 @@ Future<void> finishPremiumReferenceOutcome(
     errorCategory: result.outcome.name,
   );
   if (unverified) {
-    OraclySnackBar.error(context, result.message);
+    OraclySnackBar.error(context, text);
     return;
   }
   if (soft) {
-    OraclySnackBar.success(context, result.message);
+    OraclySnackBar.success(context, text);
     return;
   }
-  OraclySnackBar.error(context, result.message);
+  OraclySnackBar.error(context, text);
 }

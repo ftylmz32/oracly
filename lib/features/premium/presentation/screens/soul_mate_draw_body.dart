@@ -10,6 +10,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/reading_typography.dart';
 import '../../../../shared/widgets/oracly_error_state.dart';
+import '../../../reading_operation/presentation/reading_ai_consent_link.dart';
 import '../../copy/soul_mate_copy.dart';
 import '../../data/soul_mate_interpretation_catalogue.dart';
 import '../../services/soul_mate_draw_port.dart';
@@ -40,6 +41,7 @@ class SoulMateDrawBody extends StatelessWidget {
     this.interpretationFailed = false,
     this.onRetryInterpretation,
     this.activeSince,
+    this.needsAiConsent = false,
   });
 
   final TextEditingController nameController;
@@ -60,6 +62,7 @@ class SoulMateDrawBody extends StatelessWidget {
   final bool interpretationFailed;
   final VoidCallback? onRetryInterpretation;
   final DateTime? activeSince;
+  final bool needsAiConsent;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +121,7 @@ class SoulMateDrawBody extends StatelessWidget {
             onRetry: onRetry,
             retryLabel: SoulMateCopy.retry,
           ),
+          if (needsAiConsent) const ReadingAiConsentLink(),
         ],
         if (!busy && (result == null || !result!.hasPortrait) && !failed) ...[
           SizedBox(height: AppSpacing.md),

@@ -3,6 +3,8 @@ export type AuthenticatedIdentity = {
   subject: string;
   /** Rate-limit / concurrency key. Never the raw token. */
   identityKey: string;
+  /** Verified Firebase `firebase.sign_in_provider`; absent when the token has none. */
+  signInProvider?: string;
 };
 
 export type AuthResult =

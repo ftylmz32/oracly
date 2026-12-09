@@ -4,11 +4,15 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import '../../../core/config/commerce_policy.dart';
 import '../../../core/domain/models/premium_plan.dart';
+import '../../fortune_pack/purchase/fortune_pack_purchase_param.dart'
+    show fortunePluginSignsAppleAccountToken;
 import '../models/premium_purchase_credentials.dart';
 import '../models/premium_purchase_result.dart';
 import '../models/store_catalog_snapshot.dart';
 import 'premium_plan_availability.dart';
+import 'premium_purchase_param.dart';
 import 'premium_purchase_port.dart';
 import 'premium_store_catalog.dart';
 import 'store_catalog_query.dart';
@@ -22,13 +26,27 @@ class StorePremiumPurchase
     StoreIapClient? client,
     PersistRetryCredentials? persistRetryCredentials,
     this.playAccountTag,
-  }) : _iap = client ?? PluginStoreIapClient(iap),
+    this.appleAccountToken,
+    bool Function()? signsAppleAccountToken,
+    bool Function()? allowsNewPurchase,
+  }) : _allowsNewPurchase =
+           allowsNewPurchase ?? (() => CommercePolicy.allowsNewPurchase),
+       _iap = client ?? PluginStoreIapClient(iap),
+       _signsAppleAccountToken =
+           signsAppleAccountToken ?? fortunePluginSignsAppleAccountToken,
        // ignore: prefer_initializing_formals
        _persistRetryCredentials = persistRetryCredentials;
 
   /// Asks the server to remember this account before the Play sheet opens.
   /// Null keeps the previous purchase request for older call sites.
   final Future<String?> Function()? playAccountTag;
+
+  /// iOS: server-issued UUID signed into the StoreKit 2 transaction.
+  final Future<String?> Function()? appleAccountToken;
+  final bool Function() _signsAppleAccountToken;
+
+  /// D-202 — [CommercePolicy]; checked before any store purchase call.
+  final bool Function() _allowsNewPurchase;
 
   final StoreIapClient _iap;
 
@@ -93,6 +111,9 @@ class StorePremiumPurchase
 
   @override
   Future<PremiumPurchaseResult> purchase(PremiumPlanKind plan) async {
+    // D-202: no new purchase where the paid service cannot be delivered
+    // (internal, AI off). Restore below is unaffected.
+    if (!_allowsNewPurchase()) return PremiumPurchaseResult.unavailable();
     if (!_configured) return PremiumPurchaseResult.unavailable();
     if (!PremiumPlanAvailability.isPurchasable(plan)) {
       return PremiumPurchaseResult.unavailable();
@@ -103,16 +124,15 @@ class StorePremiumPurchase
       return PremiumPurchaseResult.failed();
     }
     try {
-      final tag = (await playAccountTag?.call())?.trim();
-      if (playAccountTag != null && (tag == null || tag.isEmpty)) {
-        return PremiumPurchaseResult.failed();
-      }
-      final started = await _iap.buyNonConsumable(
-        purchaseParam: PurchaseParam(
-          productDetails: product,
-          applicationUserName: tag == null || tag.isEmpty ? null : tag,
-        ),
+      final param = await premiumPurchaseParam(
+        product: product,
+        ios: defaultTargetPlatform == TargetPlatform.iOS,
+        signsAppleAccountToken: _signsAppleAccountToken,
+        playAccountTag: playAccountTag,
+        appleAccountToken: appleAccountToken,
       );
+      if (param == null) return PremiumPurchaseResult.failed();
+      final started = await _iap.buyNonConsumable(purchaseParam: param);
       if (!started) return PremiumPurchaseResult.failed();
       return await _session.wait(const Duration(seconds: 120));
     } catch (_) {

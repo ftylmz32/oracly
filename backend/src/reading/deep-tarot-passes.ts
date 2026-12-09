@@ -80,6 +80,14 @@ export function passDocId(identityKey: string): string {
   return createHash('sha256').update(`deep-tarot-pass:${identityKey}`).digest('hex');
 }
 
+// D-208 — read-only model exports for the spend-orchestrator `deep_tarot_pass`
+// adapter. No behaviour of the ledger below changes.
+export type DeepTarotPassOpState = OpState;
+export type DeepTarotPassOpRecord = OpRecord;
+export type DeepTarotPassLedgerDoc = LedgerDoc;
+export const DEEP_TAROT_PASS_PRUNE_AFTER_MS = PRUNE_AFTER_MS;
+export { parseDoc as parseDeepTarotPassDoc };
+
 export function passOpKey(operationId: string): string {
   return createHash('sha256').update(`op:${operationId}`).digest('hex').slice(0, 32);
 }

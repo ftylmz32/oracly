@@ -21,6 +21,7 @@ Future<DebugAdObservation> showDebugFullscreenAd({
   required void Function() markShowing,
   String? serverCustomData,
   bool ritualQaUnit = false,
+  String? rewardedUnit,
 }) async {
   if (kReleaseMode) return DebugAdObservation.blocked;
   if (!adsRequestAllowed(
@@ -31,19 +32,21 @@ Future<DebugAdObservation> showDebugFullscreenAd({
   )) {
     return DebugAdObservation.blocked;
   }
-  final unit = ritualQaUnit && format == OraclyDebugAdFormat.rewarded
-      ? RitualRewardedUnit.forWatch(
-          releaseMode: false,
-          platform: defaultTargetPlatform,
-        )
-      : OraclyDebugAdUnits.unit(format, releaseMode: false);
+  final realUnit = format == OraclyDebugAdFormat.rewarded ? rewardedUnit : null;
+  final unit = realUnit ??
+      (ritualQaUnit && format == OraclyDebugAdFormat.rewarded
+          ? RitualRewardedUnit.forWatch(
+              releaseMode: false,
+              platform: defaultTargetPlatform,
+            )
+          : OraclyDebugAdUnits.unit(format, releaseMode: false));
   if (unit == null) {
     if (ritualQaUnit) debugPrint('[AdsQa] real unit blocked: no test device id');
     return DebugAdObservation.blocked;
   }
-  // The real fortune unit is requested only after the SDK itself says this
-  // device + Android user profile gets test ads. Otherwise: no request.
-  if (unit == RitualRewardedUnit.androidQa) {
+  // A real (fortune or energy) unit is requested only after the SDK itself
+  // says this device + Android user profile gets test ads. Otherwise: no request.
+  if (realUnit != null || unit == RitualRewardedUnit.androidQa) {
     if (!await adsSdkConfirmsTestDevice()) {
       debugPrint('[AdsQa] real unit blocked: SDK did not confirm test device');
       return DebugAdObservation.blocked;

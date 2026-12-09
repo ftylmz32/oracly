@@ -1,7 +1,47 @@
-import type { FirestoreLike } from '../billing/entitlement-repository.js';
+import type { FirestoreLike, FirestoreTransactionLike } from '../billing/entitlement-repository.js';
 import { Timestamp } from '@google-cloud/firestore';
 import { systemClock, toEpochMs, type ServerClock } from './clock.js';
 import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
+import { assertNotFenced } from './reading-credit-fence.js';
+import { spendScopeHash } from '../ai/spend-guard.js';
+
+/** Collection of the per-operation spend totals (mirrors ai/spend-guard.ts `SCOPES`). */
+export const AI_SPEND_SCOPES_COLLECTION = 'aiSpendScopes';
+
+/**
+ * D-222 TX-C — the provider stage of THIS attempt cannot be closed as a
+ * budget refusal inside the settlement transaction (it is no longer the
+ * in-flight attempt that was refused: a concurrent claim moved it to
+ * `provider_outcome_unknown`, another path resolved it, or it is missing).
+ * Thrown from the read phase, so the whole settlement transaction writes
+ * nothing (no partial refund, no partial block).
+ */
+export class ProviderStageNotRejectableError extends Error {
+  constructor(readonly observedState: string) {
+    super('provider_stage_not_rejectable');
+    this.name = 'ProviderStageNotRejectableError';
+  }
+}
+
+/** D-222 TX-C — input of `prepareRejectTerminalWithin` (budget refusal only). */
+export type RejectTerminalWithinInput = Readonly<{
+  operationId: string;
+  ownerUserId: string;
+  /** The attempt the refused provider request belonged to (claimAttempt result). */
+  attemptId: string;
+  providerErrorCode: 'spend_guard';
+  /**
+   * Spend scopes of the operation's provider requests (V3
+   * `reading-operation:<op>:coffee-v3`, V2 / legacy `reading-operation:<op>`).
+   * Their `requests` counters are read in the SAME transaction (before any
+   * write) and stored as `spendScopeRequestsAtReject` (E1 evidence: 0 = no
+   * provider request of this operation was ever admitted by the spend guard).
+   */
+  spendScopes: readonly string[];
+}>;
+
+/** D-222 TX-C — the single-use write phase (no reads), or a replay no-op. */
+export type PreparedStageReject = Readonly<{ noop: boolean; apply(): void }>;
 
 export type ReadingGenerationTrace = {
   pipelineVersion: string;
@@ -47,6 +87,8 @@ export type ProviderStageRecord = {
   /** The provider's OWN Retry-After, distinct from the (possibly floor-
    * adjusted) `retryAfterMs` a caller passed into markRejected(). */
   rawRetryAfterMs?: number;
+  /** D-222 TX-C — summed spend-scope `requests` read when the budget refusal was recorded. */
+  spendScopeRequestsAtReject?: number;
 };
 export type ProviderStageClaim = ProviderStageRecord & {
   initiate: boolean;
@@ -90,6 +132,8 @@ export interface ProviderStageRepository {
    * for the CURRENT in-flight attempt. A no-op if the checkpoint is not
    * currently `in_flight` (already resolved by a concurrent path). */
   markRejected(operationId: string, ownerUserId: string, info: ProviderRejectionInfo): Promise<void>;
+  /** D-222 TX-C — optional: read phase of the permanent budget-refusal block (see the Firestore class). */
+  prepareRejectTerminalWithin?(tx: FirestoreTransactionLike, input: RejectTerminalWithinInput): Promise<PreparedStageReject>;
 }
 
 const MAX_PROVIDER_CHECKPOINT_BYTES = 256 * 1024;
@@ -158,7 +202,71 @@ export class FirestoreProviderStageRepository implements ProviderStageRepository
       rateLimit: isStringRecord(data.rateLimit) ? data.rateLimit : undefined,
       providerMessage: typeof data.providerMessage === 'string' ? data.providerMessage : undefined,
       rawRetryAfterMs: typeof data.rawRetryAfterMs === 'number' ? data.rawRetryAfterMs : undefined,
+      spendScopeRequestsAtReject: typeof data.spendScopeRequestsAtReject === 'number'
+        ? data.spendScopeRequestsAtReject
+        : undefined,
     };
+  }
+  /**
+   * D-222 TX-C — READ phase (inside the caller's settlement transaction) of a
+   * PERMANENT provider block after a definitive spend-guard (budget) refusal.
+   * Reads only (stage, then the spend scopes); never writes before `apply()`.
+   *  - `in_flight` + the SAME attemptId → `apply()` writes `rejected_terminal`
+   *    (the `markRejected` fields for a non-retryable refusal) +
+   *    `spendScopeRequestsAtReject`; claimAttempt never initiates it again;
+   *  - `rejected_terminal` + `spend_guard` + the SAME attemptId → replay:
+   *    `noop`, nothing written (the second release is a no-op);
+   *  - anything else → `ProviderStageNotRejectableError` (the transaction
+   *    fails: nothing is written, the caller decides — an unknown outcome is
+   *    held, never refunded automatically).
+   * The account-deletion barrier is read by the orchestrator read phase of the
+   * same transaction (first read), so it is not repeated here.
+   */
+  async prepareRejectTerminalWithin(tx: FirestoreTransactionLike, input: RejectTerminalWithinInput): Promise<PreparedStageReject> {
+    if (!input || typeof input.operationId !== 'string' || input.operationId.length === 0 ||
+        typeof input.ownerUserId !== 'string' || input.ownerUserId.length === 0 ||
+        typeof input.attemptId !== 'string' || input.attemptId.length === 0 ||
+        input.providerErrorCode !== 'spend_guard' || !Array.isArray(input.spendScopes) ||
+        input.spendScopes.some((s) => typeof s !== 'string' || s.length === 0)) {
+      throw new ProviderStageNotRejectableError('invalid_input');
+    }
+    const ref = this.ref(input.operationId);
+    const snap = await tx.get(ref);
+    const data = snap.exists ? snap.data() : undefined;
+    const state = typeof data?.state === 'string' ? data.state : 'missing';
+    if (data && typeof data.ownerUserId === 'string' && data.ownerUserId !== input.ownerUserId) {
+      throw new ProviderStageNotRejectableError('foreign');
+    }
+    if (state === 'rejected_terminal' && data?.providerErrorCode === 'spend_guard' && data?.attemptId === input.attemptId) {
+      return Object.freeze({ noop: true, apply: () => undefined });
+    }
+    if (state !== 'in_flight' || data?.attemptId !== input.attemptId) {
+      throw new ProviderStageNotRejectableError(state);
+    }
+    let requests = 0;
+    for (const scope of new Set(input.spendScopes)) {
+      const scopeData = (await tx.get(this.firestore.collection(AI_SPEND_SCOPES_COLLECTION).doc(spendScopeHash(scope)))).data();
+      const n = scopeData?.requests;
+      requests += typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
+    }
+    const now = toEpochMs(this.clock.now());
+    const current = data as Record<string, unknown>;
+    let applied = false;
+    return Object.freeze({
+      noop: false,
+      apply: (): void => {
+        if (applied) throw new ProviderStageNotRejectableError('already_applied');
+        applied = true;
+        tx.set(ref, {
+          ...current,
+          state: 'rejected_terminal',
+          providerErrorCode: input.providerErrorCode,
+          spendScopeRequestsAtReject: requests,
+          updatedAtMs: now,
+          expiresAt: Timestamp.fromMillis(now + 30 * 86_400_000),
+        });
+      },
+    });
   }
   async claimAttempt(id: string, ownerUserId: string, generationTrace?: ReadingGenerationTrace): Promise<ProviderStageClaim> {
     const ref = this.ref(id);
@@ -166,6 +274,9 @@ export class FirestoreProviderStageRepository implements ProviderStageRepository
       // WAVE 3.2 — the gate in front of every paid provider call: a deleted /
       // deleting owner never gets a checkpoint, so never gets a call.
       await assertNoDeletionBarrier(tx, this.firestore, ownerUserId);
+      // E-07: a refunded (fenced) paid operation never starts a provider
+      // attempt. Free / Soulmate operations hold no credit, so never a fence.
+      await assertNotFenced(tx, this.firestore, id);
       const current = await tx.get(ref); const data = current.data();
       if (data?.state === 'provider_completed' || data?.state === 'persisted') return { state: data.state, output: data.output as Record<string, unknown> | undefined, generationTrace: parseTrace(data.generationTrace), initiate: false };
       if (data?.state === 'provider_outcome_unknown') return { state: 'provider_outcome_unknown', generationTrace: parseTrace(data.generationTrace), initiate: false };
@@ -215,7 +326,7 @@ export class FirestoreProviderStageRepository implements ProviderStageRepository
           maxAttempts,
           startedAtMs,
           updatedAtMs: startedAtMs,
-          generationTrace: trace,
+          ...(trace != null ? { generationTrace: trace } : {}),
           expiresAt: Timestamp.fromMillis(startedAtMs + 7 * 86_400_000),
         });
         return { state: 'in_flight', attemptId, attemptCount: nextAttempt, maxAttempts, startedAtMs, generationTrace: trace, initiate: true };
@@ -226,7 +337,7 @@ export class FirestoreProviderStageRepository implements ProviderStageRepository
         return { state: 'provider_outcome_unknown', attemptId: data.attemptId as string | undefined, generationTrace: parseTrace(data.generationTrace), initiate: false };
       }
       const attemptId = `${id}:provider:1`; const startedAtMs = Date.now();
-      tx.set(ref, { operationId: id, ownerUserId, state: 'in_flight', attemptId, attemptCount: 1, startedAtMs, updatedAtMs: startedAtMs, generationTrace, expiresAt: Timestamp.fromMillis(startedAtMs + 7 * 86_400_000) });
+      tx.set(ref, { operationId: id, ownerUserId, state: 'in_flight', attemptId, attemptCount: 1, startedAtMs, updatedAtMs: startedAtMs, ...(generationTrace != null ? { generationTrace } : {}), expiresAt: Timestamp.fromMillis(startedAtMs + 7 * 86_400_000) });
       return { state: 'in_flight', attemptId, attemptCount: 1, startedAtMs, generationTrace, initiate: true };
     });
   }
@@ -246,6 +357,8 @@ export class FirestoreProviderStageRepository implements ProviderStageRepository
       // they only ever update a document that already exists, and any
       // document existing when the barrier commits is removed by the sweep.
       await assertNoDeletionBarrier(tx, this.firestore, ownerUserId);
+      // E-07 F7: a refunded (fenced) paid operation never records provider output.
+      await assertNotFenced(tx, this.firestore, id);
       const ref = this.ref(id); const current = await tx.get(ref); const now = Date.now();
       tx.set(ref, { ...current.data(), operationId: id, ownerUserId, state: 'provider_completed', output, updatedAtMs: now, expiresAt: Timestamp.fromMillis(now + 30 * 86_400_000) });
     });

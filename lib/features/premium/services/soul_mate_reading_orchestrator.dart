@@ -22,6 +22,7 @@ import '../../ai/production/ai_request_fingerprint.dart';
 import '../../reading_operation/models/reading_failure_code.dart';
 import '../../reading_operation/models/reading_operation_status.dart';
 import '../../reading_operation/providers/reading_live_provider.dart';
+import '../../reading_operation/services/reading_create_rejection.dart';
 import '../../reading_operation/services/reading_live_flow.dart';
 import '../presentation/screens/soul_mate_draw_persistence.dart';
 import 'soul_mate_draw_action.dart';
@@ -474,6 +475,11 @@ class SoulMateReadingOrchestrator {
     // back unchanged here, `executionMode` and all: this build would then
     // start "durably" polling an operation no durable worker will ever
     // touch. Either case needs the SAME fix: a genuinely new operation.
+    if (begun.backendCode == aiConsentRequiredCode) {
+      return const SoulMateDurableOutcome(
+        kind: SoulMateDurableKind.aiConsentRequired,
+      );
+    }
     final collidedWithNonDurable =
         begun.snapshot != null &&
         !begun.snapshot!.durable &&
@@ -485,6 +491,11 @@ class SoulMateReadingOrchestrator {
       begun = await runner.submitSoulmateDurable(
         sourceRequestId: retrySourceId,
         fields: fields,
+      );
+    }
+    if (begun.backendCode == aiConsentRequiredCode) {
+      return const SoulMateDurableOutcome(
+        kind: SoulMateDurableKind.aiConsentRequired,
       );
     }
     final snapshot = begun.snapshot;
@@ -736,6 +747,9 @@ enum SoulMateDurableKind {
 
   /// No proxy configured, or the operation service is unavailable.
   unavailable,
+
+  /// Third-party AI consent is off: nothing was sent, nothing spent.
+  aiConsentRequired,
 }
 
 class SoulMateDurableOutcome {

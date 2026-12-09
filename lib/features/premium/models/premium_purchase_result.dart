@@ -3,6 +3,7 @@ library;
 
 import '../../../core/copy/premium_copy.dart';
 import '../../../core/domain/models/premium_plan.dart';
+import '../services/premium_ownership_notice.dart';
 import 'premium_purchase_credentials.dart';
 
 enum PremiumPurchaseOutcome {
@@ -25,6 +26,7 @@ class PremiumPurchaseResult {
     this.granted = false,
     this.plan,
     this.credentials,
+    this.reason,
   });
 
   final PremiumPurchaseOutcome outcome;
@@ -32,6 +34,38 @@ class PremiumPurchaseResult {
   final bool granted;
   final PremiumPlanKind? plan;
   final PremiumPurchaseCredentials? credentials;
+
+  /// D-189 backend ownership reason — a code, never display copy; show it
+  /// only through [PremiumOwnershipNotice]. Null for every other outcome.
+  final String? reason;
+
+  /// Unverified verify result; keeps only an ownership reason (others keep
+  /// the existing generic copy unchanged).
+  factory PremiumPurchaseResult.unverifiedFor(String? backendReason) {
+    final reason = PremiumOwnershipNotice.ownershipReason(backendReason);
+    return PremiumPurchaseResult(
+      outcome: PremiumPurchaseOutcome.unverified,
+      message: PremiumOwnershipNotice.userText(
+        reason,
+        fallback: PremiumCopy.entitlementUnverified,
+      ),
+      reason: reason,
+    );
+  }
+
+  /// A verified grant whose backend reason reports recovered ownership.
+  PremiumPurchaseResult withOwnershipReason(String? backendReason) {
+    final reason = PremiumOwnershipNotice.recoveredReason(backendReason);
+    if (!granted || reason == null) return this;
+    return PremiumPurchaseResult(
+      outcome: outcome,
+      message: PremiumOwnershipNotice.forReason(reason)!.message,
+      granted: true,
+      plan: plan,
+      credentials: credentials,
+      reason: reason,
+    );
+  }
 
   factory PremiumPurchaseResult.unavailable() => PremiumPurchaseResult(
         outcome: PremiumPurchaseOutcome.unavailable,

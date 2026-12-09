@@ -11,6 +11,19 @@ class FortunePackStoreListing {
   final List<String> notFoundIds;
 }
 
+/// Store query for [ids]; a store error yields an empty listing.
+Future<FortunePackStoreListing> queryStoreListing(
+  Future<ProductDetailsResponse> Function(Set<String> ids) query,
+  Set<String> ids,
+) async {
+  final response = await query(ids);
+  if (response.error != null) return const FortunePackStoreListing();
+  return FortunePackStoreListing(
+    products: response.productDetails,
+    notFoundIds: response.notFoundIDs,
+  );
+}
+
 /// Loads access and buys a pack. A missing binding must not start a reading.
 abstract class FortunePackEntryBinding {
   String get accountId => '';

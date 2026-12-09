@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, fail, ProxyError } from '../errors.js';
 import type { OpenAiFetch } from '../types.js';
@@ -38,7 +39,10 @@ export async function requestOpenAiSpeech(
     input.voiceId,
     input.speechSpeed,
   );
-  const primary = await speechOnce(config, fetchImpl, spend, `${reservationPrefix}:primary`, {
+  // Spend key per real provider request: caller's request + this run + model
+  // step. The same prefix spoken again is a new paid call, never free.
+  const run = `${reservationPrefix}:${randomUUID()}`;
+  const primary = await speechOnce(config, fetchImpl, spend, `${run}:primary`, {
     model: PRIMARY_MODEL,
     voice: style.voice,
     speed: style.speed,
@@ -46,7 +50,7 @@ export async function requestOpenAiSpeech(
     instructions: style.instructions,
   });
   if (primary) return primary;
-  const secondary = await speechOnce(config, fetchImpl, spend, `${reservationPrefix}:secondary`, {
+  const secondary = await speechOnce(config, fetchImpl, spend, `${run}:secondary`, {
     model: SECONDARY_MODEL,
     voice: style.voice,
     speed: style.speed,
@@ -54,7 +58,7 @@ export async function requestOpenAiSpeech(
     instructions: style.instructions,
   });
   if (secondary) return secondary;
-  const fallback = await speechOnce(config, fetchImpl, spend, `${reservationPrefix}:fallback`, {
+  const fallback = await speechOnce(config, fetchImpl, spend, `${run}:fallback`, {
     model: FALLBACK_MODEL,
     voice: style.hdVoice,
     speed: style.hdSpeed,

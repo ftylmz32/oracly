@@ -4,8 +4,8 @@
  * repository.ts: absence of Firestore never falls back to an in-process
  * map pretending to be durable.
  */
-import { Firestore } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import {
   COFFEE_V2_SLOTS,
@@ -234,8 +234,6 @@ export class FailClosedReadingStagedImageRepository
   }
 }
 
-let sharedFirestore: Firestore | null = null;
-
 export function createReadingStagedImageRepository(
   config: AppConfig,
 ): ReadingStagedImageRepository {
@@ -243,11 +241,8 @@ export function createReadingStagedImageRepository(
     return new FailClosedReadingStagedImageRepository();
   }
   try {
-    sharedFirestore ??= new Firestore({
-      projectId: config.firebaseProjectId,
-      databaseId: config.firestoreDatabaseId,
-    });
-    return new FirestoreReadingStagedImageRepository(sharedFirestore);
+    // WP3: one shared client from the central factory (gate-issued target).
+    return new FirestoreReadingStagedImageRepository(durableFirestoreFor(config));
   } catch {
     return new FailClosedReadingStagedImageRepository();
   }

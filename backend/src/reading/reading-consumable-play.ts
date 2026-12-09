@@ -2,8 +2,16 @@
  * Google Play one-time product read and consume. No credentials live here.
  * purchaseState 0 is the only completed purchase. Pending and canceled grant nothing.
  */
+import { classifyPlayNotFoundResponse } from '../billing/google-play.js';
 export type PlayConsumableDecision =
-  | { ok: true; transactionId: string; alreadyConsumed: boolean; licenseTest: boolean }
+  | {
+      ok: true;
+      transactionId: string;
+      alreadyConsumed: boolean;
+      licenseTest: boolean;
+      /** D-209 — Play obfuscatedExternalAccountId; absent when the purchase carries none. Never logged. */
+      externalAccountId?: string;
+    }
   | { ok: false; reason: 'pending' | 'canceled' | 'invalid' | 'product_mismatch'; transactionId?: string };
 
 /** Play sets purchaseType 0 only for a license-tester purchase. A real charge omits it. */
@@ -23,11 +31,15 @@ export function interpretPlayConsumable(
   if (state === 2) return { ok: false, reason: 'pending', transactionId: orderId || undefined };
   if (state === 1) return { ok: false, reason: 'canceled', transactionId: orderId || undefined };
   if (state !== 0 || !orderId) return { ok: false, reason: 'invalid' };
+  const externalAccountId = typeof body.obfuscatedExternalAccountId === 'string'
+    ? body.obfuscatedExternalAccountId.trim()
+    : '';
   return {
     ok: true,
     transactionId: orderId,
     alreadyConsumed: Number(body.consumptionState) === 1,
     licenseTest: playLicenseTest(body),
+    ...(externalAccountId ? { externalAccountId } : {}),
   };
 }
 
@@ -48,7 +60,13 @@ export async function readPlayConsumable(input: {
     playProductUrl(input.packageName, input.productId, input.purchaseToken),
     { headers: { authorization: `Bearer ${input.accessToken}` } },
   );
-  if (response.status === 404 || response.status === 410) return { ok: false, reason: 'invalid' };
+  if (response.status === 404 || response.status === 410) {
+    // D-209 (ACK R1) — only 410 Gone is a definitive store answer (invalid).
+    // applicationNotFound (our configuration) and any other 404 (possibly a
+    // wrong package / target) stay retryable: provider_unavailable.
+    const kind = await classifyPlayNotFoundResponse(response);
+    return { ok: false, reason: kind === 'definitive' ? 'invalid' : 'provider_unavailable' };
+  }
   if (!response.ok) return { ok: false, reason: 'provider_unavailable' };
   const body = (await response.json()) as Record<string, unknown>;
   return interpretPlayConsumable(body, input.productId);

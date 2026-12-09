@@ -2,6 +2,10 @@
  * Play RTDN and App Store Server Notifications V2.
  * Neither route grants fortune credits. The paid-reading flag stays the
  * switch for ledger changes. Push and JWS failures are refused.
+ * G10B — Play Premium notices are reflected (fresh Play read, existing
+ * binding only) independently of that flag.
+ * RP-02a — App Store Premium refund / revoke / reversal notices likewise
+ * (fresh App Store read, existing iOS binding only).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config.js';
@@ -10,11 +14,16 @@ import { configuredFortuneProductIds } from '../billing/fortune-pack-catalog.js'
 import {
   handleAppleNotification,
   handlePlayNotification,
+  PREMIUM_VOIDED_STILL_ACTIVE,
   premiumProductIds,
   type FortuneNotificationDeps,
 } from '../billing/fortune-pack-notifications.js';
 import { createPlayPushAuthorizer } from '../billing/play-push-auth.js';
 import { createFortunePackVerifier, type FortunePackVerifier } from '../billing/fortune-pack-store.js';
+import { createEntitlementRepository, type EntitlementBindingRepository } from '../billing/entitlement-repository.js';
+import { reflectApplePremiumNotice } from '../billing/premium-status-reflect.js';
+import type { StoreVerifier } from '../billing/types.js';
+import { createBillingProviders } from '../billing/verify.js';
 import { logSafe } from '../logging.js';
 import type { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
 import type { SharedWindowStore } from '../rate-limit/shared-window-store.js';
@@ -26,7 +35,36 @@ export type FortuneNotificationRouteOptions = {
   verifyAppleNotification?: (signedPayload: string) => Promise<AppleNoticeResult>;
   sharedWindowStore?: SharedWindowStore;
   onPremiumPurchase?: (purchaseToken: string, productId: string | null) => Promise<void>;
+  /** G10B — Premium status reflection (premium-status-reflect). */
+  reflectPremium?: FortuneNotificationDeps['reflectPremium'];
+  /** RP-02a — iOS Premium refund / revoke reflection. Defaults to the configured store. */
+  reflectApplePremium?: FortuneNotificationDeps['reflectApplePremium'];
+  /** PO FIX 22 — energy pack refund / cancel notices (composition root; Play QA only). */
+  energyNotice?: FortuneNotificationDeps['energyNotice'];
 };
+
+/**
+ * RP-02a — default iOS reflection: the configured entitlement store (the same
+ * shared durable Firestore client the billing routes use) and a fresh App
+ * Store read. Never claims, never grants.
+ */
+function defaultApplePremiumReflect(config: AppConfig): NonNullable<FortuneNotificationDeps['reflectApplePremium']> {
+  let repository: EntitlementBindingRepository | null = null;
+  let apple: StoreVerifier | null = null;
+  return async (originalTransactionId, productId) => {
+    repository ??= createEntitlementRepository(config);
+    apple ??= createBillingProviders(config).apple;
+    const store = apple;
+    return reflectApplePremiumNotice({
+      originalTransactionId,
+      productId,
+      repository,
+      read: async (original, product) => store.readAppleSubscription
+        ? store.readAppleSubscription(original, product)
+        : { status: 'unverified', reason: 'provider_not_configured' },
+    });
+  };
+}
 
 export async function registerFortunePackNotificationRoutes(
   app: FastifyInstance,
@@ -45,6 +83,9 @@ export async function registerFortunePackNotificationRoutes(
     authorizePlayPush: options.authorizePlayPush ?? createPlayPushAuthorizer(config),
     verifyAppleNotification: options.verifyAppleNotification ?? createAppleNotificationVerifier(config),
     onPremiumPurchase: options.onPremiumPurchase,
+    reflectPremium: options.reflectPremium,
+    reflectApplePremium: options.reflectApplePremium ?? defaultApplePremiumReflect(config),
+    energyNotice: options.energyNotice,
   };
   const limit = createRetryableLimit(
     config.billingRateLimitMax,
@@ -55,6 +96,17 @@ export async function registerFortunePackNotificationRoutes(
   app.post('/v1/billing/fortune-packs/notifications/google', { preHandler: [limit] }, async (request, reply) => {
     const result = await handlePlayNotification(deps, request.headers.authorization, request.body);
     logNotice(request, 'play_rtdn', result);
+    // G10B P1-1(c) — voided at Play but still active on a fresh read: kept,
+    // flagged for review. Reason code and a count only; no token or identity.
+    if (result.body.reason === PREMIUM_VOIDED_STILL_ACTIVE) {
+      logSafe(request.log, 'warn', 'play_rtdn_premium_voided_still_active', {
+        requestId: request.requestId || String(request.id),
+        operation: 'play_rtdn',
+        status: result.http,
+        errorCode: PREMIUM_VOIDED_STILL_ACTIVE,
+        ackAttention: 1,
+      });
+    }
     return reply.code(result.http).send(result.body);
   });
 

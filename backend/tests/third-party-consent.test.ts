@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { describe, expect, it } from 'vitest';
 import { AI_CONSENT_TEXT_VERSION, MemoryAiConsentRecords, consentAllowsTransfer } from '../src/privacy/ai-consent-record.js';
-import { bindAiConsentRecords, allowsThirdPartyTransfer, refuseWithoutThirdPartyConsent } from '../src/privacy/third-party-consent.js';
+import { allowsThirdPartyTransfer, bindAiConsentToServer, refuseWithoutThirdPartyConsent } from '../src/privacy/third-party-consent.js';
 
 describe('third-party AI consent', () => {
   it('refuses a missing or revoked header when enforcement is on', () => {
@@ -16,7 +17,9 @@ describe('third-party AI consent', () => {
 
   it('ignores a forged consent header and follows the server record', async () => {
     const records = new MemoryAiConsentRecords();
-    bindAiConsentRecords(records);
+    // G10F-CONSENT-HARDENING: the store is bound to one Fastify instance, not a module global.
+    const server = Fastify();
+    bindAiConsentToServer(server, { records, locked: false });
     const sent: number[] = [];
     const codes: string[] = [];
     const reply = {
@@ -32,6 +35,7 @@ describe('third-party AI consent', () => {
     const request = {
       identityKey: 'owner-a',
       headers: { 'x-oracly-ai-consent': '1' },
+      server,
     };
     expect(consentAllowsTransfer(null, 'owner-a')).toBe(false);
     expect(await refuseWithoutThirdPartyConsent(request as never, reply as never)).toBe(true);
@@ -52,9 +56,6 @@ describe('third-party AI consent', () => {
     expect(consentAllowsTransfer(await records.get('owner-b'), 'owner-b')).toBe(false);
     expect(sent.every((status) => status === 403)).toBe(true);
     expect(codes.every((code) => code === 'ai_consent_required')).toBe(true);
+    await server.close();
   });
-});
-
-afterEach(() => {
-  bindAiConsentRecords(null);
 });

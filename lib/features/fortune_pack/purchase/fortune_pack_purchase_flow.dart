@@ -5,6 +5,7 @@ library;
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 
+import '../../../core/config/commerce_policy.dart';
 import '../account/fortune_account_tag.dart';
 import 'fortune_pack_play_buy.dart';
 import 'fortune_pack_purchase_param.dart';
@@ -25,7 +26,13 @@ class FortunePackPurchaseFlow {
     required this.server,
     required this.currentUid,
     this.waitForResult,
-  });
+    bool Function()? allowsNewPurchase,
+  }) : _allowsNewPurchase =
+           allowsNewPurchase ?? (() => CommercePolicy.allowsNewPurchase);
+
+  /// D-202 — [CommercePolicy]; gates [buy] only. [settle] (recovery of a
+  /// purchase already made) is never blocked.
+  final bool Function() _allowsNewPurchase;
 
   final Future<FortunePackPurchaseOutcome> Function(
     ProductDetails product,
@@ -42,6 +49,9 @@ class FortunePackPurchaseFlow {
     required String platform,
   }) async {
     if (!enabled) return const FortunePackPurchaseOutcome('disabled');
+    if (!_allowsNewPurchase()) {
+      return const FortunePackPurchaseOutcome('disabled');
+    }
     if (product.id.trim().isEmpty) {
       return const FortunePackPurchaseOutcome('product_unavailable');
     }
@@ -79,9 +89,10 @@ class FortunePackPurchaseFlow {
         )) {
       return const FortunePackPurchaseOutcome('storekit1_blocked');
     }
+    // Never auto-finish: Android server consumes; iOS finishes only after credit.
     Future<bool> start() => store.buyConsumable(
       purchaseParam: param,
-      autoConsume: platform != 'android',
+      autoConsume: false,
     );
     if (currentUid()?.trim() != uid) {
       return const FortunePackPurchaseOutcome('account_changed');
@@ -92,7 +103,7 @@ class FortunePackPurchaseFlow {
         .first;
     final started = await store.buyConsumable(
       purchaseParam: param,
-      autoConsume: platform == 'android' ? false : true,
+      autoConsume: false,
     );
     if (!started) return const FortunePackPurchaseOutcome('failed');
     final purchases = await pending.timeout(
@@ -159,10 +170,10 @@ class FortunePackPurchaseFlow {
         reason: 'store_finish_pending',
       );
     }
-    if (platform != 'android' && purchase.pendingCompletePurchase) {
+    // iOS: finish only after successful delivery (mayFinishIos). Never close
+    // a transient or permanent reject / undelivered purchase.
+    if (platform == 'ios' && first.mayFinishIos && purchase.pendingCompletePurchase) {
       await store.finishTransaction(purchase);
-    }
-    if (platform == 'ios') {
       await server.verify(
         platform: platform,
         productId: purchase.productID,
@@ -170,6 +181,8 @@ class FortunePackPurchaseFlow {
         transactionId: purchase.purchaseID,
         clientFinished: true,
       );
+    } else if (platform != 'android' && platform != 'ios' && purchase.pendingCompletePurchase) {
+      await store.finishTransaction(purchase);
     }
     return FortunePackPurchaseOutcome(first.status, units: first.units);
   }

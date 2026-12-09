@@ -12,6 +12,24 @@ enum AppEnvironment {
   bool get isProduction => this == AppEnvironment.production;
   bool get isPlayQa => this == AppEnvironment.qa;
 
+  /// Raw `APP_ENV` spellings this enum knows by name. Anything else (missing,
+  /// blank, typo) only falls through to [development] in [fromString] and
+  /// is refused by the release startup gate (D-199).
+  static const knownRawValues = {
+    'internal',
+    'staging',
+    'stage',
+    'production',
+    'prod',
+    'qa',
+    'play-qa',
+    'development',
+    'local',
+  };
+
+  static bool isKnownRaw(String? value) =>
+      knownRawValues.contains(value?.toLowerCase().trim());
+
   static AppEnvironment fromString(String? value) {
     return switch (value?.toLowerCase().trim()) {
       'internal' || 'staging' || 'stage' => AppEnvironment.staging,

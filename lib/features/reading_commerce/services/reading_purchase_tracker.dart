@@ -1,75 +1,101 @@
-/// Decides when a store event may become a credit. The store stream outlives one tap.
+/// Decides when a store event may become a credit, and for whose account.
+/// An event is processed only with a known owner: a purchase intent this
+/// account wrote before opening the store (D-206), or a record saved under
+/// this account's uid, or (D-209, Android) a Play account tag equal to this
+/// account's server-confirmed tag. Any other paid event is kept as
+/// unattributed (D-207).
 library;
 
-enum ReadingBuyKind { granted, pending, canceled, failed }
+import 'reading_purchase_intents.dart';
+import 'reading_purchase_models.dart';
+import 'reading_purchase_orphans.dart';
+import 'reading_purchase_settler.dart';
 
-enum ReadingVerifyOutcome { granted, rejected, unavailable }
+export 'reading_purchase_models.dart';
 
-enum ReadingPurchaseStatus { pending, purchased, canceled, failed }
-
-class ReadingPurchaseUpdate {
-  const ReadingPurchaseUpdate({
-    required this.productId,
-    required this.token,
-    required this.purchaseId,
-    required this.status,
-  });
-
-  final String productId;
-  final String token;
-  final String purchaseId;
-  final ReadingPurchaseStatus status;
-}
-
-abstract class ReadingPurchaseMemory {
-  Future<List<ReadingPurchaseUpdate>> load();
-  Future<void> save(ReadingPurchaseUpdate purchase);
-  Future<void> remove(String token);
-}
-
-class MemoryReadingPurchases implements ReadingPurchaseMemory {
-  final List<ReadingPurchaseUpdate> items = [];
-
-  @override
-  Future<List<ReadingPurchaseUpdate>> load() async => List.of(items);
-
-  @override
-  Future<void> save(ReadingPurchaseUpdate purchase) async {
-    items.removeWhere((item) => item.token == purchase.token);
-    items.add(purchase);
-  }
-
-  @override
-  Future<void> remove(String token) async {
-    items.removeWhere((item) => item.token == token);
-  }
-}
+part 'reading_purchase_tracker_resume.dart';
 
 class ReadingPurchaseTracker {
   ReadingPurchaseTracker({
-    required this.verify,
-    required this.complete,
+    required Future<ReadingVerifyOutcome> Function(ReadingPurchaseUpdate) verify,
+    required Future<void> Function(ReadingPurchaseUpdate) complete,
     required this.memory,
-  });
+    required this.currentUid,
+    this.restore,
+    this.accountTag,
+    DateTime Function()? clock,
+    ReadingOrphanStore? orphans,
+  })  : _settler = ReadingPurchaseSettler(verify: verify, complete: complete, memory: memory),
+        _intents = ReadingIntentBook(memory: memory, clock: clock),
+        orphans = orphans ??
+            MemoryReadingOrphans(memory is MemoryReadingPurchases ? memory : null);
 
-  final Future<ReadingVerifyOutcome> Function(ReadingPurchaseUpdate update) verify;
-  final Future<void> Function(ReadingPurchaseUpdate update) complete;
   final ReadingPurchaseMemory memory;
+  final ReadingOrphanStore orphans;
+  final String? Function() currentUid;
+
+  /// Asks the store to re-send owned purchases; once per account by itself,
+  /// again on every user-led [recheck].
+  final Future<void> Function()? restore;
+
+  /// D-209: this account's server-confirmed tag (ReadingAccountTags).
+  final Future<String?> Function()? accountTag;
+  final ReadingPurchaseSettler _settler;
+  final ReadingIntentBook _intents;
+  final Map<String, (ReadingPurchaseUpdate, DateTime)> _parked = {};
+  String? _restoredUid, _recheckedUid;
   Future<void> _queue = Future<void>.value();
 
-  Future<ReadingBuyKind> accept(ReadingPurchaseUpdate update) {
-    return _serial(() => _accept(update));
-  }
+  String get _uid => currentUid()?.trim() ?? '';
 
-  Future<void> resume() {
-    return _serial(() async {
-      final saved = await memory.load();
-      for (final purchase in saved) {
-        if (purchase.status != ReadingPurchaseStatus.purchased) continue;
-        await _accept(purchase);
-      }
-    });
-  }
+  /// Writes this account's intent for [productId] BEFORE the store opens.
+  /// Null: the store may open; otherwise the line the screen must show.
+  /// D-208: a new start voids an earlier check (it did not cover this one).
+  Future<ReadingBuyKind?> begin(String productId) => _serial(() async {
+    final blocked = await _intents.begin(_uid, productId);
+    if (blocked == null) _recheckedUid = null;
+    return blocked;
+  });
+
+  /// The store did not open (buy refused): the intent is removed.
+  Future<void> abandon(String productId) => _serial(() => _intents.abandon(productId));
+
+  /// Null: nothing new to tell (unknown owner, other account, duplicate).
+  Future<ReadingBuyKind?> accept(ReadingPurchaseUpdate update) =>
+      _serial(() => _accept(update, _intents.now()));
+
+  /// D-207: user-led. Asks the store again; an empty answer removes nothing.
+  /// D-208: false when the store could not be asked; then no let-go is
+  /// allowed. A check that answered allows ONE [release] of this account.
+  Future<bool> recheck() => _serial(() async {
+    final uid = _uid;
+    _recheckedUid = null;
+    if (uid.isEmpty) return false;
+    _settler.review = uid; // D-210: user-led, so ownership is re-asked once
+    _restoredUid = uid;
+    try {
+      await restore?.call();
+    } catch (_) {
+      return false;
+    }
+    _recheckedUid = uid;
+    return true;
+  });
+
+  /// D-207: user-confirmed, only after a [recheck] of this account.
+  /// Null: every open start was let go; records are never removed.
+  /// D-208: the check is used up by this call, whatever it lets go.
+  Future<ReadingBuyKind?> release() => _serial(() async {
+    final uid = _uid;
+    if (uid.isEmpty) return ReadingBuyKind.failed;
+    if (_recheckedUid != uid) return ReadingBuyKind.awaitingStore;
+    _recheckedUid = null;
+    final unattributed = {for (final (o, _) in await orphans.all()) o.productId};
+    return _intents.release(uid, unattributed);
+  });
+
+  /// Retries this account's saved purchases; returns what the screen must admit.
+  Future<ReadingBuyKind?> resume() => _serial(_resumeNow);
 
   Future<T> _serial<T>(Future<T> Function() work) {
     final run = _queue.then((_) => work());
@@ -77,34 +103,48 @@ class ReadingPurchaseTracker {
     return run;
   }
 
-  Future<ReadingBuyKind> _accept(ReadingPurchaseUpdate update) async {
-    if (update.status == ReadingPurchaseStatus.pending) {
-      await memory.save(update);
+  Future<ReadingBuyKind?> _accept(ReadingPurchaseUpdate update, DateTime arrivedAt) async {
+    final uid = _uid;
+    final token = update.token.trim();
+    final status = update.status;
+    final saved = uid.isEmpty ? null
+        : (await memory.load(uid)).where((item) => item.token == token).firstOrNull;
+    final match = saved == null ? await _intents.match(uid, update, arrivedAt) : null;
+    final owner = saved == null ? (match?.owner ?? await _tagged(uid, update)) : uid;
+    if (owner == null) {
+      if (token.isNotEmpty) _parked[token] = (update, arrivedAt);
+      // Kept on disk, linked to no one; a re-send of a token this run
+      // already granted is not a new unknown payment.
+      if (!_settler.reported(token)) await orphans.note(update, arrivedAt);
+      return null;
+    }
+    _parked.remove(token);
+    if (token.isNotEmpty) await orphans.remove(token);
+    // Store outage, not a refusal: the intent stays, the purchase may land.
+    if (status == ReadingPurchaseStatus.failed && update.transient) {
+      return owner == uid ? ReadingBuyKind.awaitingStore : null;
+    }
+    final recorded = token.isNotEmpty &&
+        (status == ReadingPurchaseStatus.pending || status == ReadingPurchaseStatus.purchased);
+    // The intent turns into a purchase record (saved first), or the store refused.
+    if (recorded && match != null) await memory.save(owner, update.withStatus(status));
+    if (match != null && (recorded || status == ReadingPurchaseStatus.canceled ||
+        status == ReadingPurchaseStatus.failed)) {
+      await _intents.close(match);
+    }
+    if (owner != uid) return null; // kept for the account that started it
+    // D-210: no store event re-verifies, cancels, downgrades or finishes it.
+    if (saved?.status == ReadingPurchaseStatus.ownershipReview) return ReadingBuyKind.ownershipUnverified;
+    if (status == ReadingPurchaseStatus.canceled) return _canceled(uid, token, saved);
+    // A store refusal of this start: nothing was bought, nothing is kept.
+    if (status == ReadingPurchaseStatus.failed) {
+      return match != null ? ReadingBuyKind.canceled : ReadingBuyKind.failed;
+    }
+    if (token.isEmpty) return ReadingBuyKind.failed;
+    if (status == ReadingPurchaseStatus.pending) {
+      await memory.save(uid, update.withStatus(status));
       return ReadingBuyKind.pending;
     }
-    if (update.status == ReadingPurchaseStatus.canceled) {
-      await memory.remove(update.token);
-      return ReadingBuyKind.canceled;
-    }
-    if (update.status != ReadingPurchaseStatus.purchased || update.token.trim().isEmpty) {
-      return ReadingBuyKind.failed;
-    }
-    await memory.save(update);
-    final ReadingVerifyOutcome outcome;
-    try {
-      outcome = await verify(update);
-    } catch (_) {
-      return ReadingBuyKind.failed;
-    }
-    if (outcome == ReadingVerifyOutcome.unavailable) return ReadingBuyKind.failed;
-    if (outcome != ReadingVerifyOutcome.granted) {
-      await memory.remove(update.token);
-      return ReadingBuyKind.failed;
-    }
-    try {
-      await complete(update);
-      await memory.remove(update.token);
-    } catch (_) {}
-    return ReadingBuyKind.granted;
+    return _settler.resolve(uid, update, saved);
   }
 }

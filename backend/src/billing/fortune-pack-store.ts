@@ -12,6 +12,15 @@ import {
   type JWSTransactionDecodedPayload,
 } from '@apple/app-store-server-library';
 import type { AppConfig } from '../config.js';
+import {
+  PLAY_APPLICATION_NOT_FOUND_REASON,
+  PLAY_NOT_FOUND_UNCONFIRMED_REASON,
+  PLAY_TOKEN_TIMEOUT_MS,
+  PLAY_VERIFY_REQUEST_TIMEOUT_MS,
+  classifyPlayNotFoundResponse,
+  playErrorReasons,
+} from './google-play.js';
+import { withTimeout } from './with-timeout.js';
 
 const PLAY_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 const PLAY_BASE =
@@ -170,7 +179,18 @@ async function verifyAndroid(
       `/tokens/${encodeURIComponent(input.purchaseToken)}`;
     const res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` } });
     if (res.status === 404 || res.status === 410) {
-      return { kind: 'inactive', reason: 'not_found', canonicalId: input.purchaseToken.trim() };
+      // D-209 (ACK R1) — only 410 Gone is definitive (credits may be revoked
+      // by the service). applicationNotFound is our configuration and any
+      // other 404 may come from a wrong package / target: unavailable, so the
+      // service returns an error (retry) and never revokes a credit.
+      const kind = await classifyPlayNotFoundResponse(res);
+      if (kind === 'definitive') {
+        return { kind: 'inactive', reason: 'not_found', canonicalId: input.purchaseToken.trim() };
+      }
+      return {
+        kind: 'unavailable',
+        reason: kind === 'config' ? PLAY_APPLICATION_NOT_FOUND_REASON : PLAY_NOT_FOUND_UNCONFIRMED_REASON,
+      };
     }
     if (!res.ok) return { kind: 'unavailable', reason: `play_http_${res.status}` };
     const body = (await res.json()) as Record<string, unknown>;
@@ -305,7 +325,89 @@ function appleConfigured(config: AppConfig): boolean {
   );
 }
 
-async function accessToken(config: AppConfig, override?: () => Promise<string>): Promise<string> {
+// ---------------------------------------------------------------- PO FIX 22: Play consumable client
+
+export type PlayConsumableReadResult =
+  | { status: 'ok'; body: Record<string, unknown> }
+  | { status: 'not_found'; httpStatus: number; reasons: readonly string[] }
+  | { status: 'unavailable'; reason: string };
+
+export type PlayConsumableConsumeResult =
+  | { status: 'consumed' }
+  | { status: 'not_found'; httpStatus: number; reasons: readonly string[] }
+  | { status: 'http_error'; httpStatus: number; reasons: readonly string[] }
+  | { status: 'unavailable'; reason: string };
+
+export interface PlayConsumableClient {
+  read(input: { packageName: string; productId: string; purchaseToken: string }): Promise<PlayConsumableReadResult>;
+  consume(input: { productId: string; purchaseToken: string }): Promise<PlayConsumableConsumeResult>;
+}
+
+export type PlayConsumableClientConfig = Pick<AppConfig, 'playPackageName' | 'googlePlayCredentials' | 'googlePlayUseAdc'>;
+
+/**
+ * Billing-owned `purchases.products.get` / `:consume` for the configured
+ * package. Server configuration only: no fetch, token or lookup seam can be
+ * injected, and the token comes from the same `accessToken` site as fortune
+ * packs. Another package is refused before any network call. 404 / 410 carry
+ * the status and error reasons so callers classify them with
+ * `classifyPlayNotFound` (only 410 is definitive).
+ */
+export function createPlayConsumableClient(config: PlayConsumableClientConfig): PlayConsumableClient {
+  const packageName = typeof config?.playPackageName === 'string' ? config.playPackageName : '';
+  const credentials = config?.googlePlayCredentials ?? null;
+  const configured = Boolean(packageName && (credentials || config?.googlePlayUseAdc === true));
+  const tokenConfig = { googlePlayCredentials: credentials };
+  const urlFor = (productId: string, purchaseToken: string) =>
+    `${PLAY_BASE}/${encodeURIComponent(packageName)}` +
+    `/purchases/products/${encodeURIComponent(productId)}` +
+    `/tokens/${encodeURIComponent(purchaseToken)}`;
+  const send = async (url: string, method: 'GET' | 'POST'): Promise<Response> => {
+    const token = await withTimeout(accessToken(tokenConfig), PLAY_TOKEN_TIMEOUT_MS);
+    return fetch(url, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(PLAY_VERIFY_REQUEST_TIMEOUT_MS),
+    });
+  };
+  return Object.freeze({
+    async read(input: { packageName: string; productId: string; purchaseToken: string }): Promise<PlayConsumableReadResult> {
+      if (!configured) return { status: 'unavailable', reason: 'provider_not_configured' };
+      if (input.packageName !== packageName) return { status: 'unavailable', reason: 'package_not_configured' };
+      try {
+        const res = await send(urlFor(input.productId, input.purchaseToken), 'GET');
+        if (res.status === 404 || res.status === 410) {
+          return { status: 'not_found', httpStatus: res.status, reasons: await playErrorReasons(res) };
+        }
+        if (!res.ok) return { status: 'unavailable', reason: `play_http_${res.status}` };
+        const body: unknown = await res.json();
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return { status: 'unavailable', reason: 'play_response_invalid' };
+        }
+        return { status: 'ok', body: body as Record<string, unknown> };
+      } catch {
+        return { status: 'unavailable', reason: 'provider_unavailable' };
+      }
+    },
+    async consume(input: { productId: string; purchaseToken: string }): Promise<PlayConsumableConsumeResult> {
+      if (!configured) return { status: 'unavailable', reason: 'provider_not_configured' };
+      try {
+        const res = await send(`${urlFor(input.productId, input.purchaseToken)}:consume`, 'POST');
+        if (res.ok) return { status: 'consumed' };
+        const reasons = await playErrorReasons(res);
+        if (res.status === 404 || res.status === 410) return { status: 'not_found', httpStatus: res.status, reasons };
+        return { status: 'http_error', httpStatus: res.status, reasons };
+      } catch {
+        return { status: 'unavailable', reason: 'provider_unavailable' };
+      }
+    },
+  });
+}
+
+async function accessToken(
+  config: Pick<AppConfig, 'googlePlayCredentials'>,
+  override?: () => Promise<string>,
+): Promise<string> {
   if (override) return override();
   const auth = config.googlePlayCredentials
     ? new GoogleAuth({ credentials: config.googlePlayCredentials, scopes: [PLAY_SCOPE] })

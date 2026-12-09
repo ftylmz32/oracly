@@ -1677,14 +1677,58 @@ describe('billing verify platform product policy', () => {
   });
 
   it('ownership binding is unchanged for an allowed ios subscription', async () => {
-    const { InMemoryEntitlementRepository, purchaseBindingKey } = await import(
+    // D-186 — iOS ownership needs the verified Apple facts (appAccountToken +
+    // original transaction id), the server UUID source and the durable
+    // single-owner repository (Firestore shape over the in-memory store).
+    const { default: Fastify } = await import('fastify');
+    const { createHash } = await import('node:crypto');
+    const { FirestoreEntitlementRepository, purchaseBindingKey } = await import(
       '../src/billing/entitlement-repository.js'
     );
-    const repository = new InMemoryEntitlementRepository();
-    const app = await testApp(authedConfig(), undefined, {
-      billing: { apple: mockVerifier(async () => billingResult('active')) },
-      entitlementRepository: repository,
-    });
+    const { MemoryDocumentStore } = await import('../src/reading/memory-document-store.js');
+    const { registerBillingRoutes } = await import('../src/routes/billing.js');
+    const { MemorySharedWindowStore } = await import('../src/rate-limit/shared-window-store.js');
+    const { identityKeyFromSubject } = await import('../src/auth/identity.js');
+    const uuidFor = (identityKey: string) => {
+      const h = createHash('sha256').update(`uuid\0${identityKey}`).digest('hex');
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    };
+    const store = new MemoryDocumentStore();
+    const queryable = {
+      runTransaction: (fn: Parameters<MemoryDocumentStore['runTransaction']>[0]) => store.runTransaction(fn),
+      collection: (name: string) => ({
+        ...store.collection(name),
+        where: (field: string, _op: string, value: unknown) => ({
+          limit: (n: number) => ({
+            get: async () => ({
+              docs: [...store.docs.entries()]
+                .filter(([path, data]) => path.startsWith(`${name}/`) && data[field] === value)
+                .slice(0, n)
+                .map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => ({ ...data }) })),
+            }),
+          }),
+        }),
+      }),
+    };
+    const repository = new FirestoreEntitlementRepository(queryable as never);
+    const app = Fastify();
+    await registerBillingRoutes(
+      app,
+      authedConfig(),
+      {
+        apple: mockVerifier(async () => ({
+          ...billingResult('active', 'subscription_active', Date.now() + 86_400_000),
+          appleOriginalTransactionId: 'orig-policy-yearly',
+          appleAppAccountToken: uuidFor(identityKeyFromSubject('owner-a')),
+          appleInAppOwnershipType: 'PURCHASED',
+        })),
+      },
+      repository,
+      new MemorySharedWindowStore(),
+      undefined,
+      { appleAccountTokenFor: async (identityKey) => uuidFor(identityKey) },
+    );
+    await app.ready();
     const payload = {
       platform: 'ios',
       productId: YEARLY,
@@ -1705,6 +1749,28 @@ describe('billing verify platform product policy', () => {
       status: 'unverified',
       reason: 'purchase_bound_to_other_account',
     });
+    await app.close();
+  });
+
+  it('D-186: an ios active result without verified ownership facts is not granted and binds nothing', async () => {
+    const { InMemoryEntitlementRepository, purchaseBindingKey } = await import(
+      '../src/billing/entitlement-repository.js'
+    );
+    const repository = new InMemoryEntitlementRepository();
+    const app = await testApp(authedConfig(), undefined, {
+      billing: { apple: mockVerifier(async () => billingResult('active')) },
+      entitlementRepository: repository,
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/verify',
+      headers: { authorization: bearer('owner-a'), 'content-type': 'application/json' },
+      payload: { platform: 'ios', productId: YEARLY, purchaseToken: 'ios-yearly-token' },
+    });
+    expect(res.json()).toEqual({ status: 'error', reason: 'ownership_check_unavailable' });
+    expect(
+      await repository.peekOwner(purchaseBindingKey('ios', 'ios-yearly-token')),
+    ).toBeNull();
     await app.close();
   });
 

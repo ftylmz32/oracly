@@ -13,6 +13,7 @@ class OraclyRuntimeConfig {
   const OraclyRuntimeConfig({
     required this.environment,
     required this.releaseLocked,
+    this.rawAppEnv,
     this.aiProxyUrl,
     this.billingVerifyUrl,
     this.privacyPolicyUrl,
@@ -26,6 +27,9 @@ class OraclyRuntimeConfig {
 
   final AppEnvironment environment;
   final bool releaseLocked;
+
+  /// `APP_ENV` exactly as supplied (lower-cased), null when absent.
+  final String? rawAppEnv;
   final String? aiProxyUrl;
   final String? billingVerifyUrl;
   final String? privacyPolicyUrl;
@@ -47,6 +51,14 @@ class OraclyRuntimeConfig {
   }
 
   bool get isReleaseConfigComplete => missingMandatoryReleaseKeys.isEmpty;
+
+  /// D-201 (PO decision B): AI is deliberately OFF in the internal build.
+  /// Its only backend is the stable production service host, which the
+  /// release endpoint policy refuses (no consent record), so internal gets
+  /// no AI proxy at all: no AI sender, no AI request, the existing
+  /// "AI unavailable" state. Internal still starts (the startup gate never
+  /// required production endpoints for it) and keeps billing verification.
+  bool get isAiDisabledByPolicy => rawAppEnv?.trim() == 'internal';
 
   /// Stable Cloud Run service URL only — never a retired revision-tag host.
   static const internalBackendBaseUrl =
@@ -120,10 +132,13 @@ class OraclyRuntimeConfig {
     return OraclyRuntimeConfig(
       environment: environment,
       releaseLocked: locked,
+      rawAppEnv: rawEnvironment,
+      // D-201 B: internal has no AI proxy (any override ignored) — see
+      // [isAiDisabledByPolicy].
       aiProxyUrl: environment.isPlayQa
           ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.aiProxyUrl))
           : isInternal
-          ? internalAiProxyUrl
+          ? null
           : endpoint(OraclyRuntimeKeys.aiProxyUrl),
       billingVerifyUrl: environment.isPlayQa
           ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.billingVerifyUrl))

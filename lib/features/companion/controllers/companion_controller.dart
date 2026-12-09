@@ -383,7 +383,11 @@ class CompanionController extends ChangeNotifier {
     _state = _state.copyWith(phase: CompanionPhase.thinking);
     _safeNotify();
 
-    await _output.onUserSend();
+    // D-224: stopping prior TTS is best-effort — a platform failure here
+    // must never leave the turn stuck in `thinking` before the request.
+    try {
+      await _output.onUserSend().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     if (!stillThisAccount()) return;
 
     final pendingId = OrOperationId.pendingId(conversation.lastMessage);

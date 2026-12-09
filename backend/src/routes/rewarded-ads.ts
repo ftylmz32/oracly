@@ -7,7 +7,12 @@ import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope, successEnvelope } from '../errors.js';
 import { requireAppCheck } from '../middleware/app-check.js';
 import { requireAuth } from '../middleware/auth.js';
-import { GoogleAdMobSsvVerifier, parseAdMobSsv, type AdMobSsvVerifier } from '../ads/admob-ssv.js';
+import {
+  GoogleAdMobSsvVerifier,
+  isAdMobSsvKeysUnavailable,
+  parseAdMobSsv,
+  type AdMobSsvVerifier,
+} from '../ads/admob-ssv.js';
 import { RewardedIdentityClaims } from '../ads/rewarded-identity-claim.js';
 import type { ServerClock } from '../reading/clock.js';
 import { systemClock, toEpochMs } from '../reading/clock.js';
@@ -32,7 +37,15 @@ export async function registerRewardedAdRoutes(app: FastifyInstance, config: App
   app.get('/v1/gems/rewarded-ad/ssv', async (request, reply) => {
     if (!options.ledger) return reply.code(503).send('unavailable');
     const parsed = parseAdMobSsv(request.raw.url ?? '');
-    if (!parsed || !(await verifier.verify(parsed))) return reply.code(400).send('invalid');
+    if (!parsed) return reply.code(400).send('invalid');
+    let signed: boolean;
+    try {
+      signed = await verifier.verify(parsed);
+    } catch (error) {
+      if (isAdMobSsvKeysUnavailable(error)) return reply.code(503).send('unavailable');
+      throw error;
+    }
+    if (!signed) return reply.code(400).send('invalid');
     const claim = claims.verify(parsed.customData, toEpochMs(clock.now()));
     if (!claim) return reply.code(400).send('invalid');
     const correlation = createHash('sha256').update(parsed.transactionId).digest('hex');

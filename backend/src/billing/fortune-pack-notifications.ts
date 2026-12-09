@@ -10,6 +10,8 @@ import { PREMIUM_PRODUCTS } from './catalog.js';
 import type { AppleNoticeResult, VerifiedAppleNotice } from './apple-notification.js';
 import type { FortunePackVerifier, FortuneVerification } from './fortune-pack-store.js';
 import type { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
+import type { PremiumReflectOutcome } from './premium-status-reflect.js';
+import { PremiumRecoveryRetryableError } from './premium-purchase-recovery.js';
 
 export type NotificationReply = {
   http: 200 | 401 | 503;
@@ -29,7 +31,32 @@ export type FortuneNotificationDeps = {
   verifyAppleNotification: (signedPayload: string) => Promise<AppleNoticeResult>;
   /** Recovers a committed Premium acknowledge. Never grants a fortune credit. */
   onPremiumPurchase?: (purchaseToken: string, productId: string | null) => Promise<void>;
+  /**
+   * G10B — reflects the fresh Play state onto an existing Premium binding
+   * (premium-status-reflect). Never claims, never grants. Independent of the
+   * fortune-pack flag. `retry` → the notice is answered 503 for redelivery.
+   */
+  reflectPremium?: (purchaseToken: string) => Promise<PremiumReflectOutcome>;
+  /**
+   * RP-02a — iOS counterpart: reflects a fresh App Store read onto the
+   * existing iOS Premium binding(s) of this verified original transaction.
+   * Never claims, never grants. Independent of the fortune-pack flag.
+   * A missing hook keeps the pre-RP-02a replies.
+   */
+  reflectApplePremium?: (originalTransactionId: string, productId: string) => Promise<PremiumReflectOutcome>;
+  /**
+   * PO FIX 22 — energy pack notices (composition root; Play QA only).
+   * Independent of the fortune-pack flag. Null → not an energy purchase: the
+   * caller continues with the unchanged fortune path. A missing hook keeps
+   * the pre-FIX-22 replies.
+   */
+  energyNotice?: (notice: EnergyStoreNotice) => Promise<NotificationReply | null>;
 };
+
+/** A notice the energy hook may own. Android `productId` is null for a voided purchase (no sku). */
+export type EnergyStoreNotice =
+  | { platform: 'android'; noticeId: string; purchaseToken: string; productId: string | null; intent: 'revoke' | 'observe' }
+  | { platform: 'ios'; noticeId: string; notice: VerifiedAppleNotice };
 
 type NoticeIntent = 'revoke' | 'observe' | 'restore';
 
@@ -51,6 +78,10 @@ export function planPlayNotification(
   | { action: 'reject'; reason: string }
   | { action: 'ignore'; reason: string }
   | { action: 'premium_ack'; purchaseToken: string; productId: string | null; eventAtMs: number }
+  /** G10B — voided subscription: Premium only (no fortune subscriptions exist). */
+  | { action: 'premium_reflect'; purchaseToken: string; eventAtMs: number }
+  /** G10B — voided one-time purchase: Premium binding first, else the fortune revoke path. */
+  | { action: 'voided_one_time'; purchaseToken: string; eventAtMs: number }
   | { action: 'recheck'; intent: 'revoke' | 'observe'; productId: string | null; purchaseToken: string; eventAtMs: number }
   | { action: 'local'; intent: 'revoke' | 'observe'; purchaseToken: string; eventAtMs: number } {
   const packageName = asString(body.packageName);
@@ -94,9 +125,11 @@ export function planPlayNotification(
     const token = asString(voided.purchaseToken);
     const productType = Number(voided.productType);
     if (!token) return { action: 'reject', reason: 'invalid_notification' };
-    if (productType === 1) return { action: 'ignore', reason: 'premium' };
+    // G10B — the notice says only that the purchase was voided; the reflect
+    // reads Play again before anything is written.
+    if (productType === 1) return { action: 'premium_reflect', purchaseToken: token, eventAtMs };
     if (productType !== 2) return { action: 'ignore', reason: 'unsupported' };
-    return { action: 'local', intent: 'revoke', purchaseToken: token, eventAtMs };
+    return { action: 'voided_one_time', purchaseToken: token, eventAtMs };
   }
   return { action: 'ignore', reason: 'unsupported' };
 }
@@ -107,9 +140,21 @@ export function planAppleNotification(
   fortuneProductIds: ReadonlySet<string>,
 ):
   | { action: 'ignore'; reason: string }
+  /** RP-02a — Premium refund / revoke / reversal: fresh App Store read, existing binding only. */
+  | { action: 'premium_reflect'; intent: 'revoke' | 'restore' }
   | { action: 'recheck'; intent: NoticeIntent; productId: string | null }
   | { action: 'local'; intent: 'revoke' | 'observe' } {
-  if (premiumProductIds.has(notice.productId)) return { action: 'ignore', reason: 'premium' };
+  if (premiumProductIds.has(notice.productId)) {
+    // RP-02a — these used to be ignored here, before the REFUND / REVOKE
+    // checks below, so an iOS Premium refund never reached the entitlement.
+    if (notice.notificationType === 'REFUND' || notice.notificationType === 'REVOKE') {
+      return { action: 'premium_reflect', intent: 'revoke' };
+    }
+    if (notice.notificationType === 'REFUND_REVERSED') {
+      return { action: 'premium_reflect', intent: 'restore' };
+    }
+    return { action: 'ignore', reason: 'premium' };
+  }
   const fortune = fortuneProductIds.has(notice.productId);
   if (notice.notificationType === 'REFUND' || notice.notificationType === 'REVOKE') {
     if (fortune) return { action: 'recheck', intent: 'revoke', productId: notice.productId };
@@ -140,26 +185,56 @@ export async function handlePlayNotification(
 ): Promise<NotificationReply> {
   const allowed = await deps.authorizePlayPush(authorization).catch(() => false);
   if (!allowed) return rejected('push_unauthorized');
-  if (!deps.enabled) return ignored('fortune_packs_disabled');
+  // G10B — Premium notices are handled whatever the fortune-pack flag says;
+  // every fortune path below still answers `fortune_packs_disabled` exactly
+  // as before when the flag is off (authorization above stays first).
+  const fortuneOff = () => ignored('fortune_packs_disabled');
   const message = record(record(body)?.message);
   const messageId = asString(message?.messageId);
   const encoded = asString(message?.data);
-  if (!messageId || !encoded) return ignored('invalid_notification');
+  if (!messageId || !encoded) return deps.enabled ? ignored('invalid_notification') : fortuneOff();
   const decoded = decodeJson(Buffer.from(encoded, 'base64').toString('utf8'));
-  if (!decoded) return ignored('invalid_notification');
+  if (!decoded) return deps.enabled ? ignored('invalid_notification') : fortuneOff();
   const plan = planPlayNotification(
     decoded,
     deps.playPackageName,
     deps.premiumProductIds,
     deps.fortuneProductIds,
   );
+  if (plan.action === 'premium_ack') {
+    // D-204 — only a recovery that reports a transient storage / barrier
+    // failure answers the existing G10B 503 (Pub/Sub redelivers; no retry
+    // loop here). Every other throw keeps the pre-D-204 handling.
+    let recoveryRetryable = false;
+    await deps.onPremiumPurchase?.(plan.purchaseToken, plan.productId).catch((error: unknown) => {
+      if (error instanceof PremiumRecoveryRetryableError) recoveryRetryable = true;
+    });
+    if (recoveryRetryable) return premiumReply({ result: 'retry', reason: 'recovery_unavailable' });
+    return premiumReply(await reflectPremium(deps, plan.purchaseToken));
+  }
+  if (plan.action === 'premium_reflect') {
+    return premiumReply(await reflectPremium(deps, plan.purchaseToken), { voided: true });
+  }
+  if (plan.action === 'voided_one_time') {
+    const reflected = await reflectPremium(deps, plan.purchaseToken);
+    if (reflected && reflected.result !== 'unowned') return premiumReply(reflected, { voided: true });
+    // Not a Premium binding: the existing fortune-pack revoke path.
+  }
+  if (plan.action === 'voided_one_time' || plan.action === 'local') {
+    const energy = await energyNotice(deps, {
+      platform: 'android',
+      noticeId: `play:${messageId}`,
+      purchaseToken: plan.purchaseToken,
+      productId: plan.action === 'local' ? asString(record(decoded.oneTimeProductNotification)?.sku) : null,
+      intent: plan.action === 'local' ? plan.intent : 'revoke',
+    });
+    if (energy) return energy;
+  }
+  if (!deps.enabled) return fortuneOff();
   if (plan.action === 'reject') return ignored(plan.reason);
   if (plan.action === 'ignore') return ignored(plan.reason);
-  if (plan.action === 'premium_ack') {
-    await deps.onPremiumPurchase?.(plan.purchaseToken, plan.productId).catch(() => undefined);
-    return ignored('premium');
-  }
   const token = plan.purchaseToken;
+  const intent = plan.action === 'voided_one_time' ? 'revoke' : plan.intent;
   let productId = plan.action === 'recheck' ? plan.productId : null;
   if (!productId) {
     const local = await deps.ledger?.inspectPurchase(`android\0${token}`);
@@ -172,8 +247,69 @@ export async function handlePlayNotification(
     productId,
     canonicalId: token,
     eventAtMs: plan.eventAtMs,
-    intent: plan.intent,
+    intent,
   });
+}
+
+/** PO FIX 22 — never throws; a failing hook answers 503 so the store redelivers. */
+async function energyNotice(
+  deps: FortuneNotificationDeps,
+  notice: EnergyStoreNotice,
+): Promise<NotificationReply | null> {
+  if (!deps.energyNotice) return null;
+  try {
+    return await deps.energyNotice(notice);
+  } catch {
+    return { http: 503, body: { status: 'pending', reason: 'energy_notice_failed' } };
+  }
+}
+
+/** G10B P1-1(c) — reply reason when a voided Premium purchase is still active at Play. */
+export const PREMIUM_VOIDED_STILL_ACTIVE = 'premium_voided_still_active';
+
+/** G10B — never throws; a missing hook keeps the pre-G10B Premium behaviour. */
+async function reflectPremium(
+  deps: FortuneNotificationDeps,
+  purchaseToken: string,
+): Promise<PremiumReflectOutcome | null> {
+  if (!deps.reflectPremium) return null;
+  try {
+    return await deps.reflectPremium(purchaseToken);
+  } catch {
+    return { result: 'retry', reason: 'reflect_failed' };
+  }
+}
+
+/**
+ * G10B — Premium notice reply. 2xx acknowledges the Pub/Sub message; a
+ * transient Play/storage failure answers 503 so Pub/Sub redelivers (the
+ * same retryable shape the fortune path already uses). Reason codes only.
+ */
+function premiumReply(
+  outcome: PremiumReflectOutcome | null,
+  notice: { voided?: boolean } = {},
+): NotificationReply {
+  if (!outcome || outcome.result === 'unowned') return ignored('premium');
+  switch (outcome.result) {
+    case 'recorded':
+      // G10B P1-1(c) — Play says voided but the fresh read is still active:
+      // access is kept (the store is the authority), never a silent success.
+      if (notice.voided && outcome.status === 'active') {
+        return { http: 200, body: { status: 'reflected', reason: PREMIUM_VOIDED_STILL_ACTIVE } };
+      }
+      return { http: 200, body: { status: 'reflected', reason: 'premium_recorded' } };
+    case 'stale':
+      return { http: 200, body: { status: 'reflected', reason: 'premium_stale' } };
+    case 'skipped':
+      return ignored(`premium_${outcome.reason}`);
+    case 'retry':
+      return { http: 503, body: { status: 'pending', reason: `premium_retry_${reasonCode(outcome.reason)}` } };
+  }
+}
+
+function reasonCode(value: string): string {
+  const code = value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 48);
+  return code || 'unknown';
 }
 
 export async function handleAppleNotification(
@@ -187,6 +323,14 @@ export async function handleAppleNotification(
     reason: 'signature_invalid' as const,
   }));
   if (!verified.ok) return rejected(verified.reason);
+  const premium = await applePremiumNotice(deps, verified.notice);
+  if (premium) return premium;
+  const energy = await energyNotice(deps, {
+    platform: 'ios',
+    noticeId: `apple:${verified.notice.notificationUUID}`,
+    notice: verified.notice,
+  });
+  if (energy) return energy;
   if (!deps.enabled) return ignored('fortune_packs_disabled');
   if (!deps.appleBundleId || verified.notice.bundleId !== deps.appleBundleId) {
     return ignored('bundle_mismatch');
@@ -196,6 +340,8 @@ export async function handleAppleNotification(
   }
   const plan = planAppleNotification(verified.notice, deps.premiumProductIds, deps.fortuneProductIds);
   if (plan.action === 'ignore') return ignored(plan.reason);
+  // Only reached without the RP-02a hook: the pre-RP-02a reply.
+  if (plan.action === 'premium_reflect') return ignored('premium');
   let productId = plan.action === 'recheck' ? plan.productId : null;
   if (!productId) {
     const local = await deps.ledger?.inspectPurchase(`ios\0${verified.notice.transactionId}`);
@@ -210,6 +356,34 @@ export async function handleAppleNotification(
     eventAtMs: verified.notice.signedDate,
     intent: plan.intent,
   });
+}
+
+/**
+ * RP-02a — a JWS-verified Premium refund / revoke / reversal, independent of
+ * the fortune-pack flag. Bundle and environment are checked first (fail
+ * closed, nothing read). Null → not a Premium reflection (or no hook): the
+ * caller continues with the unchanged fortune path. Never touches the ledger.
+ */
+async function applePremiumNotice(
+  deps: FortuneNotificationDeps,
+  notice: VerifiedAppleNotice,
+): Promise<NotificationReply | null> {
+  if (!deps.reflectApplePremium) return null;
+  const plan = planAppleNotification(notice, deps.premiumProductIds, deps.fortuneProductIds);
+  if (plan.action !== 'premium_reflect') return null;
+  if (!deps.appleBundleId || notice.bundleId !== deps.appleBundleId) return ignored('bundle_mismatch');
+  if (!deps.appleEnvironment || notice.environment !== deps.appleEnvironment) {
+    return ignored('environment_mismatch');
+  }
+  const originalTransactionId = notice.originalTransactionId?.trim() ?? '';
+  if (!originalTransactionId) return ignored('premium_missing_original_transaction');
+  let outcome: PremiumReflectOutcome;
+  try {
+    outcome = await deps.reflectApplePremium(originalTransactionId, notice.productId);
+  } catch {
+    outcome = { result: 'retry', reason: 'reflect_failed' };
+  }
+  return premiumReply(outcome, { voided: plan.intent === 'revoke' });
 }
 
 export async function reconcileFortuneNotice(

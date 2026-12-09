@@ -12,6 +12,7 @@ import '../../coffee/coffee_v2/presentation/coffee_v2_entry_gate.dart';
 import '../../coffee/coffee_v3/controllers/coffee_v3_flow_controller.dart';
 import '../../coffee/coffee_v3/models/coffee_v3_submission_record.dart';
 import '../../coffee/coffee_v3/providers/coffee_v3_providers.dart';
+import '../energy/energy_providers.dart';
 import '../free_access/free_fortune_access_entry.dart';
 import 'daily_ritual_allowance.dart';
 import '../../reading_operation/models/reading_operation_status.dart';
@@ -91,13 +92,17 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
           if (!done || !mounted) return;
           _recovery?.close();
           _recovery = null;
-          setState(() => _step = _CoffeeFortuneStep.packs);
+          setState(() => _step = _energyLive ? _CoffeeFortuneStep.luna : _CoffeeFortuneStep.packs);
         },
       );
     } catch (_) {
       // Controller unavailable: the photo step keeps its own recovery.
     }
   }
+
+  /// Play QA energy spend: the server picks first free, weekly free, a fortune
+  /// right or energy at create, so no pack or allowance step comes first.
+  bool get _energyLive => ref.read(energyBalanceProvider).valueOrNull?.known == true;
 
   /// Local read only: no server call, nothing spent or re-sent.
   bool _localV3RecoveryOwed() {
@@ -146,6 +151,7 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
     // failure, or once the Turkey day has turned, the free photo step stays
     // closed. A bound reading is recovered on entry, not through this gate.
     final allowance = ref.watch(dailyRitualAllowanceProvider).today;
+    final energyLive = ref.watch(energyBalanceProvider).valueOrNull?.known == true;
     final coffeeSpent =
         allowance?.confirmed == true && (allowance?.coffeeRemaining ?? 0) <= 0;
     final freeReady =
@@ -164,7 +170,9 @@ class _CoffeeFortuneChamberState extends ConsumerState<CoffeeFortuneChamber> {
 
     return switch (_step) {
       _CoffeeFortuneStep.luna => FortunePackLunaNoteScreen(
-        onContinue: () => setState(() => _step = _CoffeeFortuneStep.packs),
+        onContinue: energyLive
+            ? openPhotos
+            : () => setState(() => _step = _CoffeeFortuneStep.packs),
       ),
       _CoffeeFortuneStep.packs => CoffeePackStore(
         onPaidContinue: () {

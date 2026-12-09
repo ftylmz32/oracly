@@ -2,7 +2,7 @@ import { GoogleAuth } from 'google-auth-library';
 import type { AppConfig } from '../config.js';
 import { iosReleaseWorkerProblem } from './ios-release-worker.js';
 
-export type ReadingTaskTrigger = 'ready' | 'accelerated' | 'retry';
+export type ReadingTaskTrigger = 'ready' | 'accelerated' | 'retry' | 'reconcile';
 export type ReadingWorkerRoute = 'legacy' | 'coffee-v3';
 
 export interface ReadingTaskScheduler {
@@ -69,7 +69,10 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
         throw new ReadingTaskUnavailable();
       }
     }
-    const pinned = input.route === 'coffee-v3' && !paid && !this.config.iosReleaseWorker;
+    // E-07: a reconcile task ALWAYS targets this release; the pinned revision
+    // predates the ledger and cannot reconcile.
+    const reconcile = input.trigger === 'reconcile';
+    const pinned = !reconcile && input.route === 'coffee-v3' && !paid && !this.config.iosReleaseWorker;
     const iosProblem = iosReleaseWorkerProblem({
       enabled: this.config.iosReleaseWorker,
       targetUrl: this.config.readingTaskTargetUrl,
@@ -90,7 +93,7 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
       throw new ReadingTaskUnavailable();
     }
     const parent = `projects/${project}/locations/${location}/queues/${queue}`;
-    const safeTrigger = input.trigger === 'retry' ? `retry-${input.atMs}` : input.trigger;
+    const safeTrigger = input.trigger === 'retry' || reconcile ? `${input.trigger}-${input.atMs}` : input.trigger;
     const name = `${parent}/tasks/reading-${input.operationId}-${safeTrigger}`;
     try {
       await this.auth.request({
@@ -104,7 +107,9 @@ export class CloudTasksReadingTaskScheduler implements ReadingTaskScheduler {
               httpMethod: 'POST',
               url: target,
               headers: { 'Content-Type': 'application/json' },
-              body: Buffer.from(JSON.stringify({ operationId: input.operationId })).toString('base64'),
+              body: Buffer.from(JSON.stringify(reconcile
+                ? { operationId: input.operationId, intent: 'reconcile' }
+                : { operationId: input.operationId })).toString('base64'),
               oidcToken: {
                 serviceAccountEmail: serviceAccount,
                 audience,

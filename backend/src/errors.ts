@@ -48,6 +48,12 @@ export const ErrorCode = {
   readingEntitlementRequired: 'reading_entitlement_required',
   /** Free coffee or palm was asked for before six verified rewarded ads. */
   rewardedAdRequired: 'rewarded_ad_required',
+  /** PO FIX 21 — today's rewarded-ad energy is already earned (or the day's ad pool is full). */
+  energyAdDailyLimit: 'energy_ad_daily_limit',
+  /** D-223 K8 — coffee spend flag on: a standard coffee create must use the V3 capture contract. */
+  coffeeV3Required: 'coffee_v3_required',
+  /** D-223 K10 — coffee spend flag on: coffee is created on the standard route, not the paid one. */
+  useStandardCreate: 'use_standard_create',
 } as const;
 
 export type ErrorCodeName = (typeof ErrorCode)[keyof typeof ErrorCode];

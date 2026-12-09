@@ -1,0 +1,30 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "billingAckOutbox",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "nextAttemptAtMs", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "spendDecisions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "state", "order": "ASCENDING" },
+        { "fieldPath": "decisionId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "energyPackDeliveries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "storeFinish", "order": "ASCENDING" },
+        { "fieldPath": "deliveryId", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

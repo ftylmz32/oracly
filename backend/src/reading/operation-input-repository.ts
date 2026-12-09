@@ -5,8 +5,8 @@
  * durable — callers must treat ReadingInputStorageUnavailable as a real
  * failure.
  */
-import { Firestore } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import {
   parseStoredInputRecord,
@@ -75,8 +75,6 @@ export class FailClosedReadingOperationInputRepository
   }
 }
 
-let sharedFirestore: Firestore | null = null;
-
 export function createReadingOperationInputRepository(
   config: AppConfig,
 ): ReadingOperationInputRepository {
@@ -84,11 +82,8 @@ export function createReadingOperationInputRepository(
     return new FailClosedReadingOperationInputRepository();
   }
   try {
-    sharedFirestore ??= new Firestore({
-      projectId: config.firebaseProjectId,
-      databaseId: config.firestoreDatabaseId,
-    });
-    return new FirestoreReadingOperationInputRepository(sharedFirestore);
+    // WP3: one shared client from the central factory (gate-issued target).
+    return new FirestoreReadingOperationInputRepository(durableFirestoreFor(config));
   } catch {
     return new FailClosedReadingOperationInputRepository();
   }

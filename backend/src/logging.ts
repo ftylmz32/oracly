@@ -17,10 +17,46 @@ export type SafeLog = {
   bindFailure?: string;
   priorViolation?: string;
   diagnosticStage?: string;
+  /** First dream quality gate. A code, never the dream text. */
+  firstStage?: string;
+  /** Second dream quality gate, or `accepted` when the repair passed. */
+  secondStage?: string;
   ackDone?: number;
   ackClosed?: number;
   ackPending?: number;
   ackAttention?: number;
+  /**
+   * G10C — Cloud Logging severity for alerting (log-based metric filter
+   * `jsonPayload.severity`). Set only on Premium acknowledge alerts. The
+   * global pino formatter is unchanged.
+   */
+  severity?: 'WARNING' | 'ERROR';
+  /** G10C — jobs left for the next delivery because the sweep time budget ran out. */
+  ackDeferred?: number;
+  /** G10C — configuration outcomes (not configured, Play 401/403). */
+  ackConfig?: number;
+  /** G10C — G10B reflections that could not be written after a terminal close. */
+  ackReflectFailed?: number;
+  /** G10C — wake/recover tasks that could not be created. */
+  ackScheduleFailed?: number;
+  /** G10C-INDEX — jobs whose outbox step threw; the sweep moved on to the next job. */
+  ackFailedJobs?: number;
+  /** G10C-INDEX — listings served by the legacy `index` document (composite index missing). */
+  ackIndexFallback?: number;
+  /** G10C-DURABILITY — `Error.name` only (never the message, never a value). */
+  errorName?: string;
+  /**
+   * D-218 — `premium_ack_health` line (D-217 P-3): fixed health codes and
+   * counts only; never a token, job id, identity, owner hash or uid.
+   */
+  healthCodes?: readonly string[];
+  ackBudgetExhausted?: number;
+  ackReviewOverdue?: number;
+  ackIndexMissing?: number;
+  ackOwnerIneligible?: number;
+  ackLongUnresolved?: number;
+  ackOpenPending?: number;
+  healthComplete?: boolean;
 };
 
 const SECRETISH = /sk-[a-zA-Z0-9_-]{8,}|Bearer\s+\S+/i;

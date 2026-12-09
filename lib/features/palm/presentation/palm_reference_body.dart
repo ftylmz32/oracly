@@ -11,6 +11,7 @@ import '../../reading_operation/models/reading_operation_status.dart';
 import '../../fortune_pack/free_access/free_fortune_access_entry.dart';
 import '../../reading_commerce/copy/reading_commerce_copy.dart';
 import '../../reading_commerce/presentation/reading_credit_link.dart';
+import '../../reading_operation/presentation/reading_ai_consent_link.dart';
 import '../controllers/palm_reading_controller.dart';
 import '../copy/palm_copy.dart';
 import 'palm_capture_view.dart';
@@ -123,6 +124,7 @@ class PalmReferenceBody extends ConsumerWidget {
           if (controller.needsReadingCredit)
             ReadingCreditLink(onOpen: () => Navigator.of(context).pushNamed(
               OraclyRoutes.palm, arguments: const {'usePurchasedCredit': true})),
+          if (controller.needsAiConsent) const ReadingAiConsentLink(),
         ],
       ),
     };

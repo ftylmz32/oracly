@@ -39,6 +39,14 @@ import '../models/coffee_v2_submission_record.dart';
 import '../services/coffee_v2_submission_controller.dart';
 import '../services/coffee_v2_validation.dart';
 
+/// Why the last create did not bind an operation (Final Review line).
+enum CoffeeV2CreateBlock {
+  unavailable,
+  creditRequired,
+  connectionLost,
+  aiConsentRequired,
+}
+
 class CoffeeV2FlowController extends ChangeNotifier {
   CoffeeV2FlowController({
     required this.submission,
@@ -62,6 +70,10 @@ class CoffeeV2FlowController extends ChangeNotifier {
   CoffeeV2ValidationIssue? lastDuplicateIssue;
   bool _stagingInFlight = false;
   bool stagingRetryable = false;
+
+  /// The retryable staging stopped because AI consent is off.
+  bool stagingNeedsAiConsent = false;
+  CoffeeV2CreateBlock? createBlock;
   String? _sourceRequestId;
 
   ReadingLiveState? liveState;
@@ -299,6 +311,8 @@ class CoffeeV2FlowController extends ChangeNotifier {
     }
     _stagingInFlight = true;
     stagingRetryable = false;
+    stagingNeedsAiConsent = false;
+    createBlock = null;
     _notify();
     _sourceRequestId ??=
         record.sourceRequestId ??
@@ -309,15 +323,40 @@ class CoffeeV2FlowController extends ChangeNotifier {
         _startObserving();
       } else {
         stagingRetryable = true;
+        _applyCreateOutcome(outcome);
       }
     } catch (_) {
       // Local durability failure is retryable but must never advance the UI
       // as though the operation binding was safely recorded.
       stagingRetryable = true;
+      if (!record.isActive) createBlock = CoffeeV2CreateBlock.connectionLost;
     } finally {
       _stagingInFlight = false;
       _notify();
     }
+  }
+
+  /// K10: a create that bound nothing explains itself on Final Review —
+  /// a refusal is never shown as a lost connection.
+  void _applyCreateOutcome(CoffeeV2SubmissionOutcome outcome) {
+    if (record.isActive) {
+      stagingNeedsAiConsent =
+          outcome == CoffeeV2SubmissionOutcome.aiConsentRequired;
+      return;
+    }
+    createBlock = switch (outcome) {
+      CoffeeV2SubmissionOutcome.aiConsentRequired =>
+        CoffeeV2CreateBlock.aiConsentRequired,
+      CoffeeV2SubmissionOutcome.createRejected =>
+        CoffeeV2CreateBlock.unavailable,
+      CoffeeV2SubmissionOutcome.entitlementRequired =>
+        CoffeeV2CreateBlock.creditRequired,
+      CoffeeV2SubmissionOutcome.retryableFailure =>
+        CoffeeV2CreateBlock.connectionLost,
+      _ => null,
+    };
+    // Settled without credit: the record dropped its id, so must we.
+    if (record.sourceRequestId == null) _sourceRequestId = null;
   }
 
   Future<void> retryStaging() async {
@@ -332,6 +371,7 @@ class CoffeeV2FlowController extends ChangeNotifier {
     }
     _stagingInFlight = true;
     stagingRetryable = false;
+    stagingNeedsAiConsent = false;
     _notify();
     try {
       final outcome = await sub.retrySubmission();
@@ -339,6 +379,8 @@ class CoffeeV2FlowController extends ChangeNotifier {
         _startObserving();
       } else {
         stagingRetryable = true;
+        stagingNeedsAiConsent =
+            outcome == CoffeeV2SubmissionOutcome.aiConsentRequired;
       }
     } catch (_) {
       stagingRetryable = true;
@@ -371,6 +413,8 @@ class CoffeeV2FlowController extends ChangeNotifier {
     // in-memory idempotency identity as part of the same terminal handoff;
     // retries before this handoff still keep the original identity.
     _sourceRequestId = null;
+    createBlock = null;
+    stagingNeedsAiConsent = false;
     liveState = null;
     reading = null;
     observeError = null;

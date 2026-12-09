@@ -11,6 +11,11 @@ const GEM_UNITS = new Set([
   'ca-app-pub-8094570449180229/7167622036',
 ]);
 
+/** The gem units, for disjointness checks of other reward catalogs (energy). */
+export function gemRewardUnitIds(): readonly string[] {
+  return [...GEM_UNITS];
+}
+
 export function ritualRewardUnitAllowed(adUnit: string | null, extra: readonly string[] = []): boolean {
   if (!adUnit || GEM_UNITS.has(adUnit)) return false;
   if (RITUAL_UNITS.has(adUnit)) return true;

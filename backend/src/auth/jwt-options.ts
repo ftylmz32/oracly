@@ -22,6 +22,14 @@ export function subjectFromPayload(payload: { sub?: unknown }): string | null {
   return sub;
 }
 
+/** Firebase `firebase.sign_in_provider` of an already-verified payload; absent → {}. */
+export function signInProviderFromPayload(payload: Readonly<Record<string, unknown>>): { signInProvider?: string } {
+  const firebase = payload.firebase;
+  if (typeof firebase !== 'object' || firebase === null) return {};
+  const provider = (firebase as { sign_in_provider?: unknown }).sign_in_provider;
+  return typeof provider === 'string' && provider.trim() ? { signInProvider: provider.trim() } : {};
+}
+
 function looksLikeClaimUserIdInjection(sub: string): boolean {
   return sub.startsWith('sk-');
 }

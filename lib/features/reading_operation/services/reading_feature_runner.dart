@@ -3,6 +3,7 @@ library;
 
 import '../../../core/auth/owner_history_scope.dart';
 import '../models/reading_operation_status.dart';
+import 'reading_create_rejection.dart';
 import 'reading_live_flow.dart';
 import 'reading_operation_context.dart';
 import 'reading_operation_input_gateway.dart';
@@ -110,13 +111,25 @@ class ReadingFeatureRunner {
           snapshot: beginSnapshot,
         );
       }
-      final staged = await stager.stage(
+      final staged = await stager.stageOutcome(
         operationId: beginSnapshot.operationId,
         bytes: imageBytes,
         mimeType: mimeType,
         handSide: handSide,
       );
-      if (!staged) {
+      if (staged == ReadingStageOutcome.aiConsentRequired) {
+        // Consent was withdrawn after create: settle this operation so a
+        // later, explicitly tapped retry never holds a second credit.
+        final refunded = await flow.failFinal(beginSnapshot.operationId);
+        return ReadingLiveState(
+          kind: ReadingLiveKind.failed,
+          snapshot: null,
+          failureStage: 'stage',
+          refunded: refunded,
+          backendCode: aiConsentRequiredCode,
+        );
+      }
+      if (staged != ReadingStageOutcome.staged) {
         return ReadingLiveState(
           kind: ReadingLiveKind.failed,
           snapshot: beginSnapshot,

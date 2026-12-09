@@ -9,11 +9,12 @@ import 'fortune_pack_offer_copy.dart';
 import 'fortune_pack_surface.dart';
 
 class FortunePackTrustBlock extends StatelessWidget {
-  const FortunePackTrustBlock({super.key});
+  const FortunePackTrustBlock({super.key, this.notes = FortunePackOfferCopy.trust});
+
+  final List<(String, String)> notes;
 
   @override
   Widget build(BuildContext context) {
-    final notes = FortunePackOfferCopy.trust;
     final answer = ReadingTypography.secondary().copyWith(fontSize: 12, height: 1.3);
     return FortunePackSurface(
       padding: const EdgeInsets.all(AppSpacing.s12),

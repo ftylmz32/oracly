@@ -1,120 +1,21 @@
-import { createHmac } from 'node:crypto';
-import { loadConfig, type AppConfig } from '../src/config.js';
+import { fakeJpeg } from './helpers-core.js';
 import { StaticAppCheckVerifier } from '../src/auth/app-check.js';
-import { buildServer } from '../src/server.js';
 import type { OpenAiFetch } from '../src/types.js';
-import { MemorySharedWindowStore } from '../src/rate-limit/shared-window-store.js';
-import { FirestoreResponseReplayRepository } from '../src/middleware/response-replay-repository.js';
-import { MemoryDocumentStore } from '../src/reading/memory-document-store.js';
+import { jsonResponse } from './helpers-app.js';
 
-export function testConfig(overrides: Record<string, string> = {}): AppConfig {
-  return loadConfig({
-    APP_ENV: 'development',
-    OPENAI_API_KEY: 'sk-test-server-only',
-    OPENAI_MODEL: 'gpt-4o',
-    OPENAI_ALLOWED_MODELS: 'gpt-4o,gpt-4o-mini,gpt-5.6-sol',
-    OPENAI_READING_VISION_MODEL: 'gpt-5.6-sol',
-    OPENAI_READING_WRITER_MODEL: 'gpt-5.6-sol',
-    OPENAI_READING_REASONING_EFFORT: 'low',
-    OPENAI_TIMEOUT_SECONDS: '45',
-    OPENAI_VISION: 'true',
-    AI_AUTH_REQUIRED: 'true',
-    AI_DEV_AUTH_BYPASS: 'false',
-    AI_RATE_LIMIT_MAX: '20',
-    AI_RATE_LIMIT_WINDOW_MS: '900000',
-    AI_MAX_CONCURRENT: '2',
-    READING_TASK_AUDIENCE: 'https://oracly-test.example',
-    ...overrides,
-  });
-}
-
-export async function testApp(
-  config: AppConfig,
-  fetchImpl: OpenAiFetch = defaultFetch,
-  options: {
-    appCheck?: import('../src/auth/app-check.js').AppCheckVerifier;
-    billing?: import('../src/billing/types.js').BillingProviders;
-    entitlementRepository?: import('../src/billing/entitlement-repository.js').EntitlementBindingRepository;
-    readingOperationRepository?: import('../src/reading/operation-repository.js').ReadingOperationRepository;
-    readingClock?: import('../src/reading/clock.js').ServerClock;
-    readingWaitPolicy?: import('../src/reading/wait-policy.js').WaitPolicy;
-    gemLedger?: import('../src/reading/gem-ledger.js').GemLedger;
-    gemStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
-    readingCommerceVerifier?: import('../src/reading/reading-commerce-verify.js').ConsumableVerifier;
-    readingFlow?: import('../src/reading/reading-flow.js').ReadingFlow;
-    readingOperationInputRepository?: import('../src/reading/operation-input-repository.js').ReadingOperationInputRepository;
-    rewardedAds?: import('../src/server.js').BuildOptions['rewardedAds'];
-    readingStagedImageRepository?: import('../src/reading/operation-staged-image-repository.js').ReadingStagedImageRepository;
-    readingTaskScheduler?: import('../src/reading/reading-task-scheduler.js').ReadingTaskScheduler;
-    sharedWindowStore?: import('../src/rate-limit/shared-window-store.js').SharedWindowStore;
-    accountDeletionRepository?: import('../src/account/account-deletion.js').AccountDeletionRepository;
-    responseReplayRepository?: import('../src/middleware/response-replay-repository.js').ResponseReplayRepository;
-    contentReportRepository?: import('../src/content-reports/content-report-repository.js').ContentReportRepository;
-    soulmateEntitlement?: import('../src/reading/soulmate-entitlement-guard.js').SoulmateEntitlementGuard;
-    freeTextQuotaStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
-    ritualQuotaStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
-    ritualRewardVerifier?: import('../src/ads/admob-ssv.js').AdMobSsvVerifier;
-    lunaAccessStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
-    speechGrantStore?: import('../src/billing/entitlement-repository.js').FirestoreLike;
-    speechObjectStore?: import('../src/reading/staged-object-store.js').ReadingStagedObjectStore;
-    fortuneLedger?: import('../src/reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
-    reviewAccessRepository?: import('../src/review/review-access-repository.js').ReviewAccessRepository | null;
-    deepTarotPasses?: import('../src/reading/deep-tarot-passes.js').DeepTarotPassLedger;
-  } = {},
-) {
-  const app = await buildServer({
-    config,
-    fetchImpl,
-    logger: false,
-    appCheck: options.appCheck,
-    billing: options.billing,
-    entitlementRepository: options.entitlementRepository,
-    readingOperationRepository: options.readingOperationRepository,
-    readingClock: options.readingClock,
-    readingWaitPolicy: options.readingWaitPolicy,
-    gemLedger: options.gemLedger,
-    gemStore: options.gemStore,
-    readingCommerceVerifier: options.readingCommerceVerifier,
-    readingFlow: options.readingFlow,
-    readingOperationInputRepository: options.readingOperationInputRepository,
-    rewardedAds: options.rewardedAds,
-    readingStagedImageRepository: options.readingStagedImageRepository,
-    readingTaskScheduler: options.readingTaskScheduler,
-    sharedWindowStore: options.sharedWindowStore ?? new MemorySharedWindowStore(),
-    accountDeletionRepository: options.accountDeletionRepository,
-    responseReplayRepository: options.responseReplayRepository ?? new FirestoreResponseReplayRepository(new MemoryDocumentStore()),
-    contentReportRepository: options.contentReportRepository,
-    soulmateEntitlement: options.soulmateEntitlement,
-    freeTextQuotaStore: options.freeTextQuotaStore,
-    ritualQuotaStore: options.ritualQuotaStore,
-    ritualRewardVerifier: options.ritualRewardVerifier,
-    lunaAccessStore: options.lunaAccessStore,
-    speechGrantStore: options.speechGrantStore,
-    speechObjectStore: options.speechObjectStore,
-    fortuneLedger: options.fortuneLedger,
-    reviewAccessRepository: options.reviewAccessRepository,
-    deepTarotPasses: options.deepTarotPasses,
-  });
-  return app;
-}
-
-export const defaultFetch: OpenAiFetch = async () =>
-  jsonResponse({
-    choices: [
-      {
-        message: {
-          content: 'Sakin bir nefes al ve bugunu yumusak tut.',
-        },
-      },
-    ],
-  });
-
-export function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
+// D-219 Z1: testConfig / signHs256 / fakeJpeg moved verbatim to ./helpers-core.js (server-free).
+export { fakeJpeg, signHs256, testConfig } from './helpers-core.js';
+// D-222 B2: testApp and its helpers moved verbatim to ./helpers-app.js (server chain; re-exported).
+export {
+  createFakePremiumAckTimer,
+  defaultFetch,
+  GrantedAiConsentRecords,
+  jsonResponse,
+  testApp,
+  testAppPremiumAckTimer,
+  testOnlyNoReviewAccessRoutes,
+  type FakePremiumAckTimer,
+} from './helpers-app.js';
 
 export function openaiText(text: string, status = 200): OpenAiFetch {
   return async () =>
@@ -155,33 +56,6 @@ export const palmOracleBody = {
     },
   },
 };
-
-export function signHs256(
-  secret: string,
-  claims: Record<string, unknown> = {},
-): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString(
-    'base64url',
-  );
-  const payload = Buffer.from(
-    JSON.stringify({
-      sub: 'user-1',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-      ...claims,
-    }),
-  ).toString('base64url');
-  const data = `${header}.${payload}`;
-  const sig = createHmac('sha256', secret).update(data).digest('base64url');
-  return `${data}.${sig}`;
-}
-
-export function fakeJpeg(bytes = 9000): Buffer {
-  const buf = Buffer.alloc(bytes, 0x41);
-  buf[0] = 0xff;
-  buf[1] = 0xd8;
-  buf[2] = 0xff;
-  return buf;
-}
 
 export const chatBody = {
   operation: 'chat',

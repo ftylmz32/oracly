@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { Timestamp } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import { AccountDeletedError, assertNoDeletionBarrier } from '../account/deletion-barrier.js';
 
@@ -83,10 +84,8 @@ export function createContentReportRepository(config: AppConfig): ContentReportR
     return new FailClosedContentReportRepository();
   }
   try {
-    return new FirestoreContentReportRepository(new Firestore({
-      projectId: config.firebaseProjectId,
-      databaseId: config.firestoreDatabaseId,
-    }));
+    // WP3: the central factory (gate-issued target only; throws → fail closed).
+    return new FirestoreContentReportRepository(durableFirestoreFor(config));
   } catch {
     return new FailClosedContentReportRepository();
   }

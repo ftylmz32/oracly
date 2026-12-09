@@ -16,6 +16,7 @@ import 'fortune_pack_chamber.dart';
 import 'fortune_pack_offer.dart';
 import 'fortune_pack_offer_copy.dart';
 import 'fortune_pack_offer_header.dart';
+import 'fortune_pack_offer_variant.dart';
 import 'fortune_pack_sample_link.dart';
 import 'fortune_pack_trust_block.dart';
 
@@ -32,6 +33,7 @@ class FortunePackOfferScreen extends StatelessWidget {
     this.heldStatus,
     this.verifiedBalance,
     this.footer,
+    this.variant,
   });
 
   final bool? flagEnabled;
@@ -44,6 +46,9 @@ class FortunePackOfferScreen extends StatelessWidget {
   final Widget? heldStatus;
   final String? verifiedBalance;
   final Widget? footer;
+
+  /// Replaces the fortune-right copy and packs; purchase stays closed.
+  final FortunePackOfferVariant? variant;
 
   bool get _open {
     return flagEnabled ??
@@ -62,7 +67,11 @@ class FortunePackOfferScreen extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.s12, AppSpacing.s4, AppSpacing.s20, 0),
-                child: _open ? const FortunePackOfferHeader() : OraclyAppBar.back(title: ''),
+                child: !_open
+                    ? OraclyAppBar.back(title: '')
+                    : variant == null
+                        ? const FortunePackOfferHeader()
+                        : FortunePackOfferHeader(title: variant!.title, intro: variant!.intro),
               ),
               Expanded(
                 child: ListView(
@@ -95,12 +104,14 @@ class FortunePackOfferScreen extends StatelessWidget {
 
   List<Widget> _closed() {
     return [
-      Text(FortunePackOfferCopy.closed, style: ReadingTypography.body()),
+      Text(variant?.closed ?? FortunePackOfferCopy.closed, style: ReadingTypography.body()),
     ];
   }
 
   List<Widget> _offer() {
-    final packs = offers ??
+    final variant = this.variant;
+    final packs = variant?.offers ??
+        offers ??
         (preview
             ? FortunePackOfferCatalog.preview()
             : FortunePackOfferCatalog.unavailable());
@@ -120,19 +131,21 @@ class FortunePackOfferScreen extends StatelessWidget {
           FortunePackSampleLink(atmosphere: atmosphere, label: FortunePackOfferCopy.helpLink, onOpen: onHelp),
       ],
       const SizedBox(height: AppSpacing.s8),
-      FortunePackSampleLink(atmosphere: atmosphere),
-      const SizedBox(height: AppSpacing.s8),
+      if (variant == null) ...[
+        FortunePackSampleLink(atmosphere: atmosphere),
+        const SizedBox(height: AppSpacing.s8),
+      ],
       for (final offer in packs) ...[
         FortunePackCard(
           offer: offer,
           onPurchase: (selected) {
-            if (!selected.canPurchase) return;
+            if (!selected.buyOpen || (variant != null && selected.text?.buyOpen != true)) return;
             onPurchase?.call(selected);
           },
         ),
         const SizedBox(height: AppSpacing.s8),
       ],
-      const FortunePackTrustBlock(),
+      FortunePackTrustBlock(notes: variant?.trust ?? FortunePackOfferCopy.trust),
     ];
   }
 }

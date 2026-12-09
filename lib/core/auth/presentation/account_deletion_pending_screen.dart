@@ -8,10 +8,12 @@ import '../../../app/providers/app_providers.dart';
 import '../../../core/auth/account_deletion_owner_bootstrap.dart';
 import '../../../core/auth/account_deletion_pending_state.dart';
 import '../../../core/auth/account_deletion_service.dart';
+import '../../../core/auth/auth_copy.dart';
 import '../../../core/auth/models/auth_credentials.dart';
 import '../../../core/data/repositories/local_onboarding_repository.dart';
 import '../../../core/design_system/oracly_chrome.dart';
 import '../../../core/network/api_result.dart';
+import '../../../core/network/network_exception.dart';
 import '../../../core/notifications/oracly_notification_tap_router.dart';
 import '../../../core/theme/reading_typography.dart';
 import '../../../features/onboarding/presentation/screens/onboarding_screen.dart';
@@ -59,6 +61,12 @@ class _AccountDeletionPendingScreenState
   }
 
   Future<ApiResult<bool>?> _runRetry(AccountDeletionService deletion) async {
+    // D-201: environment gate before any retry or re-auth prompt — a build
+    // that may not delete on its backend shows the existing failure message;
+    // no prompt, no server / identity call, pending markers untouched.
+    if (!ref.read(accountDeletionAllowedProvider)()) {
+      return ApiFailure(NetworkException.unauthorized(AuthCopy.deleteFailed));
+    }
     // Neither a pending local wipe nor a pending anonymous bootstrap needs
     // reauth credentials — both are purely local/anonymous retries.
     if (deletion.hasPendingLocalWipe || deletion.hasPendingAnonymousBootstrap) {

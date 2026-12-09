@@ -34,6 +34,7 @@ mixin PalmReadingAnalysis on PalmReadingCapture {
     _error = null;
     _lastError = null;
     needsReadingCredit = false;
+    needsAiConsent = false;
     safeNotify();
     final cleaned = image.path.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
     final tail = cleaned.length >= 12 ? cleaned.substring(cleaned.length - 12) : cleaned;
@@ -145,16 +146,19 @@ mixin PalmReadingAnalysis on PalmReadingCapture {
         _resumeTimer?.cancel();
         needsReadingCredit = state.backendCode == 'reading_entitlement_required' ||
             state.backendCode == 'reading_credit_required';
+        needsAiConsent = state.backendCode == aiConsentRequiredCode;
         if (!needsReadingCredit) unawaited(_pendingStore?.clear(ReadingType.palm));
         _setAnalysisError(
           'analyze',
           PalmAnalysisError(
             PalmAnalysisErrorKind.unknown,
-            ReadingLiveCopy.failureLine(
-              wasRefunded: state.refunded,
-              code: state.snapshot?.failureCode,
-              type: ReadingType.palm,
-            ),
+            needsAiConsent
+                ? TransparencyCopy.aiConsentRequired
+                : ReadingLiveCopy.failureLine(
+                    wasRefunded: state.refunded,
+                    code: state.snapshot?.failureCode,
+                    type: ReadingType.palm,
+                  ),
           ),
           'reading_operation_failed',
         );
@@ -384,15 +388,18 @@ mixin PalmReadingAnalysis on PalmReadingCapture {
       _phase = PalmPhase.result;
       OraclyFeedbackGate.successfulAnalysis();
     } else if (state.kind == ReadingLiveKind.failed) {
+      needsAiConsent = state.backendCode == aiConsentRequiredCode;
       _setAnalysisError(
         'reinterpret',
         PalmAnalysisError(
           PalmAnalysisErrorKind.unknown,
-          ReadingLiveCopy.failureLine(
-            wasRefunded: state.refunded,
-            code: state.snapshot?.failureCode,
-            type: ReadingType.palm,
-          ),
+          needsAiConsent
+              ? TransparencyCopy.aiConsentRequired
+              : ReadingLiveCopy.failureLine(
+                  wasRefunded: state.refunded,
+                  code: state.snapshot?.failureCode,
+                  type: ReadingType.palm,
+                ),
         ),
         'reading_operation_failed',
       );

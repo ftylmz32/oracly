@@ -13,6 +13,7 @@ class FortunePackServerReceipt {
     this.reason,
     this.androidTag,
     this.appleAccountToken,
+    this.finishTransaction,
   });
 
   final String status;
@@ -22,7 +23,15 @@ class FortunePackServerReceipt {
   final String? androidTag;
   final String? appleAccountToken;
 
+  /// When set by the energy server: finish iOS only if true.
+  /// Null keeps the legacy fortune-pack rule (finish after credit).
+  final bool? finishTransaction;
+
   bool get credited => status == 'granted' || status == 'replayed';
+
+  /// Undelivered purchases must stay open (transient or permanent reject).
+  bool get mayFinishIos =>
+      credited && (finishTransaction == null || finishTransaction == true);
 }
 
 abstract class FortunePackServer {

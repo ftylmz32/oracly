@@ -27,6 +27,7 @@ const FAKE_PLAY_JSON = '{"type":"service_account","client_email":"fake@example.t
 /** The live QA shape (Q-36): own database, bucket, queue, QA task URLs. */
 function qaEnv(extra: Record<string, string> = {}): Record<string, string> {
   return {
+    APP_ENV: 'production',
     OPENAI_API_KEY: '',
     OPENAI_VISION: 'false',
     K_SERVICE: PLAY_QA_SERVICE,

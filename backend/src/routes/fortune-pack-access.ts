@@ -10,7 +10,17 @@ import { ErrorCode, errorEnvelope } from '../errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
 import type { FortuneSpendBudget } from '../reading/fortune-spend-budget.js';
-import type { ReviewFortuneCredits } from '../review/review-fortune-credits.js';
+import type { OwnerReconcileSweep } from '../billing/fortune-reconcile-sweep.js';
+
+/**
+ * D-223 — the only surface of the store-review credit service this route uses
+ * (structural; the review implementation is bound by the server composition).
+ */
+export type ReviewFortuneIssue = 'not_reviewer' | 'has_credit' | 'issued' | 'daily_limit' | 'unavailable';
+
+export interface ReviewFortuneCreditsPort {
+  readonly ensureCredit: (identityKey: string) => Promise<ReviewFortuneIssue>;
+}
 
 export async function registerFortunePackAccessRoute(
   app: FastifyInstance,
@@ -19,7 +29,9 @@ export async function registerFortunePackAccessRoute(
     ledger?: FirestoreReadingCreditLedger | null;
     spend?: FortuneSpendBudget;
     /** Store reviewers only: one review credit when they hold none. */
-    reviewCredits?: ReviewFortuneCredits | null;
+    reviewCredits?: ReviewFortuneCreditsPort | null;
+    /** E-07 — owner-scoped reconciliation (fortune-reconcile-sweep). */
+    reconcile?: OwnerReconcileSweep | null;
   } = {},
 ): Promise<void> {
   const authHook = requireAuth(createAuthenticationService(config));
@@ -43,6 +55,10 @@ export async function registerFortunePackAccessRoute(
         return reply.code(200).send(closedBody('blocked', true, false));
       }
       await options.reviewCredits?.ensureCredit(identityKey);
+      // E-07 — the owner's own request settles their unfinished paid readings
+      // (rate limited, server-time threshold, no provider). A failure here
+      // never blocks the answer; the delayed task settles it later.
+      await options.reconcile?.sweep(identityKey).catch(() => false);
       const summary = await ledger.accountSummary(identityKey);
       const heldOperations = await ledger.listHeldOperations(identityKey);
       // Missing spend budget is not a closed budget — only an enforced

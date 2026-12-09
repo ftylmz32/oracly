@@ -14,10 +14,26 @@ export type AdMobSsvInput = {
 
 export interface AdMobSsvVerifier { verify(input: AdMobSsvInput): Promise<boolean>; }
 
+/** Transient Google key-fetch failure — callers must answer 503 so AdMob retries. */
+export class AdMobSsvKeysUnavailableError extends Error {
+  constructor(message: 'ssv_keys_unavailable' | 'ssv_keys_empty') {
+    super(message);
+    this.name = 'AdMobSsvKeysUnavailableError';
+  }
+}
+
+export function isAdMobSsvKeysUnavailable(error: unknown): boolean {
+  return error instanceof AdMobSsvKeysUnavailableError
+    || (error instanceof Error && (error.message === 'ssv_keys_unavailable' || error.message === 'ssv_keys_empty'));
+}
+
 type KeyResponse = { keys?: Array<{ keyId?: number; pem?: string; base64?: string }> };
 type RewardFields = { transactionId: string; customData: string; adUnit: string | null };
 
-/** Google rotates SSV keys. Cache briefly, and always fail closed. */
+/**
+ * Google rotates SSV keys. Cache briefly.
+ * Invalid signature → false (400). Key fetch / empty key set → throw (503).
+ */
 export class GoogleAdMobSsvVerifier implements AdMobSsvVerifier {
   private keys = new Map<string, string>();
   private fetchedAt = 0;
@@ -27,6 +43,11 @@ export class GoogleAdMobSsvVerifier implements AdMobSsvVerifier {
     if (!/^\d{1,20}$/.test(input.keyId) || !input.signature || input.signedContent.length > 8192) return false;
     try {
       if (Date.now() - this.fetchedAt > 60 * 60_000 || !this.keys.has(input.keyId)) await this.refresh();
+    } catch (error) {
+      if (isAdMobSsvKeysUnavailable(error)) throw error;
+      throw new AdMobSsvKeysUnavailableError('ssv_keys_unavailable');
+    }
+    try {
       const pem = this.keys.get(input.keyId);
       if (!pem) return false;
       const signature = Buffer.from(input.signature.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
@@ -38,12 +59,15 @@ export class GoogleAdMobSsvVerifier implements AdMobSsvVerifier {
       input.customData = fields.customData;
       input.adUnit = fields.adUnit;
       return true;
-    } catch { return false; }
+    } catch (error) {
+      if (isAdMobSsvKeysUnavailable(error)) throw error;
+      return false;
+    }
   }
 
   private async refresh(): Promise<void> {
     const response = await this.fetchImpl('https://www.gstatic.com/admob/reward/verifier-keys.json', { signal: AbortSignal.timeout(5000) });
-    if (!response.ok) throw new Error('ssv_keys_unavailable');
+    if (!response.ok) throw new AdMobSsvKeysUnavailableError('ssv_keys_unavailable');
     const body = await response.json() as KeyResponse;
     const next = new Map<string, string>();
     for (const key of body.keys ?? []) {
@@ -51,7 +75,7 @@ export class GoogleAdMobSsvVerifier implements AdMobSsvVerifier {
       const pem = key.pem ?? (key.base64 ? `-----BEGIN PUBLIC KEY-----\n${key.base64}\n-----END PUBLIC KEY-----` : null);
       if (pem) next.set(String(key.keyId), pem);
     }
-    if (next.size === 0) throw new Error('ssv_keys_empty');
+    if (next.size === 0) throw new AdMobSsvKeysUnavailableError('ssv_keys_empty');
     this.keys = next; this.fetchedAt = Date.now();
   }
 }

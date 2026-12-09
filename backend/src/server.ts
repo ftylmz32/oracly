@@ -15,26 +15,39 @@ import { registerReadingFlowRoutes } from './routes/reading-flow-routes.js';
 import { registerReadingOperationInputRoutes } from './routes/reading-operation-input-routes.js';
 import { registerReadingStagedImageRoutes } from './routes/reading-staged-image-routes.js';
 import { registerHealth } from './routes/health.js';
-import { registerBillingRoutes } from './routes/billing.js';
+import { premiumTerminalReflect, registerBillingRoutes } from './routes/billing.js';
+import { reflectPremiumStatus } from './billing/premium-status-reflect.js';
 import { registerReadingCommerceRoutes } from './routes/reading-commerce.js';
 import { registerFortunePackAccessRoute } from './routes/fortune-pack-access.js';
 import { registerFortunePackRoutes } from './routes/fortune-pack-billing.js';
 import { registerFortunePackRecoveryRoute } from './routes/fortune-pack-recovery.js';
-import { registerFortunePackNotificationRoutes } from './routes/fortune-pack-notifications.js';
+import {
+  registerFortunePackNotificationRoutes,
+  type FortuneNotificationRouteOptions,
+} from './routes/fortune-pack-notifications.js';
 import { registerPaidReadingOperationRoute } from './routes/paid-reading-operations.js';
 import { registerRitualQuotaRoute } from './routes/ritual-quota.js';
 import { registerRitualRewardRoutes } from './routes/ritual-reward-ssv.js';
 import type { AdMobSsvVerifier } from './ads/admob-ssv.js';
-import { ReviewFortuneCredits } from './review/review-fortune-credits.js';
 import type { ConsumableVerifier } from './reading/reading-commerce-verify.js';
 import { createReadingConsumableVerifier } from './reading/reading-consumable-verifier.js';
-import { registerReviewAccessRoutes } from './routes/review-access.js';
 import { registerDeepTarotPassRoutes } from './routes/deep-tarot-passes.js';
 import type { BillingProviders } from './billing/types.js';
 import { createBillingProviders, verifyPurchase } from './billing/verify.js';
 import { createPremiumAckOutbox, runPremiumAckSweep } from './billing/premium-play-ack.js';
-import { recoverUncommittedPremiumPurchase } from './billing/premium-purchase-recovery.js';
-import { bindAiConsentRecords } from './privacy/third-party-consent.js';
+import { createPremiumAckTaskScheduler } from './billing/premium-ack-wake.js';
+import {
+  PremiumRecoveryRetryableError,
+  recoverUncommittedPremiumPurchase,
+} from './billing/premium-purchase-recovery.js';
+import {
+  AI_CONSENT_STORE_UNAVAILABLE,
+  AI_CONSENT_WORKER_GATE_MISSING,
+  AiConsentStartupError,
+  bindAiConsentToServer,
+} from './privacy/third-party-consent.js';
+import { isDurableAiConsentStore } from './privacy/ai-consent-record.js';
+import { isLockedAppEnv } from './ai/narrative-tarot-model.js';
 import { registerAiConsentRoute } from './routes/ai-consent.js';
 import type { EntitlementBindingRepository } from './billing/entitlement-repository.js';
 import { createEntitlementRepository } from './billing/entitlement-repository.js';
@@ -57,6 +70,7 @@ import { systemClock, type ServerClock } from './reading/clock.js';
 import { provisionalWaitPolicy, type WaitPolicy } from './reading/wait-policy.js';
 import type { GemLedger } from './reading/gem-ledger.js';
 import type { FirestoreLike } from './billing/entitlement-repository.js';
+import { FirestoreReadingCreditLedger } from './reading/reading-credit-ledger.js';
 import type { ReadingFlow } from './reading/reading-flow.js';
 import type { OpenAiFetch } from './types.js';
 import type { ReadingTaskScheduler } from './reading/reading-task-scheduler.js';
@@ -77,6 +91,32 @@ import type { SharedWindowStore } from './rate-limit/shared-window-store.js';
 import type { ResponseReplayRepository } from './middleware/response-replay-repository.js';
 import { registerContentReportRoutes } from './routes/content-reports.js';
 import type { ContentReportRepository } from './content-reports/content-report-repository.js';
+import { createOwnerReconcileSweep } from './billing/fortune-reconcile-sweep.js';
+import type { FastifyInstance } from 'fastify';
+
+/** D-222 B2 — startup configuration error: the review route registrar is missing. */
+export const SERVER_REVIEW_ROUTES_MISSING = 'server:review_routes_missing';
+
+/**
+ * D-222 B2 — registers the reviewer-access routes. The composition root (index.ts)
+ * binds the real registration and its durable store; buildServer only calls it, at
+ * the same point in the route order as before, with the server's own dependencies.
+ */
+export type ReviewAccessRouteRegistrar = (
+  app: FastifyInstance,
+  config: AppConfig,
+  deps: {
+    appCheck: AppCheckVerifier;
+    clock?: ServerClock;
+    sharedWindowStore?: SharedWindowStore;
+  },
+) => Promise<void>;
+
+/** PO FIX 21 — same registrar shape; bound to `routes/energy-wallet.ts` by the composition root. */
+export type EnergyWalletRouteRegistrar = ReviewAccessRouteRegistrar;
+
+/** D-222 B2 — review credit source, typed by the routes that consume it (no review import here). */
+export type ReviewCreditsOption = NonNullable<Parameters<typeof registerFortunePackAccessRoute>[2]>['reviewCredits'];
 
 export type BuildOptions = {
   config: AppConfig;
@@ -124,8 +164,17 @@ export type BuildOptions = {
   soulmateEntitlement?: SoulmateEntitlementGuard;
   /** Server-held Deep Tarot passes (Gem → pass migration). */
   deepTarotPasses?: import('./reading/deep-tarot-passes.js').DeepTarotPassLedger;
-  /** Durable reviewer-access store; production passes the Firestore one. */
-  reviewAccessRepository?: import('./review/review-access-repository.js').ReviewAccessRepository | null;
+  /**
+   * D-222 B2 — REQUIRED reviewer-access route registrar (composition root binds the
+   * real one). Missing / not a function → buildServer throws `server:review_routes_missing`.
+   */
+  registerReviewAccess: ReviewAccessRouteRegistrar;
+  /** PO FIX 21 — optional energy wallet registrar (composition root; Play QA only). */
+  registerEnergyWallet?: EnergyWalletRouteRegistrar;
+  /** PO FIX 22 — energy pack store notices (composition root; Play QA only). */
+  energyStoreNotices?: FortuneNotificationRouteOptions['energyNotice'];
+  /** D-222 B2 — review credits built by the composition root; omitted → null (no review credit). */
+  reviewCredits?: ReviewCreditsOption;
   /** Durable free-text day counter. Same Firestore as the gem ledger. */
   freeTextQuotaStore?: FirestoreLike;
   /** Coffee, palm, and dream daily allowances. Separate from free text. */
@@ -151,8 +200,21 @@ export type BuildOptions = {
   contentReportRepository?: ContentReportRepository;
   /** Enforced only when paid credits are required. Null keeps the paid route closed. */
   fortuneLedger?: import('./reading/reading-credit-ledger.js').FirestoreReadingCreditLedger | null;
+  /**
+   * D-186 — durable store for the Apple appAccountToken, independent of the
+   * fortune pack flag. Same readingCreditAccountTags document (and UUID) as
+   * fortune packs. Omitted → no token source; iOS Premium fails closed.
+   */
+  appleAccountTokenStore?: FirestoreLike;
   /** Local QA / tests may inject a fake store verifier. Production omits this. */
   fortunePackVerifier?: import('./billing/fortune-pack-store.js').FortunePackVerifier;
+  /**
+   * G10F-2 — tests only: replaces the scheduler of the 5 min Premium ack
+   * sweep timer. A scheduler here decides whether ticks ever run, so the
+   * guarantee is that the production bootstrap (index.ts) never passes it
+   * (asserted in premium-ack-timer-gate.test.ts); there the Node timer is used.
+   */
+  premiumAckTimer?: import('./routes/billing.js').PremiumAckTimerScheduler;
 };
 
 export async function buildServer(options: BuildOptions) {
@@ -188,9 +250,51 @@ export async function buildServer(options: BuildOptions) {
     genReqId: createRequestId,
   });
 
+  // G10F-CONSENT-HARDENING (F1/F2) — a locked environment (production /
+  // staging, independent of NODE_ENV) never starts without a durable consent
+  // store, and its worker never runs without the consent gate. Startup
+  // configuration error only: one fixed code, no value, no user data.
+  const consentLocked = isLockedAppEnv(config);
+  if (consentLocked) {
+    const startupProblem = !isDurableAiConsentStore(options.aiConsentRecords)
+      ? AI_CONSENT_STORE_UNAVAILABLE
+      : options.readingProcessor &&
+          !(typeof options.readingProcessor.hasConsentGate === 'function' &&
+            options.readingProcessor.hasConsentGate())
+        ? AI_CONSENT_WORKER_GATE_MISSING
+        : null;
+    if (startupProblem) {
+      logSafe(app.log, 'error', startupProblem, {
+        requestId: 'startup',
+        operation: 'ai_consent_startup',
+        severity: 'ERROR',
+        errorCode: startupProblem,
+      });
+      throw new AiConsentStartupError(startupProblem);
+    }
+  }
+  // D-222 B2 — the review route registrar is mandatory (every environment). Checked
+  // after the existing startup gates above and before any route or binding: no
+  // server starts without it. One fixed code, no value.
+  if (typeof options.registerReviewAccess !== 'function') {
+    logSafe(app.log, 'error', SERVER_REVIEW_ROUTES_MISSING, {
+      requestId: 'startup',
+      operation: 'server_startup',
+      severity: 'ERROR',
+      errorCode: SERVER_REVIEW_ROUTES_MISSING,
+    });
+    throw new Error(SERVER_REVIEW_ROUTES_MISSING);
+  }
+  // Per-instance binding (no module global): set once, before any route.
+  bindAiConsentToServer(app, {
+    records: options.aiConsentRecords ?? null,
+    locked: consentLocked,
+  });
+
   app.decorateRequest('requestId', '');
   app.decorateRequest('identityKey', '');
   app.decorateRequest('authSubject', '');
+  app.decorateRequest('signInProvider', '');
 
   app.addHook('onRequest', async (request, reply) => {
     request.requestId = String(request.id);
@@ -238,6 +342,19 @@ export async function buildServer(options: BuildOptions) {
   });
 
   await registerHealth(app, config, appCheck);
+  // G10B — Premium refund/cancel/revoke reflection: one repository and one
+  // provider set for the notice route. Fresh Play read, existing binding only.
+  const reflectRepository = options.entitlementRepository ?? createEntitlementRepository(config);
+  // G10C-DURABILITY — ONE Premium ack outbox for the verify/sweep/recover
+  // routes and the Play RTDN path, on the repository's (shared) store. Fails
+  // closed with one ERROR when durable storage cannot be set up.
+  const premiumAckOutbox = createPremiumAckOutbox(config, { repository: reflectRepository, log: app.log });
+  // D-186 — one server-held Apple account UUID per owner, available whether or
+  // not paid fortune credits are on. No store → undefined (fail closed).
+  const appleTokenLedger = options.fortuneLedger
+    ?? (options.appleAccountTokenStore
+      ? new FirestoreReadingCreditLedger(options.appleAccountTokenStore, options.readingClock ?? systemClock())
+      : null);
   await registerBillingRoutes(
     app,
     config,
@@ -245,9 +362,15 @@ export async function buildServer(options: BuildOptions) {
     options.entitlementRepository,
     options.sharedWindowStore,
     options.billingAccountTags,
+    {
+      ackOutbox: premiumAckOutbox,
+      ackTimer: options.premiumAckTimer,
+      appleAccountTokenFor: appleTokenLedger
+        ? (identityKey: string) => appleTokenLedger.ensureAppleAccountToken(identityKey)
+        : undefined,
+    },
   );
   if (options.aiConsentRecords) {
-    bindAiConsentRecords(options.aiConsentRecords);
     await registerAiConsentRoute(app, config, options.aiConsentRecords);
   }
   await registerAccountDeletionRoute(app, config, {
@@ -268,9 +391,8 @@ export async function buildServer(options: BuildOptions) {
     clock: options.readingClock,
     sharedWindowStore: options.sharedWindowStore,
   });
-  await registerReviewAccessRoutes(app, config, {
+  await options.registerReviewAccess(app, config, {
     appCheck,
-    repository: options.reviewAccessRepository,
     clock: options.readingClock,
     sharedWindowStore: options.sharedWindowStore,
   });
@@ -336,19 +458,19 @@ export async function buildServer(options: BuildOptions) {
   });
   // Free coffee and palm routes stay open. The paid route uses the ledger
   // only when paid credits are required and Firestore is configured.
-  const reviewCredits =
-    options.fortuneLedger && options.reviewAccessRepository && options.soulmateEntitlement
-      ? new ReviewFortuneCredits(
-          options.fortuneLedger,
-          options.reviewAccessRepository,
-          options.soulmateEntitlement,
-          config,
-          options.readingClock,
-        )
-      : null;
+  // D-222 B2 — built by the composition root (index.ts) under the same three conditions.
+  const reviewCredits = options.reviewCredits ?? null;
+  // E-07 — owner-scoped paid reconciliation, rate limited per owner.
+  const ownerReconcile = options.fortuneLedger
+    ? createOwnerReconcileSweep(options.fortuneLedger, {
+      shared: options.sharedWindowStore,
+      log: (fields) => app.log.error(fields),
+    })
+    : null;
   await registerFortunePackAccessRoute(app, config, {
     ledger: options.fortuneLedger ?? null,
     reviewCredits,
+    reconcile: ownerReconcile,
   });
   await registerFortunePackRoutes(app, config, {
     ledger: options.fortuneLedger ?? null,
@@ -359,15 +481,31 @@ export async function buildServer(options: BuildOptions) {
     operations: readingOperationRepository,
     results: options.readingResults,
     stages: options.readingProviderStages,
+    reconcile: ownerReconcile,
   });
+  const reflectProviders = createBillingProviders(config, options.billing ?? {});
+  // G10C — one task scheduler for the notice-triggered ack sweep.
+  const premiumAckTasks = createPremiumAckTaskScheduler(config, app.log);
   await registerFortunePackNotificationRoutes(app, config, {
     ledger: options.fortuneLedger ?? null,
     verifier: options.fortunePackVerifier,
     sharedWindowStore: options.sharedWindowStore,
+    energyNotice: options.energyStoreNotices,
+    reflectPremium: (purchaseToken) => reflectPremiumStatus({
+      purchaseToken,
+      repository: reflectRepository,
+      verify: (productId, token) => verifyPurchase({
+        platform: 'android',
+        productId,
+        purchaseToken: token,
+      }, reflectProviders),
+    }),
     onPremiumPurchase: async (purchaseToken, productId) => {
-      const repository = createEntitlementRepository(config);
+      // G10C-DURABILITY — no per-notice repository, client or outbox: the
+      // app's shared repository and outbox (same Firestore object).
+      const repository = reflectRepository;
       const providers = createBillingProviders(config);
-      await recoverUncommittedPremiumPurchase({
+      const recovered = await recoverUncommittedPremiumPurchase({
         purchaseToken,
         productId: productId ?? null,
         peekOwner: (key) => repository.peekOwner(key),
@@ -384,7 +522,7 @@ export async function buildServer(options: BuildOptions) {
         claimWithPlayAck: repository.claimWithPlayAck?.bind(repository),
         sweep: async () => {
           await runPremiumAckSweep({
-            outbox: createPremiumAckOutbox(config),
+            outbox: premiumAckOutbox,
             nowMs: Date.now(),
             reverify: (job) => verifyPurchase({
               platform: 'android',
@@ -392,10 +530,15 @@ export async function buildServer(options: BuildOptions) {
               purchaseToken: job.purchaseToken,
             }, providers),
             acknowledge: providers.google?.acknowledge?.bind(providers.google),
+            onTerminal: premiumTerminalReflect(repository, app.log),
+            schedule: premiumAckTasks,
           });
         },
         nowMs: Date.now(),
       });
+      // D-204 — a transient storage / barrier failure must not close the
+      // notice: the handler answers the G10B 503 and Pub/Sub redelivers.
+      if (recovered === 'retryable') throw new PremiumRecoveryRetryableError();
     },
   });
   await registerPaidReadingOperationRoute(app, config, {
@@ -406,6 +549,8 @@ export async function buildServer(options: BuildOptions) {
     flow: options.readingFlow,
     paidReadingLedger: options.fortuneLedger ?? null,
     reviewCredits,
+    scheduler: options.fortuneLedger ? options.readingTaskScheduler : undefined,
+    reconcileAfterMs: options.fortuneLedger?.reconcileAfterMs,
   });
   await registerRitualQuotaRoute(app, config, {
     store: options.ritualQuotaStore,
@@ -428,6 +573,11 @@ export async function buildServer(options: BuildOptions) {
     deepTarotPasses: options.deepTarotPasses,
   });
   await registerRewardedAdRoutes(app, config, { appCheck, ledger: options.gemLedger, clock: readingClock, ...options.rewardedAds });
+  await options.registerEnergyWallet?.(app, config, {
+    appCheck,
+    clock: readingClock,
+    sharedWindowStore: options.sharedWindowStore,
+  });
   await registerReadingFlowRoutes(app, config, {
     appCheck,
     flow: options.readingFlow,
@@ -454,6 +604,9 @@ export async function buildServer(options: BuildOptions) {
     processor: options.readingProcessor,
     results: options.readingResults,
     soulmatePortraits: options.readingSoulmatePortraits,
+    paidResultVisibility: options.fortuneLedger
+      ? (operationId) => options.fortuneLedger!.resultVisibility(operationId)
+      : undefined,
   });
   await registerReadingNotificationRoutes(app, config, {
     appCheck,

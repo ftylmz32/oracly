@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_system/app_spacing.dart';
+import '../../../../core/copy/transparency_copy.dart';
 import '../../../../core/design_system/oracly_chrome.dart';
 import '../../../../core/theme/reading_typography.dart';
 import '../../../../shared/widgets/oracly_gold_button.dart';
@@ -18,7 +19,8 @@ import '../../coffee_v2/models/coffee_v2_intention.dart';
 import '../../coffee_v2/presentation/coffee_v2_thumbnail.dart';
 import '../../presentation/reference/coffee_capture_hint.dart';
 import '../../presentation/reference/coffee_reference_tokens.dart';
-import '../../../reading_commerce/presentation/reading_credit_link.dart';
+import '../../../fortune_pack/energy/energy_credit_link.dart';
+import '../../../reading_operation/presentation/reading_ai_consent_link.dart';
 import '../controllers/coffee_v3_flow_controller.dart';
 import '../copy/coffee_v3_copy.dart';
 import '../models/coffee_v3_photo_slot.dart';
@@ -37,6 +39,8 @@ class CoffeeV3FinalReviewView extends StatelessWidget {
       CoffeeV3CreateBlock.connectionLost => CoffeeV3Copy.createConnectionLost,
       CoffeeV3CreateBlock.entitlementRequired =>
         CoffeeV3Copy.entitlementRequired,
+      CoffeeV3CreateBlock.aiConsentRequired =>
+        TransparencyCopy.aiConsentRequired,
       null => null,
     };
     return SingleChildScrollView(
@@ -111,7 +115,12 @@ class CoffeeV3FinalReviewView extends StatelessWidget {
           if (controller.createBlock ==
               CoffeeV3CreateBlock.entitlementRequired) ...[
             SizedBox(height: AppSpacing.s8),
-            const ReadingCreditLink(),
+            const CoffeeEnergyCreditLink(),
+          ],
+          if (controller.createBlock ==
+              CoffeeV3CreateBlock.aiConsentRequired) ...[
+            SizedBox(height: AppSpacing.s8),
+            const ReadingAiConsentLink(),
           ],
           SizedBox(height: AppSpacing.s12),
           OraclyGoldButton(

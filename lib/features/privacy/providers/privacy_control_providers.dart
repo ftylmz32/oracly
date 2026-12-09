@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../core/providers/backend_providers.dart'
     show localDataOwnerEpochProvider;
+import '../../../core/auth/account_deletion_server_scope.dart';
 import '../../../core/auth/account_deletion_service.dart';
 import '../../../core/domain/models/user_profile.dart';
 import '../../discovery_journal/providers/discovery_journal_providers.dart';
@@ -33,12 +34,19 @@ final privacyControlServiceProvider = Provider<PrivacyControlService>((ref) {
   );
 });
 
+/// D-200 / D-201 — one environment decision for every deletion entry point
+/// (confirm flow before re-auth, in-app deletion, web deletion code).
+final accountDeletionAllowedProvider = Provider<bool Function()>(
+  (ref) => () => AccountDeletionServerScope.allowsServerDelete,
+);
+
 final accountDeletionServiceProvider = Provider<AccountDeletionService>((ref) {
   final send = ref.watch(readingOperationSenderProvider);
   return AccountDeletionService(
     auth: ref.watch(authServiceProvider),
     storage: ref.watch(localStorageProvider),
     secureStorage: ref.watch(secureStorageProvider),
+    serverDeletionAllowed: ref.watch(accountDeletionAllowedProvider),
     deleteServerData: (expectedTargetUid) async {
       if (send == null) return false;
       // The backend independently re-derives whose data to delete from
@@ -60,6 +68,7 @@ final accountDeletionServiceProvider = Provider<AccountDeletionService>((ref) {
 final accountDeletionCodeServiceProvider = Provider<AccountDeletionCodeService>(
   (ref) => AccountDeletionCodeService(
     send: ref.watch(readingOperationSenderProvider),
+    deletionAllowed: ref.watch(accountDeletionAllowedProvider),
   ),
 );
 

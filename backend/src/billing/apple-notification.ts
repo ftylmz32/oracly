@@ -17,6 +17,8 @@ export type VerifiedAppleNotice = {
   environment: string;
   productId: string;
   transactionId: string;
+  /** RP-02a — from the verified signed transaction; null when Apple sent none. */
+  originalTransactionId?: string | null;
   revocationDate: number | null;
   appAccountToken: string | null;
   signedDate: number;
@@ -67,6 +69,7 @@ export function createAppleNotificationVerifier(
           environment: transaction.environment ?? decoded.data?.environment ?? '',
           productId: transaction.productId,
           transactionId: transaction.transactionId,
+          originalTransactionId: transaction.originalTransactionId ?? null,
           revocationDate: transaction.revocationDate ?? null,
           appAccountToken: transaction.appAccountToken ?? null,
           signedDate: transaction.signedDate ?? decoded.signedDate ?? 0,

@@ -4,9 +4,17 @@
  * closed — never an in-process map pretending to be durable.
  */
 import { createHash } from 'node:crypto';
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { Timestamp } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
-import type { FirestoreLike } from '../billing/entitlement-repository.js';
+import { AccountDeletedError, assertNoDeletionBarrier } from '../account/deletion-barrier.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
+import type {
+  FirestoreDocRefLike,
+  FirestoreDocSnapshotLike,
+  FirestoreLike,
+  FirestoreTransactionLike,
+} from '../billing/entitlement-repository.js';
+import type { OperationTransitionPort, PreparedOperationTransition } from './paid-reading-settlement.js';
 import {
   parseStoredRecord,
   toStoredDocument,
@@ -70,6 +78,10 @@ export class FirestoreReadingOperationRepository
     const opRef = this.firestore.collection(OPERATIONS).doc(record.operationId);
     try {
       return await this.firestore.runTransaction(async (tx) => {
+        // D-219 G1 — account-deletion barrier: FIRST read of the create transaction, before any
+        // write and before the idempotency replay. A deleted / being-deleted owner gets no new
+        // operation, key, admission slot or replay (AccountDeletedError, never retried).
+        await assertNoDeletionBarrier(tx, this.firestore, record.ownerUserId);
         const keySnap = await tx.get(keyRef);
         if (keySnap.exists) {
           const existingId = keySnap.data()?.operationId;
@@ -109,7 +121,13 @@ export class FirestoreReadingOperationRepository
         return { created: true, record };
       });
     } catch (error) {
-      if (error instanceof ReadingStorageUnavailable || error instanceof ReadingAdmissionDenied) throw error;
+      if (
+        error instanceof ReadingStorageUnavailable ||
+        error instanceof ReadingAdmissionDenied ||
+        error instanceof AccountDeletedError
+      ) {
+        throw error;
+      }
       throw new ReadingStorageUnavailable();
     }
   }
@@ -132,39 +150,85 @@ export class FirestoreReadingOperationRepository
     ownerUserId: string,
     apply: (current: ReadingOperationRecord) => ReadingOperationRecord,
   ): Promise<ReadingOperationRecord> {
-    const ref = this.firestore.collection(OPERATIONS).doc(operationId);
     try {
       return await this.firestore.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        const current = parseStoredRecord(snap.data());
-        if (!current || current.ownerUserId !== ownerUserId) {
-          throw new ReadingStorageUnavailable();
-        }
-        const next = apply(current);
-        if (next.operationId !== current.operationId) {
-          throw new ReadingStorageUnavailable();
-        }
-        if (next.ownerUserId !== ownerUserId) {
-          throw new ReadingStorageUnavailable();
-        }
-        if (isActive(current) && !isActive(next)) {
-          const refs = readingAdmissionRefs(
-            this.firestore,
-            ownerUserId,
-            this.admissionLimits.createRateWindowMs,
-            next.updatedAtMs,
-          );
-          const admissionSnap = await tx.get(refs.admission);
-          releaseActiveReadingInTx(tx, next.updatedAtMs, admissionSnap, refs.admission);
-        }
-        tx.set(ref, toStoredDocument(next));
-        return next;
+        const prepared = await this.prepareMutateWithin(tx, operationId, ownerUserId, apply);
+        prepared.apply();
+        return prepared.next;
       });
     } catch (error) {
       if (error instanceof ReadingStorageUnavailable) throw error;
       throw error;
     }
   }
+
+  /**
+   * D-211 — the transition of `mutate`, split into its READ phase (this call:
+   * operation, then the admission slot when an active operation ends) and its
+   * WRITE phase (`apply()`: admission release, then the operation document).
+   * Same reads, same writes, same order as before; `mutate` is the
+   * single-transaction wrapper. Runs inside the caller's transaction.
+   */
+  async prepareMutateWithin(
+    tx: FirestoreTransactionLike,
+    operationId: string,
+    ownerUserId: string,
+    apply: (current: ReadingOperationRecord) => ReadingOperationRecord,
+  ): Promise<PreparedOperationTransition> {
+    const ref = this.firestore.collection(OPERATIONS).doc(operationId);
+    const snap = await tx.get(ref);
+    const current = parseStoredRecord(snap.data());
+    if (!current || current.ownerUserId !== ownerUserId) {
+      throw new ReadingStorageUnavailable();
+    }
+    const next = apply(current);
+    if (next.operationId !== current.operationId) {
+      throw new ReadingStorageUnavailable();
+    }
+    if (next.ownerUserId !== ownerUserId) {
+      throw new ReadingStorageUnavailable();
+    }
+    let release: { snap: FirestoreDocSnapshotLike; ref: FirestoreDocRefLike } | null = null;
+    if (isActive(current) && !isActive(next)) {
+      const refs = readingAdmissionRefs(
+        this.firestore,
+        ownerUserId,
+        this.admissionLimits.createRateWindowMs,
+        next.updatedAtMs,
+      );
+      release = { snap: await tx.get(refs.admission), ref: refs.admission };
+    }
+    let applied = false;
+    return Object.freeze({
+      next,
+      apply: (): void => {
+        if (applied) throw new ReadingStorageUnavailable();
+        applied = true;
+        if (release) releaseActiveReadingInTx(tx, next.updatedAtMs, release.snap, release.ref);
+        tx.set(ref, toStoredDocument(next));
+      },
+    });
+  }
+}
+
+/**
+ * D-211 F4 — the E-07 operation transition port of `settlePaidReading` for an
+ * operation without a fortune credit: EXACTLY the writes of `mutate`
+ * (admission-slot release when an active operation ends + operation document),
+ * prepared inside the settlement transaction. Not bound by anything in src
+ * (dark; the coffee spend flag is off and refused by the production wiring).
+ */
+export function createOperationTransitionPort(
+  repository: FirestoreReadingOperationRepository,
+): OperationTransitionPort {
+  if (!(repository instanceof FirestoreReadingOperationRepository)) throw new ReadingStorageUnavailable();
+  return Object.freeze({
+    prepareTransitionWithin: (
+      tx: FirestoreTransactionLike,
+      input: { ownerUserId: string; operationId: string },
+      apply: (current: ReadingOperationRecord) => ReadingOperationRecord,
+    ) => repository.prepareMutateWithin(tx, input.operationId, input.ownerUserId, apply),
+  });
 }
 
 export class FailClosedReadingOperationRepository
@@ -183,8 +247,6 @@ export class FailClosedReadingOperationRepository
   }
 }
 
-let sharedFirestore: Firestore | null = null;
-
 export function createReadingOperationRepository(
   config: AppConfig,
 ): ReadingOperationRepository {
@@ -192,12 +254,9 @@ export function createReadingOperationRepository(
     return new FailClosedReadingOperationRepository();
   }
   try {
-    sharedFirestore ??= new Firestore({
-      projectId: config.firebaseProjectId,
-      databaseId: config.firestoreDatabaseId,
-    });
+    // WP3: one shared client from the central factory (gate-issued target).
     return new FirestoreReadingOperationRepository(
-      sharedFirestore,
+      durableFirestoreFor(config),
       readingAdmissionLimitsFromConfig(config),
     );
   } catch {

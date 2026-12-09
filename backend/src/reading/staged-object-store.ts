@@ -6,8 +6,9 @@
  * on the same File, which stacked PassThrough listeners on shared Storage
  * clients under Cloud Tasks retry pressure.
  */
-import { Storage } from '@google-cloud/storage';
+import type { Storage } from '@google-cloud/storage';
 import type { AppConfig } from '../config.js';
+import { stagingStorageFor } from '../cloud-target-clients.js';
 
 export class StagedObjectStorageUnavailable extends Error {
   constructor(message = 'staged_object_storage_unavailable', cause?: unknown) {
@@ -87,15 +88,16 @@ export class FailClosedReadingStagedObjectStore implements ReadingStagedObjectSt
   }
 }
 
-let sharedStorage: Storage | null = null;
-
 export function createReadingStagedObjectStore(config: AppConfig): ReadingStagedObjectStore {
   if (!config.readingStagingBucket) {
     return new FailClosedReadingStagedObjectStore();
   }
   try {
-    sharedStorage ??= new Storage({ projectId: config.firebaseProjectId ?? undefined });
-    return new GcsReadingStagedObjectStore(config.readingStagingBucket, sharedStorage);
+    // WP5 (D-198): one Storage client for the gate-registered live target's
+    // project and the environment's own bucket (QA ↔ QA bucket only);
+    // anything else throws → fail closed. No ADC-project fallback.
+    const { storage, bucket } = stagingStorageFor(config);
+    return new GcsReadingStagedObjectStore(bucket, storage);
   } catch {
     return new FailClosedReadingStagedObjectStore();
   }

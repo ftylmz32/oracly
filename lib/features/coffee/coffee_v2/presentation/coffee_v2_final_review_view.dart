@@ -10,9 +10,13 @@ import '../../../../core/design_system/oracly_chrome.dart';
 import '../../../../core/theme/reading_typography.dart';
 import '../../../../shared/widgets/oracly_gold_button.dart';
 import '../../../../shared/widgets/oracly_quiet_link.dart';
+import '../../../reading_commerce/presentation/reading_credit_link.dart';
+import '../../../reading_operation/presentation/reading_ai_consent_link.dart';
 import '../controllers/coffee_v2_flow_controller.dart';
+import '../../presentation/reference/coffee_capture_hint.dart';
 import '../../presentation/reference/coffee_reference_tokens.dart';
 import '../copy/coffee_v2_copy.dart';
+import '../copy/coffee_v2_create_block_copy.dart';
 import '../models/coffee_v2_photo_slot.dart';
 import '../models/coffee_v2_intention.dart';
 import 'coffee_v2_thumbnail.dart';
@@ -24,6 +28,7 @@ class CoffeeV2FinalReviewView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final blockLine = coffeeV2CreateBlockLine(controller.createBlock);
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(
         horizontal: CoffeeReferenceTokens.screenHorizontal,
@@ -90,6 +95,19 @@ class CoffeeV2FinalReviewView extends StatelessWidget {
               counterText: '',
             ),
           ),
+          if (blockLine != null) ...[
+            SizedBox(height: AppSpacing.s12),
+            CoffeeCaptureHint(blockLine, attention: true),
+          ],
+          if (controller.createBlock == CoffeeV2CreateBlock.creditRequired) ...[
+            SizedBox(height: AppSpacing.s8),
+            const ReadingCreditLink(),
+          ],
+          if (controller.createBlock ==
+              CoffeeV2CreateBlock.aiConsentRequired) ...[
+            SizedBox(height: AppSpacing.s8),
+            const ReadingAiConsentLink(),
+          ],
           SizedBox(height: AppSpacing.s12),
           OraclyGoldButton(
             label: CoffeeV2Copy.reviewCta,

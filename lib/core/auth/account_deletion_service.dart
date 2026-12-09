@@ -21,7 +21,16 @@ class AccountDeletionService {
     required this._storage,
     required this._secureStorage,
     required this.deleteServerData,
+    required this._serverDeletionAllowed,
   });
+
+  /// D-200 — required (no fail-open default); checked before re-auth and
+  /// before any marker, server or identity step. The app wires
+  /// AccountDeletionServerScope.allowsServerDelete.
+  final bool Function() _serverDeletionAllowed;
+
+  ApiFailure<bool> get _scopeRefused =>
+      ApiFailure(NetworkException.unauthorized(AuthCopy.deleteFailed));
 
   final AuthService _auth;
   final LocalStorage _storage;
@@ -95,6 +104,8 @@ class AccountDeletionService {
     if (!_auth.hasCurrentIdentity) {
       return ApiFailure(NetworkException.unauthorized(AuthCopy.noCurrentUser));
     }
+    // D-200: scope gate before re-auth — no needless re-auth prompt.
+    if (!_serverDeletionAllowed()) return _scopeRefused;
     if (!_auth.isCurrentUserAnonymous) {
       if (reauth == null) {
         return ApiFailure(
@@ -153,6 +164,10 @@ class AccountDeletionService {
   Future<ApiResult<bool>> _retryIdentityCleanup({
     AccountReauthCredentials? reauth,
   }) async {
+    // D-201: scope gate before any marker change, re-auth or identity
+    // deletion. Refused builds leave every pending marker as it is, so a
+    // permitted (production) build can still finish the cleanup.
+    if (!_serverDeletionAllowed()) return _scopeRefused;
     if (!await _retireServerDeletePendingIfPresent()) {
       return ApiFailure(NetworkException.unauthorized(AuthCopy.failed));
     }
@@ -191,6 +206,8 @@ class AccountDeletionService {
     if (!_guardCurrentIsTarget()) {
       return ApiFailure(NetworkException.unauthorized(AuthCopy.failed));
     }
+    // D-200: scope gate before re-auth (retry path).
+    if (!_serverDeletionAllowed()) return _scopeRefused;
     if (!_auth.isCurrentUserAnonymous && reauth != null) {
       final reauthResult = await _auth.reauthenticate(reauth);
       if (reauthResult.isFailure) {
@@ -206,6 +223,10 @@ class AccountDeletionService {
   Future<ApiResult<bool>> _runFromServerDeletePhase({
     bool alreadyArmed = false,
   }) async {
+    // D-200: this build may not delete an account on its backend (e.g. an
+    // internal / staging build on the production backend) — re-checked
+    // before any marker, server request or identity deletion.
+    if (!_serverDeletionAllowed()) return _scopeRefused;
     if (!alreadyArmed) {
       final uid = _auth.currentUserId?.trim();
       if (uid == null || uid.isEmpty) {

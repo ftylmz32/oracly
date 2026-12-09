@@ -41,20 +41,24 @@ class PrivacyPreferenceToggles extends ConsumerWidget {
           subtitle: TransparencyCopy.aiShareSubtitle,
           value: aiAllowed,
           onChanged: (enabled) async {
-            final proxy = ref.read(aiRuntimeConfigProvider).resolvedProxyUrl;
-            final origin = proxy?.replaceFirst(RegExp(r'/v1/ai/complete$'), '');
-            final endpoint = origin == null || origin.isEmpty
-                ? null
-                : '$origin/v1/privacy/ai-consent';
+            final storage = ref.read(localStorageProvider);
+            final state = ref.read(thirdPartyAiConsentProvider.notifier);
+            // D-225: withdrawal stops local sends at once, even offline; the
+            // server record is then updated through the same route.
+            if (!enabled) {
+              await ThirdPartyAiConsent.save(storage, false);
+              state.state = false;
+            }
             final published = await publishAiConsent(
               allowed: enabled,
-              endpoint: endpoint,
+              endpoint: aiConsentEndpointFor(
+                ref.read(aiRuntimeConfigProvider).resolvedProxyUrl,
+              ),
               token: () => ref.read(tokenManagerProvider).getAccessToken(),
             );
-            if (!published) return;
-            final storage = ref.read(localStorageProvider);
-            await ThirdPartyAiConsent.save(storage, enabled);
-            ref.read(thirdPartyAiConsentProvider.notifier).state = enabled;
+            if (!enabled || !published) return;
+            await ThirdPartyAiConsent.save(storage, true);
+            state.state = true;
           },
         ),
       ],

@@ -7,6 +7,8 @@
  * throws so the request is never reported as completed.
  */
 import { GoogleAuth } from 'google-auth-library';
+import type { AppConfig } from '../config.js';
+import { firebaseAuthDeletionProjectFor } from '../cloud-target-clients.js';
 
 export interface FirebaseAuthUserDeleter {
   deleteUser(uid: string): Promise<void>;
@@ -40,6 +42,21 @@ export class FailClosedUserDeleter implements FirebaseAuthUserDeleter {
   }
 }
 
-export function createFirebaseAuthUserDeleter(projectId: string | null): FirebaseAuthUserDeleter {
-  return projectId ? new IdentityToolkitUserDeleter(projectId) : new FailClosedUserDeleter();
+/**
+ * WP4 (D-198, PO D-147): a real Auth user may be deleted ONLY when the WP2
+ * gate registered a PRODUCTION target in this process. Play QA shares the
+ * Firebase project with production → always refused (no test-UID
+ * exception); local / emulator / no registration → refused. A refused
+ * deleter never builds a GoogleAuth client and never calls Identity Toolkit;
+ * the web deletion route then answers 503 before any Firestore deletion.
+ */
+export function createFirebaseAuthUserDeleter(
+  config: Pick<AppConfig, 'firebaseProjectId' | 'firestoreDatabaseId' | 'playQaService'>,
+): FirebaseAuthUserDeleter {
+  if (!config.firebaseProjectId) return new FailClosedUserDeleter();
+  try {
+    return new IdentityToolkitUserDeleter(firebaseAuthDeletionProjectFor(config));
+  } catch {
+    return new FailClosedUserDeleter();
+  }
 }

@@ -45,6 +45,9 @@ enum CoffeeV3CreateBlock {
   /// The server asked for a reading credit. The purchase screen decides
   /// whether a buy button exists.
   entitlementRequired,
+
+  /// Third-party AI consent is off; nothing was sent (draft kept).
+  aiConsentRequired,
 }
 
 class CoffeeV3FlowController extends ChangeNotifier {
@@ -70,6 +73,9 @@ class CoffeeV3FlowController extends ChangeNotifier {
   CoffeeV3PhotoSlot? lastDuplicateOf;
   bool _stagingInFlight = false;
   bool stagingRetryable = false;
+
+  /// The retryable staging stopped because AI consent is off.
+  bool stagingNeedsAiConsent = false;
   CoffeeV3CreateBlock? _lastCreateBlock;
 
   ReadingLiveState? liveState;
@@ -336,6 +342,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
     }
     _stagingInFlight = true;
     stagingRetryable = false;
+    stagingNeedsAiConsent = false;
     _lastCreateBlock = null;
     _notify();
     try {
@@ -365,6 +372,13 @@ class CoffeeV3FlowController extends ChangeNotifier {
         _lastCreateBlock = CoffeeV3CreateBlock.entitlementRequired;
       case CoffeeV3SubmissionOutcome.creationDisabled:
         _lastCreateBlock = CoffeeV3CreateBlock.creationDisabled;
+      case CoffeeV3SubmissionOutcome.aiConsentRequired:
+        if (record.isActive) {
+          stagingRetryable = true;
+          stagingNeedsAiConsent = true;
+        } else {
+          _lastCreateBlock = CoffeeV3CreateBlock.aiConsentRequired;
+        }
       case CoffeeV3SubmissionOutcome.retryableFailure:
         if (record.isActive) {
           stagingRetryable = true;
@@ -390,6 +404,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
     }
     _stagingInFlight = true;
     stagingRetryable = false;
+    stagingNeedsAiConsent = false;
     _notify();
     try {
       final outcome = await sub.retrySubmission();
@@ -397,6 +412,8 @@ class CoffeeV3FlowController extends ChangeNotifier {
         _startObserving();
       } else {
         stagingRetryable = true;
+        stagingNeedsAiConsent =
+            outcome == CoffeeV3SubmissionOutcome.aiConsentRequired;
       }
     } catch (_) {
       stagingRetryable = true;
@@ -429,6 +446,7 @@ class CoffeeV3FlowController extends ChangeNotifier {
     _introDismissed = false;
     _lastCreateBlock = null;
     stagingRetryable = false;
+    stagingNeedsAiConsent = false;
     _notify();
   }
 

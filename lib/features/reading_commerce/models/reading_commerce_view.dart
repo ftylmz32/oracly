@@ -24,6 +24,18 @@ class ReadingCommerceView {
   bool get showPalm => palmPrice != null;
   bool get showPack => packPrice != null;
 
+  ReadingCommerceView withMessage(String? next) => next == null
+      ? this
+      : ReadingCommerceView(
+          coffeeCredits: coffeeCredits,
+          palmCredits: palmCredits,
+          coffeePrice: coffeePrice,
+          palmPrice: palmPrice,
+          packPrice: packPrice,
+          message: next,
+          billingQa: billingQa,
+        );
+
   static const coffeeId = 'app.oracly.reading.coffee';
   static const palmId = 'app.oracly.reading.palm';
   static const packId = 'app.oracly.reading.coffee.pack3';

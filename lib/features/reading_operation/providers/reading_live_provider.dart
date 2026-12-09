@@ -136,7 +136,15 @@ ReadingOperationSender? _buildSender(Ref ref) {
       );
       return null;
     }
-    if (!ThirdPartyAiConsent.allows(ref.read(localStorageProvider))) {
+    // Consent can be withdrawn while auth/App Check resolve: decide on the
+    // bound owner's consent as it is right now, before any byte leaves.
+    final storage = ref.read(localStorageProvider);
+    if (sharesWithThirdPartyAi(method, path) &&
+        !ownerAllowsThirdPartyAi(storage, ownerBinding.boundOwnerId)) {
+      debugPrint('[ReadingSender] blocked no AI consent $method $path');
+      return aiConsentRequiredWire;
+    }
+    if (!ThirdPartyAiConsent.allows(storage)) {
       headers.remove(ThirdPartyAiConsent.header);
     }
     final root = readingOperationBackendOrigin(proxy);

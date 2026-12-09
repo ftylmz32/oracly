@@ -7,7 +7,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/copy/transparency_copy.dart';
 import '../../../../core/design_system/app_spacing.dart';
+import '../../../reading_operation/presentation/reading_ai_consent_link.dart';
 import '../../../../core/theme/reading_typography.dart';
 import '../../../../shared/widgets/oracly_gold_button.dart';
 import '../../copy/coffee_copy.dart';
@@ -40,9 +42,11 @@ class CoffeeV3ActiveStagingView extends StatelessWidget {
                 child: CircularProgressIndicator(),
               ),
             Text(
-              retryable
-                  ? CoffeeV3Copy.stagingConnectionLost
-                  : CoffeeV3Copy.stagingInProgress,
+              !retryable
+                  ? CoffeeV3Copy.stagingInProgress
+                  : controller.stagingNeedsAiConsent
+                  ? TransparencyCopy.aiConsentRequired
+                  : CoffeeV3Copy.stagingConnectionLost,
               textAlign: TextAlign.center,
               style: ReadingTypography.secondary(),
             ),
@@ -52,6 +56,10 @@ class CoffeeV3ActiveStagingView extends StatelessWidget {
                 label: CoffeeV3Copy.stagingRetry,
                 onPressed: controller.retryStaging,
               ),
+              if (controller.stagingNeedsAiConsent) ...[
+                SizedBox(height: AppSpacing.s8),
+                const ReadingAiConsentLink(),
+              ],
             ],
           ],
         ),

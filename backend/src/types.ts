@@ -60,6 +60,8 @@ declare module 'fastify' {
     requestId: string;
     identityKey: string;
     authSubject: string;
+    /** Verified Firebase sign-in provider (`requireAuth`); undefined when the token has none. */
+    signInProvider?: string;
   }
 }
 

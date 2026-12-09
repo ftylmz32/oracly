@@ -17,6 +17,8 @@ ReadingFailureCode readingFailureCodeFromWire(Object? value) {
     'invalid' => ReadingFailureCode.invalid,
     'cancelled' => ReadingFailureCode.cancelled,
     'entitlement_denied' => ReadingFailureCode.entitlementDenied,
+    // K10 orchestrator: no spend source / not enough energy.
+    'credit_required' => ReadingFailureCode.entitlementDenied,
     'daily_quota' => ReadingFailureCode.dailyQuota,
     _ => ReadingFailureCode.unknown,
   };

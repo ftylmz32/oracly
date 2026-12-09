@@ -11,6 +11,7 @@ import {
   type FirestoreReadingCreditLedger,
 } from '../reading/reading-credit-ledger.js';
 import { ReadingCreditUnavailableError } from '../reading/reading-credit-policy.js';
+import { findAccountDeletedError } from '../account/deletion-barrier.js';
 
 export type FortuneFulfillmentRequest = {
   ownerUserId: string;
@@ -119,6 +120,9 @@ export async function fulfillFortunePack(
       storeFinish: finished.storeFinish,
     };
   } catch (error) {
+    // Deleted / deleting owner: no credit was written and finishStore did not
+    // run, so the store purchase stays unacknowledged (Play refunds it).
+    if (findAccountDeletedError(error)) return { status: 'rejected', reason: 'account_unavailable' };
     if (error instanceof ReadingCreditPurchaseError && error.code === 'owned_by_other') {
       return { status: 'rejected', reason: 'purchase_bound_to_other_account' };
     }

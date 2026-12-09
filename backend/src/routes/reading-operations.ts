@@ -63,6 +63,8 @@ const FORBIDDEN_BODY_KEYS = [
   'currency',
   'grants',
   'cost',
+  // D-221 K9 — server-only payment requirement; a client can never set it.
+  'spendRequired',
 ] as const;
 
 export type ReadingOperationRouteOptions = {
@@ -101,6 +103,16 @@ export async function registerReadingOperationRoutes(
       const parsed = parseCreateBody(request.body, config.coffeeV3CreationEnabled);
       if (!parsed.ok) {
         return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
+      }
+      // D-223 K8 — coffee spend flag on: only a Coffee V3 (three-photo) create
+      // is accepted for coffee. Refused BEFORE any write (no commerce gate, no
+      // operation, no reservation).
+      if (
+        config.coffeeSpendOrchestratorEnabled === true &&
+        parsed.readingType === 'coffee' &&
+        parsed.coffeeCaptureContract !== COFFEE_V3_CAPTURE_CONTRACT
+      ) {
+        return reply.code(409).send(errorEnvelope(ErrorCode.coffeeV3Required));
       }
       try {
         const commerce = await openCommerceCreate({

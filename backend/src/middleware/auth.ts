@@ -17,5 +17,6 @@ export function requireAuth(auth: AuthenticationService) {
     }
     request.authSubject = result.identity.subject;
     request.identityKey = result.identity.identityKey;
+    request.signInProvider = result.identity.signInProvider;
   };
 }

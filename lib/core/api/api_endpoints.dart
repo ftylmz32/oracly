@@ -65,6 +65,15 @@ abstract final class ApiEndpoints {
   static String get fortunePackAccountTag => '$_prefix/billing/fortune-packs/account-tag';
   static String get fortunePackRecover => '$_prefix/billing/fortune-packs/recover';
 
+  // Energy (Play QA service only)
+  static String get energyBalance => '$_prefix/energy/balance';
+  static String get energyAdAttempts => '$_prefix/energy/ad-attempts';
+  static String energyAdAttemptStart(String attemptId) =>
+      '$_prefix/energy/ad-attempts/${Uri.encodeComponent(attemptId)}/start';
+  static String get energyPurchaseBinding => '$_prefix/energy/purchase-binding';
+  static String get energyPurchases => '$_prefix/energy/purchases';
+  static String get energyPurchasesRecover => '$_prefix/energy/purchases/recover';
+
   // Settings
   static String get settings => '$_prefix/settings/me';
 

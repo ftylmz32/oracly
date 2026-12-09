@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'app_environment.dart';
 import 'oracly_runtime_config.dart';
 import 'play_qa_endpoint.dart';
 
@@ -15,7 +16,16 @@ abstract final class ReleaseStartupGate {
   /// contract. A Play QA build is also blocked until both of its endpoints
   /// are present and outside the production host. Development, internal,
   /// and staging keep their current behaviour.
+  ///
+  /// D-199: a release-locked build must name its environment explicitly —
+  /// a missing, blank or unknown `APP_ENV` would otherwise silently resolve
+  /// to production. A target contradiction (production over a qa/staging
+  /// host, QA over the production host) already fails the endpoint checks
+  /// below. Debug / profile builds are unchanged.
   static ReleaseStartupDecision evaluate(OraclyRuntimeConfig config) {
+    if (config.releaseLocked && !AppEnvironment.isKnownRaw(config.rawAppEnv)) {
+      return ReleaseStartupDecision.blockMisconfiguredRelease;
+    }
     if (config.environment.isPlayQa) {
       final proxy = PlayQaEndpoint.accepted(config.aiProxyUrl);
       final billing = PlayQaEndpoint.accepted(config.billingVerifyUrl);

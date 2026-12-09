@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { Timestamp } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 
 export const RESPONSE_REPLAY_TTL_MS = 10 * 60_000;
@@ -64,6 +65,6 @@ export class FailClosedResponseReplayRepository implements ResponseReplayReposit
 
 export function createResponseReplayRepository(config: AppConfig): ResponseReplayRepository {
   if (!config.firebaseProjectId || !config.entitlementDurableRequired) return new FailClosedResponseReplayRepository();
-  try { return new FirestoreResponseReplayRepository(new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId })); }
+  try { return new FirestoreResponseReplayRepository(durableFirestoreFor(config)); }
   catch { return new FailClosedResponseReplayRepository(); }
 }

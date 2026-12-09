@@ -294,10 +294,54 @@ describe('POST /v1/billing/verify — durable binding end-to-end', () => {
   });
 
   it('9. iOS: transaction id present, same cross-user + idempotency semantics', async () => {
-    const app = await testApp(authedConfig(), undefined, {
-      billing: { apple: mockVerifier(async () => billingResult('active')) },
-      entitlementRepository: new InMemoryEntitlementRepository(),
-    });
+    // D-186 — the owner is decided by the verified Apple facts (appAccountToken
+    // + original transaction id, never the client transactionId) on the
+    // durable single-owner repository (Firestore shape, in-memory store).
+    const { default: Fastify } = await import('fastify');
+    const { createHash } = await import('node:crypto');
+    const { MemoryDocumentStore } = await import('../src/reading/memory-document-store.js');
+    const { registerBillingRoutes } = await import('../src/routes/billing.js');
+    const { MemorySharedWindowStore } = await import('../src/rate-limit/shared-window-store.js');
+    const { identityKeyFromSubject } = await import('../src/auth/identity.js');
+    const uuidFor = (identityKey: string) => {
+      const h = createHash('sha256').update(`uuid\0${identityKey}`).digest('hex');
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    };
+    const store = new MemoryDocumentStore();
+    const queryable = {
+      runTransaction: (fn: Parameters<MemoryDocumentStore['runTransaction']>[0]) => store.runTransaction(fn),
+      collection: (name: string) => ({
+        ...store.collection(name),
+        where: (field: string, _op: string, value: unknown) => ({
+          limit: (n: number) => ({
+            get: async () => ({
+              docs: [...store.docs.entries()]
+                .filter(([path, data]) => path.startsWith(`${name}/`) && data[field] === value)
+                .slice(0, n)
+                .map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => ({ ...data }) })),
+            }),
+          }),
+        }),
+      }),
+    };
+    const app = Fastify();
+    await registerBillingRoutes(
+      app,
+      authedConfig(),
+      {
+        apple: mockVerifier(async () => ({
+          ...billingResult('active', 'subscription_active', Date.now() + 86_400_000),
+          appleOriginalTransactionId: 'orig-verified-42',
+          appleAppAccountToken: uuidFor(identityKeyFromSubject('user-a')),
+          appleInAppOwnershipType: 'PURCHASED',
+        })),
+      },
+      new FirestoreEntitlementRepository(queryable as never),
+      new MemorySharedWindowStore(),
+      undefined,
+      { appleAccountTokenFor: async (identityKey) => uuidFor(identityKey) },
+    );
+    await app.ready();
     const payload = {
       platform: 'ios',
       productId: YEARLY,
@@ -315,6 +359,31 @@ describe('POST /v1/billing/verify — durable binding end-to-end', () => {
 
     const restore = await verify(app, 'user-a', payload);
     expect(restore.json().status).toBe('active');
+    // The verified original id (never the client transaction id) keys ownership.
+    const owned = [...store.docs.entries()]
+      .filter(([path]) => path.startsWith('purchaseBindings/'))
+      .map(([, doc]) => doc.appleOriginalTransactionId);
+    expect(owned).toEqual(['orig-verified-42']);
+    await app.close();
+  });
+
+  it('9b. D-186 iOS without verified ownership facts → not granted, first claimant does not win', async () => {
+    const repository = new InMemoryEntitlementRepository();
+    const app = await testApp(authedConfig(), undefined, {
+      billing: { apple: mockVerifier(async () => billingResult('active')) },
+      entitlementRepository: repository,
+    });
+    const payload = {
+      platform: 'ios',
+      productId: YEARLY,
+      purchaseToken: 'ios-receipt-blob',
+      transactionId: 'ios-transaction-42',
+    };
+    for (const sub of ['user-a', 'user-b']) {
+      const res = await verify(app, sub, payload);
+      expect(res.json()).toEqual({ status: 'error', reason: 'ownership_check_unavailable' });
+    }
+    expect(await repository.peekOwner(purchaseBindingKey('ios', 'ios-receipt-blob'))).toBeNull();
     await app.close();
   });
 

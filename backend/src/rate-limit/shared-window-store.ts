@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { Timestamp, type Firestore } from '@google-cloud/firestore';
 import type { AppConfig } from '../config.js';
+import { durableFirestoreFor } from '../firestore-client-factory.js';
 export interface SharedWindowStore { consume(scope: string, key: string, max: number, windowMs: number): Promise<boolean>; }
 export class FirestoreSharedWindowStore implements SharedWindowStore {
   constructor(private readonly firestore: Firestore) {}
@@ -28,6 +29,6 @@ export class FailClosedSharedWindowStore implements SharedWindowStore { async co
 export function createSharedWindowStore(config: AppConfig): SharedWindowStore {
   if (!config.entitlementDurableRequired) return new MemorySharedWindowStore();
   if (!config.firebaseProjectId) return new FailClosedSharedWindowStore();
-  try { return new FirestoreSharedWindowStore(new Firestore({ projectId: config.firebaseProjectId, databaseId: config.firestoreDatabaseId })); }
+  try { return new FirestoreSharedWindowStore(durableFirestoreFor(config)); }
   catch { return new FailClosedSharedWindowStore(); }
 }

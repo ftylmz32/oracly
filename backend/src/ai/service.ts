@@ -9,8 +9,8 @@ import { ReadingOperationError } from '../reading/operation-service.js';
 import type { ReadingStagedImageService } from '../reading/operation-staged-image-service.js';
 import { lunaIdentityViolation } from './chat-style.js';
 import { extractChatText } from './parse-provider.js';
-import { judgeDreamWriterOutput } from './dream-acceptance.js';
-import { buildDreamCompleteOptions, DREAM_QUALITY_RESAMPLES } from './dream-writer-model.js';
+import { completeDreamReading } from './dream-resample.js';
+import { buildDreamCompleteOptions } from './dream-writer-model.js';
 import type { DreamHistoryItem } from './dream-history.js';
 import {
   assertDreamInputSafe,
@@ -58,6 +58,16 @@ import { runCoffeeV3NarrativeReading } from './reading/coffee-v3n-narrative-pipe
 import { runCoffeeV3DirectReading } from './reading/coffee-v3d-direct-pipeline.js';
 import { readingStageStore } from './reading/stage-cache.js';
 import type { ReadingLanguage } from '../reading/operation-model.js';
+
+/**
+ * D-225 L3 — Luna chat completion budget (sent as max_completion_tokens and
+ * used as the spend reservation ceiling). On gpt-5.6-sol chat runs with
+ * reasoning_effort 'none'; in Chat Completions any reasoning tokens still
+ * count inside this same limit. The longest prompted reply (deep, 8–16
+ * sentences) is well under it. A reply cut at the limit fails as
+ * provider_truncated; it is never shown as a successful chat.
+ */
+export const LUNA_CHAT_OUTPUT_TOKEN_CEILING = 2_000;
 
 export type AiHandleContext = {
   identity: string;
@@ -185,6 +195,8 @@ export class AiProxyService {
         ...(isSol
           ? { reasoningEffort: 'none' as const }
           : { temperature: 0.72 }),
+        maxCompletionTokens: LUNA_CHAT_OUTPUT_TOKEN_CEILING,
+        rejectTruncated: true,
       }),
     );
     if (lunaIdentityViolation(text)) fail(ErrorCode.invalidResponse);
@@ -227,11 +239,7 @@ export class AiProxyService {
       : request.payload;
     // Phase 4C.3: server-owned writer; the client model hint is never used.
     // One HTTP request, one user allowance. A quality miss may take one
-    // identical completion; safety and schema never do.
-    const options = buildDreamCompleteOptions(
-      this.config,
-      dreamMessages(payload, request.language),
-    );
+    // repair completion; safety and schema never do.
     const input = {
       narrative: sanitizeText(request.payload.narrative),
       symbols: stringList(request.payload.symbols),
@@ -240,14 +248,11 @@ export class AiProxyService {
       history: request.payload.history as DreamHistoryItem[] | undefined,
       memorySummary: sanitizeText(payload.memorySummary, 220) || undefined,
     };
-    let stage = 'dream_schema';
-    for (let attempt = 0; attempt <= DREAM_QUALITY_RESAMPLES; attempt += 1) {
-      const judged = judgeDreamWriterOutput(await this.transport.complete(options), input);
-      if (judged.data) return judged.data;
-      stage = judged.stage;
-      if (!judged.resample) break;
-    }
-    fail(ErrorCode.invalidResponse, 200, { stage });
+    return completeDreamReading(
+      (messages) => this.transport.complete(buildDreamCompleteOptions(this.config, messages)),
+      dreamMessages(payload, request.language),
+      input,
+    );
   }
 
   private async coffee(
@@ -400,6 +405,9 @@ export class AiProxyService {
     const owner = ownerHashOf(accountKey);
     let nonce = newSoulmateNonce();
     let calls = 0;
+    // Spend key per real image request: request + this run + call number.
+    // A replayed request never reaches here; a re-run is a new paid call.
+    const imageRun = `${ctx?.parentKey ?? 'direct'}:soulmate-image:${randomUUID()}`;
     while (calls < SOULMATE_MAX_IMAGE_CALLS) {
       const built = buildSoulmateImagePrompt(
         {
@@ -425,7 +433,7 @@ export class AiProxyService {
       const image = await this.transport.generateImage(built.prompt, {
         size: this.config.openaiImageSize,
         quality: this.config.openaiImageQuality,
-        reservationKey: `${accountKey}:soulmate-image:${calls}`,
+        reservationKey: `${imageRun}:${calls}`,
       });
       const hash = contentHashOf(Buffer.from(image.imageBase64, 'base64'));
       const decision = index.decide(owner, hash);

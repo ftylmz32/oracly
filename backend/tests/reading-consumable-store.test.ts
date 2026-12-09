@@ -9,7 +9,7 @@ import { interpretAppleConsumable } from '../src/reading/reading-consumable-appl
 import { consumePlayPurchase, readPlayConsumable } from '../src/reading/reading-consumable-play.js';
 import { createReadingConsumableVerifier } from '../src/reading/reading-consumable-verifier.js';
 import { ReadingEntitlementLedger } from '../src/reading/reading-entitlement-ledger.js';
-import { testConfig } from './helpers.js';
+import { testConfig } from './helpers-core.js';
 
 const owner = identityKeyFromSubject('user-a');
 

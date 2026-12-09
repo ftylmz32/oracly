@@ -22,6 +22,7 @@ import 'tables/table_dream_read_join.dart';
 import 'tables/table_dream_safety.dart';
 import 'tables/table_dream_history.dart';
 import 'tables/table_economy.dart';
+import 'tables/table_energy.dart';
 import 'tables/table_explore.dart';
 import 'tables/table_features.dart';
 import 'tables/table_format.dart';
@@ -156,6 +157,7 @@ abstract final class AppStringTables {
     ...kL10nOrVoice,
     ...kL10nTrust,
     ...kL10nEconomy,
+    ...kL10nEnergy,
     ...kL10nExplore,
     ...kL10nHomePhrases,
     ...kL10nThemeCopy,

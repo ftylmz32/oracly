@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +12,7 @@ import '../services/reading_purchase_binding.dart';
 import '../services/reading_purchase_monitor.dart';
 import '../services/reading_purchase_tracker.dart';
 import 'reading_commerce_body.dart';
+import 'reading_pending_actions.dart';
 
 class ReadingCommerceScreen extends ConsumerStatefulWidget {
   const ReadingCommerceScreen({super.key, this.view});
@@ -25,6 +28,7 @@ class ReadingCommerceScreen extends ConsumerStatefulWidget {
 class _ReadingCommerceScreenState extends ConsumerState<ReadingCommerceScreen> {
   ReadingCommerceView? _view;
   String? _message;
+  ReadingBuyKind? _standing;
   ReadingPurchaseMonitor? _monitor;
 
   @override
@@ -51,14 +55,18 @@ class _ReadingCommerceScreenState extends ConsumerState<ReadingCommerceScreen> {
   Future<void> _load() async {
     final send = ref.read(readingOperationSenderProvider);
     final monitor = _monitor;
-    if (send == null || monitor == null) {
-      if (mounted) setState(() => _view = ReadingCommerceView.closed());
-      return;
-    }
-    final wire = await send('GET', '/v1/reading-entitlements/catalog', null);
+    // D-205: every open retries this account's saved purchases, so the
+    // "reopen this screen" line is true. No sender: the record is kept and
+    // the screen says this build cannot verify it.
+    final standing = monitor == null ? null : await monitor.retry();
+    final note = standing == null ? null : ReadingCommerceCopy.of(standing);
+    if (mounted) setState(() => _standing = standing);
+    final wire = send == null || monitor == null
+        ? null
+        : await send('GET', '/v1/reading-entitlements/catalog', null);
     final data = wire?.json?['data'];
-    if (data is! Map) {
-      if (mounted) setState(() => _view = ReadingCommerceView.closed());
+    if (data is! Map || monitor == null) {
+      if (mounted) setState(() => _view = ReadingCommerceView.closed().withMessage(note));
       return;
     }
     if (!mounted) return;
@@ -83,9 +91,10 @@ class _ReadingCommerceScreenState extends ConsumerState<ReadingCommerceScreen> {
         coffeeCredits: coffee is int ? coffee : 0,
         palmCredits: palm is int ? palm : 0,
         billingQa: data['billingQa'] == true,
-        message: prices.isEmpty && open && data['purchasable'] == true
-            ? ReadingCommerceCopy.unavailable
-            : null,
+        message: note ??
+            (prices.isEmpty && open && data['purchasable'] == true
+                ? ReadingCommerceCopy.unavailable
+                : null),
       );
     });
   }
@@ -93,24 +102,37 @@ class _ReadingCommerceScreenState extends ConsumerState<ReadingCommerceScreen> {
   @override
   Widget build(BuildContext context) {
     final view = _view;
+    final monitor = _monitor;
     return OraclyScaffold(
       child: view == null
           ? const Center(child: ChamberWaitingOrb())
           : ReadingCommerceBody(
-              view: _message == null ? view : ReadingCommerceView(
-                coffeeCredits: view.coffeeCredits,
-                palmCredits: view.palmCredits,
-                coffeePrice: view.coffeePrice,
-                palmPrice: view.palmPrice,
-                packPrice: view.packPrice,
-                message: _message,
-                billingQa: view.billingQa,
-              ),
+              view: view.withMessage(_message),
               onBuy: view.showCoffee || view.showPalm || view.showPack
                   ? _buy
                   : null,
+              actions: monitor != null && ReadingPendingActions.shows(_standing)
+                  ? ReadingPendingActions(
+                      kind: _standing!,
+                      onRecheck: monitor.recheck,
+                      onRelease: monitor.release,
+                      onNote: _note,
+                    )
+                  : null,
             ),
     );
+  }
+
+  void _show(String? message, ReadingBuyKind? kind) => setState(() {
+        _message = message;
+        _standing = kind;
+      });
+
+  /// D-207: a line from the check-again / let-go actions.
+  void _note(String? message, ReadingBuyKind? kind) {
+    if (!mounted) return;
+    _show(message, kind);
+    if (message == null) unawaited(_load()); // nothing waits: fresh balance
   }
 
   Future<void> _buy(String productId) async {
@@ -118,13 +140,8 @@ class _ReadingCommerceScreenState extends ConsumerState<ReadingCommerceScreen> {
     if (monitor == null) return;
     final result = await monitor.buy(productId);
     if (!mounted || result == ReadingBuyKind.granted) return;
-    setState(() {
-      _message = switch (result) {
-        ReadingBuyKind.granted => ReadingCommerceCopy.granted,
-        ReadingBuyKind.pending => ReadingCommerceCopy.pending,
-        ReadingBuyKind.canceled => ReadingCommerceCopy.canceled,
-        ReadingBuyKind.failed => ReadingCommerceCopy.failed,
-      };
-    });
+    _show(ReadingCommerceCopy.of(result), result);
+    // Granted but not finished at the store: reload the server balance.
+    if (result == ReadingBuyKind.finishPending) await _load();
   }
 }

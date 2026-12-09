@@ -7,6 +7,7 @@ mixin PalmReadingCapture on ChangeNotifier {
   ReadingPendingOperationStore? _pendingStore;
   ReadingLiveState? liveState;
   bool needsReadingCredit = false;
+  bool needsAiConsent = false;
 
   PalmPhase _phase = PalmPhase.entry;
   PalmHand _hand = PalmHand.right;
@@ -122,6 +123,7 @@ mixin PalmReadingCapture on ChangeNotifier {
     _error = null;
     _lastError = null;
     needsReadingCredit = false;
+    needsAiConsent = false;
     _qualityHint = null;
     liveState = null;
     _accelerating = false;

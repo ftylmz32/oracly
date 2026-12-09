@@ -18,8 +18,15 @@ class FortunePackRecovery {
     required this.platform,
     required this.onChanged,
     this.restore,
+    this.productIds = ids,
+    this.storageKey = 'fortune_pack_unfinished_v1',
   });
   final Future<void> Function()? restore;
+
+  /// Only these products are settled here; every other purchase is left
+  /// untouched for its own owner.
+  final Set<String> productIds;
+  final String storageKey;
   String? _restoredUid;
   final FortunePackStorePort store;
   final FortunePackServer server;
@@ -43,7 +50,7 @@ class FortunePackRecovery {
     _sub ??= store.purchaseStream.listen(
       (batch) {
         final uid = currentUid()?.trim() ?? '';
-        for (final p in batch.where((p) => ids.contains(p.productID))) {
+        for (final p in batch.where((p) => productIds.contains(p.productID))) {
           _enqueue(() => _accept(p, uid));
         }
       },
@@ -87,7 +94,7 @@ class FortunePackRecovery {
     }
   }
 
-  String _key(String uid) => 'fortune_pack_unfinished_v1.$uid';
+  String _key(String uid) => '$storageKey.$uid';
   Future<List<dynamic>> _load(String uid) async {
     final raw = await storage.read(_key(uid));
     return raw == null ? [] : jsonDecode(raw) as List<dynamic>;
@@ -120,7 +127,7 @@ class FortunePackRecovery {
   Future<void> _accept(PurchaseDetails p, String uid) async {
     if (uid.isEmpty ||
         currentUid()?.trim() != uid ||
-        !ids.contains(p.productID)) {
+        !productIds.contains(p.productID)) {
       return;
     }
     if (p.status == PurchaseStatus.purchased ||
@@ -139,15 +146,22 @@ class FortunePackRecovery {
       server: server,
       currentUid: currentUid,
     ).settle(p, uidAtStart: uid, platform: platform);
+    // Clear local proof after credit OR permanent reject — never finish the
+    // store on reject (settle already left the iOS transaction open).
     if (result.status == 'granted' ||
         result.status == 'replayed' ||
-        result.status == 'revoked') {
+        result.status == 'revoked' ||
+        result.status == 'rejected') {
       final rows = await _load(uid);
       rows.removeWhere(
         (r) => r['token'] == p.verificationData.serverVerificationData.trim(),
       );
       await storage.write(_key(uid), jsonEncode(rows));
-      if (currentUid()?.trim() == uid && !_disposed) onChanged();
+      if (result.status != 'rejected' &&
+          currentUid()?.trim() == uid &&
+          !_disposed) {
+        onChanged();
+      }
     }
     if (p.productID == _expected) _complete(result);
   }

@@ -10,7 +10,9 @@ import '../../../../core/design_system/oracly_chrome.dart';
 import '../../../../core/theme/reading_typography.dart';
 import '../../controllers/premium_status_controller.dart';
 import '../../models/premium_entitlement_state.dart';
+import '../../services/premium_ownership_notice.dart';
 import 'premium_reference_cta.dart';
+import 'premium_reference_ownership_note.dart';
 import 'premium_reference_cta_unavailable.dart';
 import 'premium_reference_plans_section.dart';
 import 'premium_reference_store_retry.dart';
@@ -34,13 +36,20 @@ class PremiumReferenceStoreSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ownership = !status.loaded
+        ? null
+        : PremiumOwnershipNotice.visibleFor(status.entitlementMessage,
+              isPremium: status.isPremium);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: _children(),
+      children: [
+        if (ownership != null) PremiumReferenceOwnershipNote(notice: ownership),
+        ..._children(ownership != null),
+      ],
     );
   }
 
-  List<Widget> _children() {
+  List<Widget> _children(bool ownershipShown) {
     if (!status.loaded) {
       return [_note(PremiumCopy.loadingBody, 0.7, secondary: true)];
     }
@@ -82,7 +91,8 @@ class PremiumReferenceStoreSection extends StatelessWidget {
         ),
       ];
     }
-    if (status.entitlement == PremiumEntitlementState.unverified) {
+    if (status.entitlement == PremiumEntitlementState.unverified &&
+        !ownershipShown) {
       return [
         _note(
           PremiumEntitlementMessage.forReason(

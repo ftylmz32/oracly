@@ -14,7 +14,7 @@ import { provisionalGemCostPolicy } from '../src/reading/gem-cost-policy.js';
 import { provisionalWaitPolicy } from '../src/reading/wait-policy.js';
 import type { ServerClock } from '../src/reading/clock.js';
 import { AI_CONSENT_TEXT_VERSION, MemoryAiConsentRecords, consentAllowsTransfer } from '../src/privacy/ai-consent-record.js';
-import { fakeJpeg, testConfig } from './helpers.js';
+import { fakeJpeg, testConfig } from './helpers-core.js';
 
 class FixedClock implements ServerClock {
   constructor(public ms: number) {}

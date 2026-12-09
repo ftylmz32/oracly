@@ -4,6 +4,7 @@ import {
   parseIdempotencyKey,
 } from '../ai/request-fingerprint.js';
 import { dreamReplayKey } from '../ai/dream-request-identity.js';
+import { dreamGatesOf } from '../ai/dream-resample.js';
 import { assertDreamInputSafe } from '../ai/dream-safety.js';
 import type { AiProxyService } from '../ai/service.js';
 import { asRecord } from '../ai/sanitize.js';
@@ -595,6 +596,7 @@ export async function registerAiRoutes(
           status: result.status, body: result.body, contentType: 'application/json',
         });
 
+        const dreamGates = dreamGatesOf(asRecord(asRecord(result.body)?.data));
         logSafe(request.log, 'info', 'ai_complete', {
           requestId,
           operation: validated.operation,
@@ -608,6 +610,8 @@ export async function registerAiRoutes(
               : undefined,
           providerResponsePresent: true,
           parsedOk: true,
+          firstStage: dreamGates?.firstStage,
+          secondStage: dreamGates?.secondStage,
         });
         return reply.code(result.status).send(result.body);
       } catch (error) {
@@ -727,6 +731,8 @@ export async function registerAiRoutes(
           bindFailure: diagnostic.bindFailure,
           priorViolation: diagnostic.priorViolation,
           diagnosticStage: diagnostic.diagnosticStage,
+          firstStage: diagnostic.firstStage,
+          secondStage: diagnostic.secondStage,
         });
         return reply.code(status).send(errorEnvelope(code, proxy?.details));
       }
@@ -742,11 +748,15 @@ function diagnosticCodes(details: Record<string, unknown> | undefined): {
   bindFailure?: string;
   priorViolation?: string;
   diagnosticStage?: string;
+  firstStage?: string;
+  secondStage?: string;
 } {
   return {
     bindFailure: codeField(details, 'bindFailure'),
     priorViolation: codeField(details, 'priorViolation'),
     diagnosticStage: codeField(details, 'stage'),
+    firstStage: codeField(details, 'firstStage'),
+    secondStage: codeField(details, 'secondStage'),
   };
 }
 

@@ -27,7 +27,9 @@ abstract final class AiErrorMapper {
       'app_check_required' || 'app_check' => AiFailure.appCheck(),
       'network' || 'network_error' => AiFailure.network(),
       'timeout' || 'provider_timeout' => AiFailure.timeout(),
-      'rate_limit' || 'rate_limited' => AiFailure.rateLimit(),
+      // D-224: spend_guard is a temporary server capacity cap — honest
+      // "busy, try later", never a purchase prompt or a "can't reach" claim.
+      'rate_limit' || 'rate_limited' || 'spend_guard' => AiFailure.rateLimit(),
       'daily_quota' => AiFailure.dailyQuota(),
       'premium_required' => AiFailure.premiumRequired(),
       'coffee_daily_quota' => AiFailure.coffeeDailyQuota(),

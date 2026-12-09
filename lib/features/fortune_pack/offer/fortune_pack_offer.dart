@@ -4,6 +4,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../purchase/fortune_pack_play_buy.dart';
 import '../purchase/fortune_pack_store_query.dart';
+import 'fortune_pack_offer_variant.dart';
 
 enum FortunePackEmphasis { quiet, steady, lasting }
 
@@ -16,6 +17,7 @@ class FortunePackOffer {
     required this.emphasis,
     this.storePrice,
     this.previewPrice,
+    this.text,
   });
 
   final String productId;
@@ -26,10 +28,16 @@ class FortunePackOffer {
   final String? storePrice;
   final String? previewPrice;
 
+  /// Card labels of a variant; null → the fortune-right labels.
+  final FortunePackCardText? text;
+
   bool get canPurchase {
     final price = storePrice?.trim() ?? '';
     return price.isNotEmpty;
   }
+
+  /// A store price, and for a variant card an explicitly opened buy button.
+  bool get buyOpen => canPurchase && (text?.buyOpen ?? true);
 
   String get priceLine {
     if (canPurchase) return storePrice!.trim();

@@ -1,0 +1,167 @@
+# ORACLY D-219 backend test allowlist (oracly-backend, 2026-12-06)
+# Kaynak: d218-allowlist.txt (34 dosya, ayni liste). D-219: backend/vitest.config.ts preflight'i bu dosyayi SABIT
+#   yoldan okur ve SHA-256'sini config icindeki SABIT capayla karsilastirir; manifest (d219-allowlist.sha256) de
+#   config'te capalidir. `npm run test -- <dosyalar>` yalniz bu listedeki tests/<ad>.test.ts argumanlariyla baslar.
+# Yeni mekanizma testleri tests/test-allowlist-check.test.ts icindedir (D-219 bloklari); tests/test-allowlist-check.ts
+#   ve tests/allowlist-run-reporter.ts *.test.ts olmadigi icin listelenemez; config capasi + manifest ile baglidir.
+# Cikarilan dosyalar ve zincirler icin d218-allowlist.txt basligina bakin (degismedi).
+# D-219 C (Z1 geri kazanim, PO D-219 s.3): tests/helpers-core.ts (server/review zinciri yok; testConfig,
+#   signHs256, fakeJpeg helpers.ts'ten birebir tasindi). Yalniz import satiri helpers -> helpers-core degisen,
+#   preflight grafigi CLEAN/ISOLATION_REVIEW olan ve EXIT=0 ACCEPTED kosan dosyalar asagida eklendi.
+tests/energy-ledger-d205.test.ts
+tests/energy-ledger-d205-race.test.ts
+tests/energy-source-d206.test.ts
+tests/energy-verifier-branding-d207.test.ts
+tests/free-rights-d207.test.ts
+tests/ack-terminal-revoked-d208.test.ts
+tests/premium-ack-recovery.test.ts
+tests/reading-purchase-identity.test.ts
+tests/deep-tarot-pass-migration-cli-wp6b.test.ts
+tests/ack-r1-config-404-d209.test.ts
+tests/fortune-pack-r1-404-d209.test.ts
+tests/reading-entitlement-r5-d209.test.ts
+tests/fortune-pack-prepare-apply-d209.test.ts
+tests/premium-ack-transient-g10.test.ts
+tests/fortune-pack-fulfillment.test.ts
+tests/reading-transaction-f15-financial.test.ts
+tests/reading-flow.test.ts
+tests/firestore-target-policy.test.ts
+tests/spend-settlement-f4-d210.test.ts
+tests/spend-kind-boundary-d210.test.ts
+tests/coffee-kind-proof-d211.test.ts
+tests/reading-ledger-f1-f2-rc-d211.test.ts
+tests/coffee-spend-integration-d211.test.ts
+tests/spend-processor-gate-d211.test.ts
+tests/held-readiness-d211.test.ts
+tests/config.test.ts
+tests/config-env-gate.test.ts
+tests/coffee-held-flow-d213.test.ts
+tests/held-legacy-paths-d214.test.ts
+tests/ledger-bind-integrity-d215.test.ts
+tests/premium-ack-index-d216.test.ts
+tests/premium-ack-index-g10ci.test.ts
+tests/premium-ack-p3-d218.test.ts
+tests/test-allowlist-check.test.ts
+tests/payment-verify-ack-delivery-d205.test.ts
+tests/reading-consumable-store.test.ts
+tests/ai-consent-worker.test.ts
+tests/consent-hardening-worker.test.ts
+tests/premium-ack-schedule-g10c.test.ts
+tests/reading-create-deletion-barrier-d219.test.ts
+# D-220 (Z3 production-wiring review port; C tekiller; visibility-d217 fixture D-218 sozlesmesi):
+tests/coffee-flow-flag-d211.test.ts
+tests/production-wiring-review-port-d220.test.ts
+tests/deep-tarot-premium-no-gem.test.ts
+tests/reading-worker-auth.test.ts
+tests/premium-ack-visibility-d217.test.ts
+# D-221 (A emulator gate negatives; B1 Z2 review identity port):
+tests/emulator-gate-d221.test.ts
+tests/review-identity-port-d221.test.ts
+tests/protected-right-adapters-d208.test.ts
+tests/energy-pack-d210.test.ts
+tests/energy-pack-refund-d210.test.ts
+tests/held-unknown-d213.test.ts
+# D-221 ADIM D (budget (ii) + G2 + G3 / K9; oracly-backend):
+tests/coffee-spend-required-d221.test.ts
+# D-222 BACKEND-2 (TX-C atomic + TX-0 + E1 / KILIT 1 + V3 + G2; EK: 4 deletion-chain tests with a
+#   test-only review identity binding, same pattern as protected-right-adapters-d208):
+tests/coffee-spend-atomic-d222.test.ts
+tests/energy-deletion-d206.test.ts
+tests/spend-orchestrator-d207.test.ts
+tests/account-deletion-owner-links.test.ts
+tests/premium-ack-outbox-d216.test.ts
+# D-223 COFFEE-PROD-ASSEMBLY (binding builder, mandatory K0 reserve port, K8/K10 409; bare Fastify, helpers-core only):
+tests/coffee-prod-assembly-d223.test.ts
+# D-224 (Luna L3 spend-ceiling evidence; in-memory guard + fake provider; helpers-core only):
+tests/luna-spend-ceiling-d224.test.ts
+# D-225 (Luna L3 fix: max_completion_tokens 2000 + truncation/settle/retry; in-memory guard + fake provider; helpers-core only):
+tests/luna-token-ceiling-d225.test.ts
+# FIX 18 (PO onayi; Dream / Luna / Energy / payment testleri; preflight CLEAN/ISOLATION_REVIEW; ag kilidi ve
+#   FORBIDDEN kurallari degismedi; tarayici: { global: } anahtari ve vi.spyOn(globalThis, zamanlayici/fetch) deger degil):
+tests/ack-delivery-proof-d207.test.ts
+tests/ai-spend-accounting-d206.test.ts
+tests/ai-spend-guard.test.ts
+tests/ai-spend-keys-e01b.test.ts
+tests/apple-ownership-recovery-d188.test.ts
+tests/apple-ownership-review-cli-d188.test.ts
+tests/apple-ownership-review-cli-d188-family.test.ts
+tests/apple-ownership-review-cli-d188-prod-lock.test.ts
+tests/apple-ownership-review-cli-d189-admit.test.ts
+tests/apple-ownership-review-cli-d189-reopen.test.ts
+tests/apple-premium-refund-reflect-rp02a.test.ts
+tests/apple-premium-refund-reflect-rp02a-wiring.test.ts
+tests/apple-review-admit-d189.test.ts
+tests/apple-review-ux-denial-d189.test.ts
+tests/apple-root-certs.test.ts
+tests/apple-verification-status.test.ts
+tests/billing.test.ts
+tests/chat-conversation.test.ts
+tests/coffee-c211a1-fortune-alignment.test.ts
+tests/coffee-c211a-fortune-boundaries.test.ts
+tests/coffee-c211-fortune-realization.test.ts
+tests/dream-echo-reading.test.ts
+tests/dream-phase21-prompt-evidence.test.ts
+tests/dream-phase22-lexical-evidence.test.ts
+tests/dream-phase2-contract.test.ts
+tests/dream-phase2-request-identity.test.ts
+tests/dream-phase3-safety.test.ts
+tests/dream-phase4a1-history-binding.test.ts
+tests/dream-phase4a2-dreamer-echo.test.ts
+tests/dream-phase4a3-single-segment.test.ts
+tests/dream-phase4a4-attribution.test.ts
+tests/dream-phase4a-history.test.ts
+tests/dream-phase4b-contract.test.ts
+tests/dream-phase4b-corpus.test.ts
+tests/dream-phase4b-golden.test.ts
+tests/dream-phase4b-performance.test.ts
+tests/dream-phase4b-prompt.test.ts
+tests/dream-phase4b-replay.test.ts
+tests/dream-phase4b-route.test.ts
+tests/dream-phase4c1a-symbol-derivation.test.ts
+tests/dream-phase4c1b-symbol-leak.test.ts
+tests/dream-phase4c1-contracts.test.ts
+tests/dream-phase4c2a-live-gates.test.ts
+tests/energy-bind-preconditions-d209.test.ts
+tests/energy-ssv-d209.test.ts
+tests/energy-ssv-delay-d210.test.ts
+tests/energy-ssv-lifecycle-d211.test.ts
+tests/entitlement-repository.test.ts
+tests/gem-acceleration.test.ts
+tests/google-play-adc.test.ts
+tests/ios-premium-single-owner-d186.test.ts
+tests/ios-premium-token-wiring-d186.test.ts
+tests/luna-editorial-contract.test.ts
+tests/luna-premium-gate.test.ts
+tests/luna-speech-cost.test.ts
+tests/luna-speech-gate.test.ts
+tests/luna-speech-storage.test.ts
+tests/luna-voice-spend-guard.test.ts
+tests/payment-recovery-ack-barrier-d204.test.ts
+tests/play-qa-isolation.test.ts
+tests/premium-ack-g10a.test.ts
+tests/premium-ack-outbox-durability.test.ts
+tests/premium-ack-timer-gate.test.ts
+tests/premium-play-ack.test.ts
+tests/premium-purchase-recovery.test.ts
+tests/premium-refund-reflect-g10b.test.ts
+tests/premium-refund-reflect-g10b-wiring.test.ts
+tests/reading-commerce-account-tag-d209.test.ts
+tests/reading-commerce-ios-owner-d211.test.ts
+tests/reading-commerce-untagged-d210.test.ts
+tests/ritual-reward-ssv.test.ts
+tests/ritual-reward-ssv-probe.test.ts
+tests/soulmate-entitlement-expiry.test.ts
+tests/spend-guard-refund.test.ts
+tests/spend-orchestrator-binding-d208.test.ts
+tests/tarot-billing-gate.test.ts
+tests/tarot-settle-lost-response-replay.test.ts
+# FIX 20 (PO onayi; kahve harcama QA baglantisi; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/coffee-spend-qa-wiring-fix20.test.ts
+# FIX 21 (PO onayi; enerji bakiye + odullu reklam QA baglantisi; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/energy-wallet-qa-fix21.test.ts
+# FIX 22 (PO onayi; enerji paketi satin alma + consume + iade QA baglantisi; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/energy-packs-qa-fix22.test.ts
+# FIX 24 (PO onayi; AdMob SSV anahtar kesintisi / islem guvenilirligi; preflight kurallari degismedi):
+tests/admob-ssv-keys-fix24.test.ts
+# FIX 26 (PO onayi; pending-consume + held-reconcile OIDC QA route baglari; preflight kurallari degismedi):
+tests/qa-scheduler-workers-fix26.test.ts

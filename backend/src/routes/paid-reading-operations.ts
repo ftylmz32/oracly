@@ -31,7 +31,18 @@ import { ReadingOperationError, ReadingOperationService } from '../reading/opera
 import type { ReadingCreditGate } from '../reading/reading-credit-gate.js';
 import type { ReadingFlow } from '../reading/reading-flow.js';
 import { provisionalWaitPolicy, type WaitPolicy } from '../reading/wait-policy.js';
-import type { ReviewFortuneCredits } from '../review/review-fortune-credits.js';
+import { resolvePaidReconcileMs } from '../reading/reading-credit-fence.js';
+import type { ReadingTaskScheduler } from '../reading/reading-task-scheduler.js';
+
+/**
+ * D-223 — the only surface of the store-review credit service this route uses
+ * (structural, same shape as routes/fortune-pack-access.ts; the review
+ * implementation is bound by the server composition).
+ */
+type ReviewFortuneIssue = 'not_reviewer' | 'has_credit' | 'issued' | 'daily_limit' | 'unavailable';
+interface ReviewFortuneCreditsPort {
+  readonly ensureCredit: (identityKey: string) => Promise<ReviewFortuneIssue>;
+}
 
 const REJECTED_KEYS = [
   'fortuneAccess',
@@ -41,6 +52,8 @@ const REJECTED_KEYS = [
   'readyAt',
   'status',
   'ownerUserId',
+  // D-221 K9 — server-only payment requirement; a client can never set it.
+  'spendRequired',
 ] as const;
 
 export async function registerPaidReadingOperationRoute(
@@ -54,7 +67,11 @@ export async function registerPaidReadingOperationRoute(
     flow?: ReadingFlow;
     paidReadingLedger?: ReadingCreditGate | null;
     /** Store reviewers only: one review credit when they hold none. */
-    reviewCredits?: ReviewFortuneCredits | null;
+    reviewCredits?: ReviewFortuneCreditsPort | null;
+    /** E-07 — plans the delayed reconcile task (existing reading queue). */
+    scheduler?: ReadingTaskScheduler;
+    /** Clamped to the floor (resolvePaidReconcileMs). */
+    reconcileAfterMs?: number;
   } = {},
 ): Promise<void> {
   const auth = requireAuth(createAuthenticationService(config));
@@ -81,6 +98,12 @@ export async function registerPaidReadingOperationRoute(
       if (!owner) return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
       const parsed = parsePaidBody(request.body, config.coffeeV3CreationEnabled);
       if (!parsed.ok) return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
+      // D-223 K10 — coffee spend flag on: coffee is paid through the standard
+      // create (orchestrator spend), never here. Refused BEFORE any write
+      // (no review credit, no reservation, no operation).
+      if (config.coffeeSpendOrchestratorEnabled === true && parsed.readingType === 'coffee') {
+        return reply.code(409).send(errorEnvelope(ErrorCode.useStandardCreate));
+      }
       if (!service) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
       // Paid Coffee V3 (three photos) is allowed: the task scheduler sends an
       // operation with a bound credit to this release's worker, which settles
@@ -108,6 +131,20 @@ export async function registerPaidReadingOperationRoute(
           instant: true,
         });
         await options.flow?.remember(record);
+        // E-07 — durable reconciliation: one delayed task per paid operation
+        // (deterministic name from the server createdAtMs, so a replayed create
+        // does not add tasks). A scheduling failure is not fatal: the owner's
+        // access / recovery request reconciles the same way.
+        if (options.scheduler && (record.status === 'waiting' || record.status === 'processing')) {
+          await options.scheduler.schedule({
+            operationId: record.operationId,
+            atMs: record.createdAtMs + resolvePaidReconcileMs(options.reconcileAfterMs),
+            trigger: 'reconcile',
+          }).catch(() => {
+            // Structured event for alerting (operationId only).
+            request.log.error({ event: 'paid_reconcile_schedule_failed', operationId: record.operationId });
+          });
+        }
         logSafe(request.log, 'info', 'paid_reading_operation_created', {
           requestId: request.requestId,
           operation: 'paid_reading_operation',

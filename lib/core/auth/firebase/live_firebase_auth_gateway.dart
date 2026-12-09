@@ -3,6 +3,7 @@ library;
 
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../client_auth_deletion_policy.dart';
 import 'firebase_auth_gateway.dart';
 import 'firebase_auth_user.dart';
 import 'live_firebase_auth_reauth.dart';
@@ -128,6 +129,14 @@ class LiveFirebaseAuthGateway implements FirebaseAuthGateway {
 
   @override
   Future<void> deleteCurrentUser() async {
+    // D-199 — last barrier before the real `user.delete()`: a shared Auth
+    // user is deleted only in a verified production build.
+    if (!ClientAuthDeletionPolicy.allowsIdentityDelete) {
+      throw AuthGatewayException(
+        'client-auth-delete-disabled',
+        code: 'client-auth-delete-disabled',
+      );
+    }
     try {
       final user = _auth.currentUser;
       if (user == null) {

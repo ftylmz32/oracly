@@ -5,7 +5,7 @@ import {
   verifyCloudTask,
   type GoogleOidcVerifier,
 } from '../src/routes/reading-worker-routes.js';
-import { testConfig } from './helpers.js';
+import { testConfig } from './helpers-core.js';
 
 const audience = 'https://oracly-api-test.a.run.app';
 const caller = 'runtime@oracly-test.iam.gserviceaccount.com';
@@ -61,9 +61,12 @@ describe('Cloud Tasks Google OIDC authentication', () => {
 
   it('reaches the worker handler exactly once for one accepted delivery', async () => {
     const app = Fastify({ logger: false });
-    const process = vi.fn().mockResolvedValue('noop');
+    // D-220 C — renamed from `process` (shadowed the Node global; the import-graph scanner cannot
+    // tell a local binding or an object key from the global object). Same mock, same
+    // processor.process wiring (quoted key = identical property name).
+    const processFn = vi.fn().mockResolvedValue('noop');
     await registerReadingWorkerRoutes(app, config, {
-      processor: { process } as never,
+      processor: { 'process': processFn } as never,
       verifyTask: async () => true,
     });
     const response = await app.inject({
@@ -72,7 +75,7 @@ describe('Cloud Tasks Google OIDC authentication', () => {
       payload: { operationId: '00000000000000000000000000000001' },
     });
     expect(response.statusCode).toBe(200);
-    expect(process).toHaveBeenCalledOnce();
+    expect(processFn).toHaveBeenCalledOnce();
     await app.close();
   });
 });

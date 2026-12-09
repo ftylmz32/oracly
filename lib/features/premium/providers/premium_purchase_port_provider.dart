@@ -34,6 +34,13 @@ final premiumPurchasePortProvider = Provider<PremiumPurchasePort>((ref) {
             verifyUrl: verifyUrl,
             token: () => ref.read(tokenManagerProvider).getAccessToken(),
           ),
+    // iOS always gets a token source: no verify URL -> null -> no purchase.
+    appleAccountToken: () async => verifyUrl == null
+        ? null
+        : (await requestPremiumAccountTags(
+            verifyUrl: verifyUrl,
+            token: () => ref.read(tokenManagerProvider).getAccessToken(),
+          ))?.appleAccountToken,
   );
   ref.onDispose(() => unawaited(port.dispose()));
   return port;
@@ -46,10 +53,12 @@ StorePremiumPurchase createStorePremiumPurchase(
   PremiumRepository Function() currentRepository, {
   StoreIapClient? client,
   Future<String?> Function()? playAccountTag,
+  Future<String?> Function()? appleAccountToken,
 }) {
   return StorePremiumPurchase(
     client: client,
     playAccountTag: playAccountTag,
+    appleAccountToken: appleAccountToken,
     persistRetryCredentials: (credentials) =>
         persistPurchaseRecovery(currentRepository, credentials),
   );

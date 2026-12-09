@@ -102,17 +102,12 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
   }
 
   @override
-  Future<FortunePackStoreListing> loadStore() async {
-    final response = await queryProducts({
+  Future<FortunePackStoreListing> loadStore() {
+    return queryStoreListing(queryProducts, {
       FortunePackOfferCatalog.singleId,
       FortunePackOfferCatalog.threeId,
       FortunePackOfferCatalog.tenId,
     });
-    if (response.error != null) return const FortunePackStoreListing();
-    return FortunePackStoreListing(
-      products: response.productDetails,
-      notFoundIds: response.notFoundIDs,
-    );
   }
 
   @override

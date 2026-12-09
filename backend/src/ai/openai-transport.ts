@@ -27,6 +27,13 @@ export type OpenAiCompleteOptions = {
    * Omit it and the quote uses the model's published maximum.
    */
   maxCompletionTokens?: number;
+  /**
+   * D-225 — opt-in: a reply cut at max_completion_tokens (finish_reason
+   * 'length') fails as provider_truncated even when partial text came back.
+   * Not part of the request body. Settled at the provider's usage like any
+   * other failed call.
+   */
+  rejectTruncated?: boolean;
 };
 
 /** Pure chat-completions body builder (no network). Phase 6E.4.1. */
@@ -135,6 +142,8 @@ export class OpenAiTransport {
       () => controller.abort(),
       this.config.openaiTimeoutMs,
     );
+    /** null = outcome or usage unknown: settle keeps the full reservation. */
+    let settleActual: number | null = null;
     try {
       const response = await this.fetchImpl(
         `${this.config.openaiBaseUrl}/chat/completions`,
@@ -165,8 +174,13 @@ export class OpenAiTransport {
           finish_reason?: unknown;
           message?: { content?: unknown };
         }>;
-        usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+        usage?: ChatUsage;
       };
+      // D-206 b3: a validated usage block is the provider's own count of what
+      // this request consumed, whether or not the content is usable. Empty or
+      // truncated replies are settled at that count in the catch below; with
+      // no valid usage it stays null and the full reservation is kept.
+      settleActual = actualChatMicros(options.model, body.usage);
       const content = extractMessageContent(
         body.choices?.[0]?.message?.content,
       );
@@ -176,16 +190,21 @@ export class OpenAiTransport {
           stage: reason === 'length' ? 'provider_truncated' : 'empty_provider_content',
         });
       }
+      if (options.rejectTruncated && body.choices?.[0]?.finish_reason === 'length') {
+        throw new ProxyError(ErrorCode.invalidResponse, 200, { stage: 'provider_truncated' });
+      }
       if (this.spend) {
-        await this.spend.settle({
-          key: reservationKey,
-          actualMicros: actualChatMicros(options.model, body.usage),
-        });
+        await this.spend.settle({ key: reservationKey, actualMicros: settleActual });
       }
       return content;
     } catch (error) {
       if (this.spend) {
-        await this.spend.settle({ key: reservationKey, actualMicros: null }).catch(() => undefined);
+        // Exactly one settle here, with the same value as any settle above.
+        // settle is idempotent per key (a settled hold is a no-op), so a
+        // repeat after a failed success-settle can never count twice and
+        // never rewrites a known usage to the ceiling. If it fails too the
+        // hold stays open and keeps the full ceiling counted.
+        await this.spend.settle({ key: reservationKey, actualMicros: settleActual }).catch(() => undefined);
       }
       throw mapTransportError(error);
     } finally {
@@ -280,14 +299,35 @@ export class OpenAiTransport {
   }
 }
 
-function actualChatMicros(
-  model: string,
-  usage: { prompt_tokens?: unknown; completion_tokens?: unknown } | undefined,
-): number | null {
+type ChatUsage = {
+  prompt_tokens?: unknown;
+  completion_tokens?: unknown;
+  completion_tokens_details?: { reasoning_tokens?: unknown } | null;
+};
+
+function isTokenCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Cost from the provider's usage block, or null when it is missing or not a
+ * valid count (null keeps the full reservation; never zero).
+ *
+ * Reasoning tokens: in Chat Completions `completion_tokens` already includes
+ * them; `completion_tokens_details.reasoning_tokens` is only a breakdown of
+ * that number. They are therefore never added on top. A breakdown larger than
+ * the total it belongs to means the block is inconsistent: treated as unknown.
+ */
+export function actualChatMicros(model: string, usage: ChatUsage | undefined): number | null {
   const input = usage?.prompt_tokens;
   const output = usage?.completion_tokens;
-  if (typeof input !== 'number' || typeof output !== 'number') return null;
-  return quoteChatActual(model, input, output);
+  if (!isTokenCount(input) || !isTokenCount(output)) return null;
+  const reasoning = usage?.completion_tokens_details?.reasoning_tokens;
+  if (reasoning !== undefined && reasoning !== null) {
+    if (!isTokenCount(reasoning) || reasoning > output) return null;
+  }
+  const micros = quoteChatActual(model, input, output);
+  return micros != null && Number.isFinite(micros) ? micros : null;
 }
 
 /** SM-RL2 §1/§2 — bounded, sanitized 429 evidence captured on the

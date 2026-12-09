@@ -14,6 +14,7 @@ library;
 import 'dart:io';
 
 import '../../../reading_operation/models/reading_operation_status.dart';
+import '../../../reading_operation/services/reading_create_rejection.dart';
 import '../../../reading_operation/services/reading_live_flow.dart';
 import '../../../reading_operation/services/reading_staged_image_gateway.dart';
 import '../../../ai/production/transport/image_normalizer.dart';
@@ -56,6 +57,18 @@ enum CoffeeV2SubmissionOutcome {
 
   /// A stage call failed (transport/backend) — retryable, no data lost.
   retryableFailure,
+
+  /// K10: the create was refused for now (budget ceiling, create contract,
+  /// no configuration, or a held operation so nothing was sent). No
+  /// operation bound, draft intact, no purchase prompt.
+  createRejected,
+
+  /// K10: no spend source / not enough credit. Nothing bound or spent.
+  entitlementRequired,
+
+  /// Third-party AI consent is off: the create or stage was never sent.
+  /// Draft / bound operation intact; only a new user tap continues.
+  aiConsentRequired,
 
   /// `beginSubmission` was called while validation was not satisfied
   /// (not all three confirmed, or a duplicate) — no operation was created.
@@ -270,7 +283,30 @@ class CoffeeV2SubmissionController {
       coffeeInputContract: coffeeV2InputContract,
     );
     final snapshot = begun.snapshot;
-    if (snapshot == null) return CoffeeV2SubmissionOutcome.retryableFailure;
+    if (snapshot == null) {
+      return switch (classifyReadingCreateRejection(
+        httpStatus: begun.httpStatus,
+        backendCode: begun.backendCode,
+      )) {
+        ReadingCreateRejection.creditRequired =>
+          CoffeeV2SubmissionOutcome.entitlementRequired,
+        ReadingCreateRejection.unavailable =>
+          CoffeeV2SubmissionOutcome.createRejected,
+        ReadingCreateRejection.retryable =>
+          CoffeeV2SubmissionOutcome.retryableFailure,
+        ReadingCreateRejection.aiConsentRequired =>
+          CoffeeV2SubmissionOutcome.aiConsentRequired,
+      };
+    }
+    if (readingCreatedWithoutCredit(snapshot)) {
+      // K10: settled without spending; nothing is bound or staged. The
+      // next tap is a fresh request instead of replaying this failure.
+      await _commitRecord(
+        _record.copyWith(sourceRequestId: null),
+        requireDurableOwner: true,
+      );
+      return CoffeeV2SubmissionOutcome.entitlementRequired;
+    }
     // Exactly one operation for this whole three-photo submission — every
     // subsequent stage call below, and any later retry, targets this SAME
     // operationId. Never re-entered: `_record.isActive` above guards it.
@@ -299,13 +335,18 @@ class CoffeeV2SubmissionController {
       // loaded `bytes` reference falls out of scope at the end of this
       // loop iteration — never held alongside the next slot's bytes.
       final bytes = await byteLoader.loadBytes(asset.path);
-      final ok = await stagedImages.stage(
+      final staged = await stagedImages.stageOutcome(
         operationId: operationId,
         bytes: bytes,
         mimeType: asset.mimeType,
         slot: slot.wireValue,
       );
-      if (!ok) return CoffeeV2SubmissionOutcome.retryableFailure;
+      if (staged == ReadingStageOutcome.aiConsentRequired) {
+        return CoffeeV2SubmissionOutcome.aiConsentRequired;
+      }
+      if (staged != ReadingStageOutcome.staged) {
+        return CoffeeV2SubmissionOutcome.retryableFailure;
+      }
       await _commitRecord(
         _record.copyWith(
           slots: {

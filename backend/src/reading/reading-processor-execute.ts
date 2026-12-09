@@ -4,20 +4,27 @@ import type { ServerClock } from './clock.js';
 import { toEpochMs } from './clock.js';
 import type { ReadingStagedImageRepository } from './operation-staged-image-repository.js';
 import type { ReadingStagedImageService } from './operation-staged-image-service.js';
-import type { ReadingFlow } from './reading-flow.js';
+import { CoffeeSpendHeldError, type CoffeeSpendProcessingGate, type ReadingFlow } from './reading-flow.js';
 import type { ReadingCompletionNotifier } from './reading-processor.js';
 import type { ReadingResultRepository } from './reading-result-repository.js';
 import type { CoffeeCaptureContract, CoffeeInputContract, ReadingLanguage } from './operation-model.js';
 import { CoffeeV3TerminalFailure } from '../ai/reading/coffee-v3-live-pipeline.js';
 import { classifyCoffeeDelivery } from './coffee-delivery.js';
-import type { ProviderStageRepository } from './provider-stage-repository.js';
+import {
+  ProviderStageNotRejectableError,
+  type ProviderStageRepository,
+  type RejectTerminalWithinInput,
+  type PreparedStageReject,
+} from './provider-stage-repository.js';
 import type { ReadingGenerationTrace } from './provider-stage-repository.js';
+import type { FirestoreTransactionLike } from '../billing/entitlement-repository.js';
 import {
   logWorkerStage,
   wrapStageError,
   type WorkerStageLogger,
 } from './reading-worker-telemetry.js';
 import { findAccountDeletedError } from '../account/deletion-barrier.js';
+import { ReadingFencedError } from './reading-credit-fence.js';
 import type { AppConfig } from '../config.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import {
@@ -29,7 +36,7 @@ import {
   finishRitualQuota,
   releaseRitualQuotaForOperation,
 } from './ritual-daily-quota-settle.js';
-import { READING_SPEND_WAIT_BUDGET_MS, spendReservationScope, spendWaitAllowance } from '../ai/spend-context.js';
+import { READING_SPEND_WAIT_BUDGET_MS, spendOwnerScope, spendReservationScope, spendWaitAllowance } from '../ai/spend-context.js';
 import { ErrorCode, ProxyError } from '../errors.js';
 import { ReadingOperationError } from './operation-service.js';
 
@@ -53,8 +60,9 @@ function isDefinitiveOutputRejection(error: unknown): error is ProxyError {
 /**
  * Server record only: a reserved fortune credit bound to THIS operation,
  * owner and reading type (ReadingFlow.usesPaidCredit). No request field can
- * make an operation paid. An inconsistent binding is treated as not paid,
- * so the free daily policy still applies (fail closed).
+ * make an operation paid. E-07: an inconsistent binding is never run (neither
+ * paid nor as a free daily reading); the delivery ends terminally and the
+ * processor plans a reconcile task.
  */
 async function resolvePaidCredit(
   flow: ReadingFlow,
@@ -65,10 +73,21 @@ async function resolvePaidCredit(
     return await flow.usesPaidCredit(operation.ownerUserId, operation.operationId);
   } catch (error) {
     if (error instanceof ReadingOperationError && error.code === 'credit_required') {
-      log.info({ event: 'paid_credit_unverified', operationId: operation.operationId, feature: operation.readingType });
-      return false;
+      // E-07: an inconsistent binding is never run, neither paid nor as a
+      // free daily reading. Terminal for this delivery; reconciliation and
+      // the owner's recovery settle the credit from stored records.
+      log.error({ event: 'paid_reconcile_inconsistent', operationId: operation.operationId });
+      throw new PaidCreditInconsistent();
     }
     throw error;
+  }
+}
+
+/** E-07 F8 — terminal for this delivery (2xx); the processor plans a reconcile task. */
+class PaidCreditInconsistent extends Error {
+  constructor() {
+    super('paid_credit_inconsistent');
+    this.name = 'PaidCreditInconsistent';
   }
 }
 
@@ -81,6 +100,8 @@ type ClaimedOp = {
   coffeeInputContract: CoffeeInputContract | null;
   /** LIS2 — the dispatch authority for Coffee V3 (never staged-slot presence). */
   coffeeCaptureContract?: CoffeeCaptureContract | null;
+  /** D-221 K9 — server payment requirement (stored record only). */
+  spendRequired?: true;
 };
 
 /** LIS2 — internal Coffee V3 AI entry (`AiProxyService.coffeeV3`), server-owned inputs only. */
@@ -115,7 +136,9 @@ export async function executeClaimedReading(input: {
   providerStages?: ProviderStageRepository;
   generationTrace?: ReadingGenerationTrace;
   ritualQuota?: { config: AppConfig; store: FirestoreLike | undefined };
-}): Promise<'completed' | 'staged_ok' | 'failed' | 'owner_deleted'> {
+  /** D-211 — dark coffee spend gate. Absent: the existing worker, unchanged. */
+  coffeeSpendGate?: CoffeeSpendProcessingGate;
+}): Promise<'completed' | 'staged_ok' | 'failed' | 'owner_deleted' | 'paid_held' | 'paid_inconsistent'> {
   const { operation, log } = input;
   const feature = operation.readingType;
   const operationId = operation.operationId;
@@ -261,6 +284,70 @@ export async function executeClaimedReading(input: {
     // Resolved before any provider-stage claim: a transient read failure here
     // is an ordinary retry that can never strand an in-flight checkpoint.
     const paidCredit = await resolvePaidCredit(input.flow, operation, log);
+    // D-211 — spend decision gate, read BEFORE any provider-stage claim and any
+    // paid provider call (a read failure is an ordinary retry). `refuse` never
+    // reaches the provider: the operation ends failed and, since nothing was
+    // delivered, a still-reserved decision is released in the same
+    // transaction (ReadingFlow.failRefusedSpend); never a commit.
+    let spendReserved = false;
+    // D-221 K9 / G3 — a spend-required operation never runs without the spend
+    // gate (no installed binding): it ends failed before any provider-stage
+    // claim and any provider call, through the refused-spend path (never a
+    // legacy refund / restore; nothing is consumed).
+    if (feature === 'coffee' && operation.spendRequired === true && !input.coffeeSpendGate) {
+      log.error({ event: 'coffee_spend_required_without_gate', operationId, feature });
+      await input.flow.failFinal({
+        ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable', spendRefused: true,
+      });
+      await cleanupAfterSuccess();
+      return 'failed';
+    }
+    if (input.coffeeSpendGate && feature === 'coffee') {
+      const decision: unknown = await input.coffeeSpendGate.decisionForProcessing({
+        identityKey: operation.ownerUserId, operationId,
+      });
+      // Anything but the two proceed answers fails closed.
+      if (decision !== 'reserved' && decision !== 'not_required') {
+        log.error({ event: 'coffee_spend_refused', operationId, feature });
+        // D-222 TX-0 — a spend-required operation that never runs returns its
+        // create's budget admission hold (idempotent; no hold → no-op).
+        if (operation.spendRequired === true) await input.flow.releaseCoffeeBudgetAdmission(operationId);
+        await input.flow.failFinal({
+          ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable', spendRefused: true,
+        });
+        await cleanupAfterSuccess();
+        return 'failed';
+      }
+      spendReserved = decision === 'reserved';
+    }
+    // D-222 TX-0 — the create's budget admission hold (K0) is released once the
+    // decision is reserved, BEFORE any provider-stage claim. A failure throws
+    // here: no stage is written, the delivery is retried.
+    if (spendReserved) await input.flow.releaseCoffeeBudgetAdmission(operationId);
+    // D-222 TX-C — read phase of the permanent provider block of a budget
+    // refusal, joined to the release transaction (ReadingFlow.failSpendBudgetRejected).
+    // No provider stage repository: null (release only). A repository without
+    // the TX-C read phase, or no attempt id: never rejectable (held, no refund).
+    const stageRepo = input.providerStages;
+    const budgetRejectPrepare = (attemptId: string | undefined) => {
+      if (!stageRepo) return null;
+      return (tx: FirestoreTransactionLike) => {
+        if (typeof stageRepo.prepareRejectTerminalWithin !== 'function' || !attemptId) {
+          throw new ProviderStageNotRejectableError('unsupported');
+        }
+        return stageRepo.prepareRejectTerminalWithin(tx, {
+          operationId,
+          ownerUserId: operation.ownerUserId,
+          attemptId,
+          providerErrorCode: 'spend_guard',
+          spendScopes: [`reading-operation:${operationId}:coffee-v3`, `reading-operation:${operationId}`],
+        });
+      };
+    };
+    let claimedAttemptId: string | undefined;
+    // A reserved spend decision pays like a paid credit: the free daily quota
+    // is neither checked nor charged and an unknown outcome is held.
+    const paidOrSpend = paidCredit || spendReserved;
     logWorkerStage(log, 'provider_started', { operationId, feature });
     logWorkerStage(log, 'validation_started', { operationId, feature });
     let data: Record<string, unknown>;
@@ -268,7 +355,7 @@ export async function executeClaimedReading(input: {
     let ritualHold: RitualHold | null = null;
     // Returns a free-reading hold an earlier delivery took but never settled.
     const releaseEarlierRitualHold = async () => {
-      if (paidCredit || !input.ritualQuota?.store) return;
+      if (paidOrSpend || !input.ritualQuota?.store) return;
       await releaseRitualQuotaForOperation(input.ritualQuota.store, operation.ownerUserId, feature, operationId);
     };
     try {
@@ -276,6 +363,7 @@ export async function executeClaimedReading(input: {
         ? await input.providerStages.claimAttempt(operationId, operation.ownerUserId, input.generationTrace)
         : undefined;
       generationTrace = checkpoint?.generationTrace ?? generationTrace;
+      if (checkpoint?.initiate) claimedAttemptId = checkpoint.attemptId;
       if (checkpoint?.state === 'provider_outcome_unknown') {
         log.error({ event: 'provider_outcome_unknown', operationId, feature, attemptId: checkpoint.attemptId, paidCredit });
         // Conservative release policy: ambiguity is terminal for this logical
@@ -283,6 +371,19 @@ export async function executeClaimedReading(input: {
         // the authoritative credit / Gem refund; the free daily hold the
         // first delivery took is returned too (the user received nothing).
         await releaseEarlierRitualHold();
+        if (paidOrSpend) {
+          // E-07 (D-32): a paid credit is HELD, never refunded on ambiguity and
+          // never retried at the provider. The operation stays processing; the
+          // reconcile task / owner recovery consumes it on a stored result or
+          // fences and refunds it once due.
+          await input.flow.failFinal({
+            ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable', creditOutcome: 'unknown',
+          });
+          log.info({ event: 'paid_credit_held', operationId, feature });
+          // The held reading never runs again, so its staged input is not kept.
+          await cleanupAfterSuccess();
+          return 'paid_held';
+        }
         await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' });
         await cleanupAfterSuccess();
         return 'failed';
@@ -292,6 +393,18 @@ export async function executeClaimedReading(input: {
         // finish: settle it the same way, no provider call.
         log.info({ event: 'provider_rejected_terminal_replayed', operationId, feature, errorCode: safeDiagnostic(checkpoint.providerErrorCode) });
         await releaseEarlierRitualHold();
+        if (spendReserved && checkpoint.providerErrorCode === 'spend_guard') {
+          // D-222 TX-C — a reserved decision next to a spend-guard terminal
+          // stage (e.g. written before D-222): released in ONE transaction that
+          // re-verifies the terminal stage of the same attempt (no-op stage
+          // write); never the legacy restore / refund path.
+          await input.flow.failSpendBudgetRejected(
+            { ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' },
+            budgetRejectPrepare(checkpoint.attemptId),
+          );
+          await cleanupAfterSuccess();
+          return 'failed';
+        }
         await input.flow.failFinal({ ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' });
         await cleanupAfterSuccess();
         return 'failed';
@@ -303,10 +416,10 @@ export async function executeClaimedReading(input: {
         // A server-reserved paid credit pays for this reading: the FREE daily
         // ritual quota is neither checked nor charged. Free operations keep
         // the existing policy unchanged.
-        if (paidCredit) {
+        if (paidOrSpend) {
           log.info({ event: 'ritual_quota_skipped_paid_credit', operationId, feature });
         }
-        const ritual = input.ritualQuota && !paidCredit
+        const ritual = input.ritualQuota && !paidOrSpend
           ? await admitRitualQuota({
               config: input.ritualQuota.config,
               store: input.ritualQuota.store,
@@ -334,7 +447,7 @@ export async function executeClaimedReading(input: {
             : ritual.body) as Record<string, unknown>;
         } else if (isCoffeeV3) {
           // Internal entry only; the public AI request shape can never select V3.
-          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () =>
+          const runCoffeeV3 = () =>
             spendReservationScope.run(`reading-operation:${operationId}:coffee-v3`, () => {
               if (!input.ai.coffeeV3) throw new Error('coffee_v3_entry_unavailable');
               return input.ai.coffeeV3({
@@ -344,11 +457,17 @@ export async function executeClaimedReading(input: {
                 intention: operation.coffeeIntention!,
                 parentKey: `reading-operation:${operationId}`,
               });
-            }));
+            });
+          // D-221 TX-C — a decision-paid reading binds the binding budget
+          // reservation to its owner: the spend guard reads the account-deletion
+          // barrier first in the SAME transaction (identity never stored).
+          // Every other reading is unchanged.
+          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () =>
+            spendReserved ? spendOwnerScope.run(operation.ownerUserId, runCoffeeV3) : runCoffeeV3());
         } else {
           // One shared allowance for this reading's observer / writer / repair:
           // wait only for other requests' OPEN reservations, never past it.
-          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () => input.ai.handle(
+          const runHandle = () => input.ai.handle(
           {
             operation: `${operation.readingType}_analysis`,
             payload: providerPayload,
@@ -359,7 +478,13 @@ export async function executeClaimedReading(input: {
             identity: operation.ownerUserId,
             parentKey: `reading-operation:${operationId}`,
           },
-          ));
+          );
+          // D-221 TX-C (auditor P1) — every decision-paid coffee path (V2 /
+          // legacy included) reserves its budget under the owner scope, so the
+          // spend guard reads the account-deletion barrier first. Unchanged
+          // for every reading without a reserved spend decision.
+          data = await spendWaitAllowance.run({ remainingMs: READING_SPEND_WAIT_BUDGET_MS }, () =>
+            spendReserved ? spendOwnerScope.run(operation.ownerUserId, runHandle) : runHandle());
         }
         await input.providerStages?.markCompleted(operationId, operation.ownerUserId, data);
       }
@@ -416,6 +541,37 @@ export async function executeClaimedReading(input: {
           await failRitualQuota(input.ritualQuota.store, operation.ownerUserId, ritualHold);
         }
         log.info({ event: 'spend_guard_rejected', operationId, feature });
+        // D-222 TX-C (replaces the D-221 two-transaction mark + release) — a
+        // decision-paid reading refused by the spend guard: the refused request
+        // never reached the provider (the guard refuses before the request; for
+        // Coffee V3 an earlier stage may have run — its cost stays recorded in
+        // the spend ledger, nothing is deleted, and the reading is never shown
+        // as successful). ONE transaction: operation failed + decision released
+        // (existing reading-flow release) + provider stage rejected_terminal.
+        //  - the stage is no longer THIS in-flight attempt (a concurrent claim
+        //    made it provider_outcome_unknown): nothing written, the outcome is
+        //    unknown → held (failFinal creditOutcome 'unknown'), NEVER refunded;
+        //  - any other failure: nothing written, thrown → retry;
+        //  - account deletion: owner_deleted (outer catch).
+        // Legacy / free readings are unchanged.
+        if (spendReserved) {
+          try {
+            await input.flow.failSpendBudgetRejected(
+              { ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable' },
+              budgetRejectPrepare(claimedAttemptId),
+            );
+          } catch (rejectError) {
+            if (!(rejectError instanceof ProviderStageNotRejectableError)) throw rejectError;
+            log.error({ event: 'spend_guard_reject_not_atomic', operationId, feature, observed: safeDiagnostic(rejectError.observedState) });
+            await input.flow.failFinal({
+              ownerUserId: operation.ownerUserId, operationId, failureCode: 'unavailable', creditOutcome: 'unknown',
+            });
+            await cleanupAfterSuccess();
+            return 'paid_held';
+          }
+          await cleanupAfterSuccess();
+          return 'failed';
+        }
         await input.flow.failFinal({
           ownerUserId: operation.ownerUserId,
           operationId,
@@ -497,6 +653,14 @@ export async function executeClaimedReading(input: {
       }
       await input.providerStages?.markPersisted(operationId);
     } catch (error) {
+      if (error instanceof CoffeeSpendHeldError) {
+        // D-213 — late success of a held spend decision (no fence): the result
+        // is durable (delivery evidence); the operation is not made ready and
+        // the decision is not committed here. No retry, no provider call.
+        log.info({ event: 'coffee_spend_held_late_result', operationId, feature });
+        await cleanupAfterSuccess();
+        return 'paid_held';
+      }
       throw wrapStageError('result_persist_started', feature, error, true);
     }
     logWorkerStage(log, 'result_persist_completed', { operationId, feature });
@@ -550,6 +714,13 @@ export async function executeClaimedReading(input: {
     // WAVE 3.2 — the owner is deleted / being deleted: stop here. The
     // operation itself is (or is about to be) swept, so there is no claim
     // to release, nothing to fail/refund and nothing to complete.
+    // E-07 — the paid operation was refunded and fenced: a late delivery stops
+    // here, with no retry, no refund and no completion.
+    if (findFencedError(error)) {
+      log.info({ event: 'paid_operation_fenced', operationId, feature });
+      return 'failed';
+    }
+    if (error instanceof PaidCreditInconsistent) return 'paid_inconsistent';
     const deleted = findAccountDeletedError(error);
     if (deleted) {
       log.info({
@@ -567,4 +738,13 @@ export async function executeClaimedReading(input: {
     }
     throw wrapStageError('worker', feature, error, true);
   }
+}
+
+function findFencedError(error: unknown): ReadingFencedError | null {
+  let current: unknown = error;
+  for (let i = 0; i < 6 && current != null; i++) {
+    if (current instanceof ReadingFencedError) return current;
+    current = current instanceof Error ? current.cause : null;
+  }
+  return null;
 }

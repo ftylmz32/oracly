@@ -104,6 +104,15 @@ export type ReadingOperationRecord = {
   coffeeInputContract: CoffeeInputContract | null;
   /** LIS1 — immutable photo-set contract; null = legacy / Coffee V2. */
   coffeeCaptureContract: CoffeeCaptureContract | null;
+  /**
+   * D-221 K9 — server-only, immutable payment requirement. `true` only when the
+   * server created the operation through the orchestrator reserve path; absent
+   * on every other (legacy) record. Never read from a client body, never shown
+   * to the client. An operation carrying it is paid ONLY by its spend decision:
+   * it never reaches a provider without one and never falls back to the legacy
+   * free / paid (fortune, gem, reading entitlement) paths.
+   */
+  spendRequired?: true;
 };
 
 export type PublicOperationStatus = {
@@ -187,6 +196,8 @@ export function toStoredDocument(
     coffeeInputContract: record.coffeeInputContract,
     // Written only when set, so every legacy / V2 document stays byte-identical.
     ...(record.coffeeCaptureContract ? { coffeeCaptureContract: record.coffeeCaptureContract } : {}),
+    // D-221 K9 — written only when set: every legacy document stays byte-identical.
+    ...(record.spendRequired === true ? { spendRequired: true } : {}),
     ...(retentionMs == null ? {} : { expiresAt: Timestamp.fromMillis(record.updatedAtMs + retentionMs) }),
   };
 }
@@ -216,6 +227,10 @@ export function parseStoredRecord(
     : isCoffeeCaptureContract(data.coffeeCaptureContract) ? data.coffeeCaptureContract : null;
   if (data.coffeeCaptureContract != null && !coffeeCaptureContract) return null;
   if (data.readingType !== 'coffee' && coffeeCaptureContract != null) return null;
+  // D-221 K9 — fail closed: only the exact value `true` on a Coffee record is
+  // valid; any other present value makes the whole record unreadable.
+  const hasSpendRequired = Object.prototype.hasOwnProperty.call(data, 'spendRequired');
+  if (hasSpendRequired && (data.spendRequired !== true || data.readingType !== 'coffee')) return null;
   const language = data.language == null
     ? LEGACY_READING_LANGUAGE
     : isReadingLanguage(data.language) ? data.language : null;
@@ -254,6 +269,7 @@ export function parseStoredRecord(
     coffeeIntention,
     coffeeInputContract,
     coffeeCaptureContract,
+    ...(hasSpendRequired ? { spendRequired: true as const } : {}),
   };
 }
 
@@ -281,6 +297,37 @@ export function toPublicStatus(
       ? { failureCode: record.failureCode }
       : {}),
   };
+}
+
+/**
+ * D-211 — record-level Coffee kind proof. Derived ONLY from a parsed, trusted
+ * server operation record: the caller passes the authenticated uid and the
+ * operationId it resolved, never any client-declared type. Returns a frozen
+ * proof only when the record is owned by that uid, carries that exact
+ * operationId, is a Coffee reading AND carries the explicit, immutable
+ * three-view V3 capture contract. Retired four_view_v3, legacy / V2 (null),
+ * missing or unknown contracts and every other readingType yield null. The
+ * capture-contract field name stays inside this file (LIS boundary).
+ */
+export type CoffeeReadingKindProof = Readonly<{
+  kind: 'coffee';
+  contract: typeof COFFEE_V3_CAPTURE_CONTRACT;
+}>;
+
+export function coffeeReadingKindProof(
+  record: ReadingOperationRecord,
+  ownerUserId: string,
+  operationId: string,
+): CoffeeReadingKindProof | null {
+  if (record == null || typeof record !== 'object') return null;
+  if (record.schemaVersion !== SCHEMA_VERSION) return null;
+  if (typeof ownerUserId !== 'string' || ownerUserId.length < 4) return null;
+  if (!isOperationId(operationId)) return null;
+  if (record.ownerUserId !== ownerUserId) return null;
+  if (record.operationId !== operationId) return null;
+  if (record.readingType !== 'coffee') return null;
+  if (record.coffeeCaptureContract !== COFFEE_V3_CAPTURE_CONTRACT) return null;
+  return Object.freeze({ kind: 'coffee', contract: COFFEE_V3_CAPTURE_CONTRACT });
 }
 
 function isStatus(value: unknown): value is ReadingOperationStatus {

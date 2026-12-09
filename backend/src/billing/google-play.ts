@@ -4,6 +4,7 @@ import { GoogleAuth, type JWTInput } from 'google-auth-library';
 import { isKnownProduct, isProductAllowedForPlatform, productKind } from './catalog.js';
 import { acknowledgePlayPurchase } from './google-play-acknowledge.js';
 import { readPlayAccountTag } from './play-account-tag.js';
+import { withTimeout } from './with-timeout.js';
 import {
   billingResult,
   type BillingVerifyRequest,
@@ -30,12 +31,23 @@ export type GooglePlayConfig = {
   fetchImpl?: typeof fetch;
   /** Test seam: override access-token acquisition. */
   getAccessToken?: () => Promise<string>;
+  /** G10C test seam: upper bound of one verify HTTP call (default 20 s). */
+  requestTimeoutMs?: number;
+  /** G10C test seam: upper bound of one access-token call (default 10 s). */
+  tokenTimeoutMs?: number;
 };
+
+/** G10C — one Play verify HTTP call (headers + body). Same order as the ack call. */
+export const PLAY_VERIFY_REQUEST_TIMEOUT_MS = 20 * 1000;
+/** G10C — one access-token acquisition, applied at the call site only. */
+export const PLAY_TOKEN_TIMEOUT_MS = 10 * 1000;
 
 export function createGooglePlayVerifier(
   config: GooglePlayConfig,
 ): StoreVerifier {
   const fetchImpl = config.fetchImpl ?? fetch;
+  const requestTimeoutMs = config.requestTimeoutMs ?? PLAY_VERIFY_REQUEST_TIMEOUT_MS;
+  const tokenTimeoutMs = config.tokenTimeoutMs ?? PLAY_TOKEN_TIMEOUT_MS;
   let auth: GoogleAuth | null = null;
 
   const getToken =
@@ -82,13 +94,16 @@ export function createGooglePlayVerifier(
       }
       const kind = productKind(request.productId)!;
       try {
-        const accessToken = await getToken();
+        // G10C — bounded at the call site; token selection above is unchanged.
+        // A timeout throws → provider_unavailable (retry, never written).
+        const accessToken = await withTimeout(getToken(), tokenTimeoutMs);
         if (kind === 'subscription') {
           return await verifySubscription(
             fetchImpl,
             config.packageName,
             accessToken,
             request,
+            requestTimeoutMs,
           );
         }
         return await verifyProduct(
@@ -96,6 +111,7 @@ export function createGooglePlayVerifier(
           config.packageName,
           accessToken,
           request,
+          requestTimeoutMs,
         );
       } catch {
         return billingResult('error', 'provider_unavailable');
@@ -106,7 +122,7 @@ export function createGooglePlayVerifier(
       const kind = productKind(request.productId);
       if (!kind) return { ok: false, permanent: true, already: false };
       try {
-        const accessToken = await getToken();
+        const accessToken = await withTimeout(getToken(), tokenTimeoutMs);
         return acknowledgePlayPurchase(
           fetchImpl,
           config.packageName,
@@ -126,15 +142,17 @@ async function verifySubscription(
   packageName: string,
   accessToken: string,
   request: BillingVerifyRequest,
+  timeoutMs: number,
 ): Promise<BillingVerifyResult> {
   const url =
     `${PLAY_BASE}/${encodeURIComponent(packageName)}` +
     `/purchases/subscriptionsv2/tokens/${encodeURIComponent(request.purchaseToken)}`;
   const res = await fetchImpl(url, {
     headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 404 || res.status === 410) {
-    return billingResult('inactive', 'not_found');
+    return notFoundResult(res);
   }
   if (!res.ok) {
     return billingResult('error', `play_http_${res.status}`);
@@ -229,6 +247,7 @@ async function verifyProduct(
   packageName: string,
   accessToken: string,
   request: BillingVerifyRequest,
+  timeoutMs: number,
 ): Promise<BillingVerifyResult> {
   const url =
     `${PLAY_BASE}/${encodeURIComponent(packageName)}` +
@@ -236,9 +255,10 @@ async function verifyProduct(
     `/tokens/${encodeURIComponent(request.purchaseToken)}`;
   const res = await fetchImpl(url, {
     headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 404 || res.status === 410) {
-    return billingResult('inactive', 'not_found');
+    return notFoundResult(res);
   }
   if (!res.ok) {
     return billingResult('error', `play_http_${res.status}`);
@@ -258,6 +278,76 @@ async function verifyProduct(
   return stampAck(billingResult('active', 'product_purchased'), body.acknowledgementState, body);
 }
 
+/**
+ * D-209 (ACK R1) — Play `404` / `410` classification. A purchase URL names the
+ * package AND the token, so a single `404` can come from our own target
+ * configuration (wrong / other package name, wrong Play application) as well
+ * as from the token: it is never a definitive purchase answer.
+ *  - error body reason `applicationNotFound` (Google API error envelope
+ *    `error.errors[].reason` or `error.details[].reason`) → our configuration
+ *    (`error` / PLAY_APPLICATION_NOT_FOUND_REASON; classifyReverify `config`);
+ *  - `410 Gone` → the package resolved and Play reports the purchase as gone:
+ *    definitive (`inactive` / `not_found`, unchanged contract);
+ *  - any other `404` (any body, no body, unparsable body) →
+ *    `error` / PLAY_NOT_FOUND_UNCONFIRMED_REASON: retried with the existing
+ *    backoff and, at the end of the existing budget, stalled (recoverable) —
+ *    never closed, never written onto an entitlement (fail-closed).
+ * The body is only read for its reason strings; nothing is logged or kept.
+ */
+export const PLAY_APPLICATION_NOT_FOUND_REASON = 'play_application_not_found';
+export const PLAY_NOT_FOUND_UNCONFIRMED_REASON = 'play_not_found_unconfirmed';
+
+/**
+ * D-209 (ACK R1) — shared, pure classification of a Play `404` / `410`
+ * answer (premium verifier, fortune pack store, reading consumable read):
+ *  - `config`: the error body names `applicationNotFound` (our package /
+ *    application) — whatever the status;
+ *  - `definitive`: `410 Gone` — the purchase is gone;
+ *  - `unconfirmed`: every other `404` (and any other status passed in) —
+ *    never a definitive purchase answer (fail-closed).
+ */
+export type PlayNotFoundClass = 'config' | 'definitive' | 'unconfirmed';
+
+export function classifyPlayNotFound(status: number, reasons: readonly string[]): PlayNotFoundClass {
+  if (reasons.includes('applicationNotFound')) return 'config';
+  if (status === 410) return 'definitive';
+  return 'unconfirmed';
+}
+
+/** Reads the error body (reasons only) and classifies a Play 404 / 410. */
+export async function classifyPlayNotFoundResponse(res: Response): Promise<PlayNotFoundClass> {
+  return classifyPlayNotFound(res.status, await playErrorReasons(res));
+}
+
+async function notFoundResult(res: Response): Promise<BillingVerifyResult> {
+  const kind = await classifyPlayNotFoundResponse(res);
+  if (kind === 'config') return billingResult('error', PLAY_APPLICATION_NOT_FOUND_REASON);
+  if (kind === 'definitive') return billingResult('inactive', 'not_found');
+  return billingResult('error', PLAY_NOT_FOUND_UNCONFIRMED_REASON);
+}
+
+/** Reason strings of a Google API error body; [] when absent or unreadable. */
+export async function playErrorReasons(res: Response): Promise<string[]> {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return [];
+  }
+  const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+  if (!error || typeof error !== 'object') return [];
+  const out: string[] = [];
+  for (const key of ['errors', 'details'] as const) {
+    const list = (error as Record<string, unknown>)[key];
+    if (!Array.isArray(list)) continue;
+    for (const item of list.slice(0, 16)) {
+      const reason = item && typeof item === 'object' ? (item as { reason?: unknown }).reason : undefined;
+      if (typeof reason === 'string') out.push(reason);
+    }
+  }
+  return out;
+}
+
 function stampAck(
   result: BillingVerifyResult,
   raw: unknown,
@@ -266,7 +356,15 @@ function stampAck(
   const pending = ackPending(raw);
   const tag = body ? readPlayAccountTag(body) : null;
   const stamped = pending == null ? result : { ...result, acknowledgementPending: pending };
-  return tag ? { ...stamped, playAccountTag: tag } : stamped;
+  const tagged = tag ? { ...stamped, playAccountTag: tag } : stamped;
+  // G10A — internal only: purchase time from the body already read
+  // (one-time product `purchaseTimeMillis`, subscriptions v2 `startTime`).
+  // Bounds the Play acknowledge budget; never sent on the verify wire.
+  const purchaseTimeMs = body ? parseExpiry(body.purchaseTimeMillis ?? body.startTime) : null;
+  if (purchaseTimeMs == null || purchaseTimeMs <= 0) return tagged;
+  const timed: BillingVerifyResult & { purchaseTimeMs?: number } = { ...tagged };
+  timed.purchaseTimeMs = purchaseTimeMs;
+  return timed;
 }
 
 function ackPending(raw: unknown): boolean | null {

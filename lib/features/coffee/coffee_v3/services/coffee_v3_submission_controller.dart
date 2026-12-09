@@ -13,6 +13,7 @@ import 'dart:io';
 
 import '../../../ai/production/transport/image_normalizer.dart';
 import '../../../reading_operation/models/reading_operation_status.dart';
+import '../../../reading_operation/services/reading_create_rejection.dart';
 import '../../../reading_operation/services/reading_live_flow.dart';
 import '../../../reading_operation/services/reading_staged_image_gateway.dart';
 import '../../coffee_v2/models/coffee_v2_intention.dart';
@@ -66,11 +67,16 @@ enum CoffeeV3SubmissionOutcome {
   retryableFailure,
 
   /// The backend refused to create a `three_view_v3` operation (400 — e.g.
-  /// its V3 creation flag is off). No operation bound, draft intact.
+  /// its V3 creation flag is off; K10 `spend_guard`, `coffee_v3_required`,
+  /// `use_standard_create`, `forbidden`). No operation bound, draft intact.
   createRejected,
 
   /// Commerce is on and this account has no coffee credit. Draft intact.
   entitlementRequired,
+
+  /// Third-party AI consent is off: the create or stage was never sent.
+  /// Draft / bound operation intact; only a new user tap continues.
+  aiConsentRequired,
 
   /// Client creation gate closed (rollout flag off or non-Turkish UI).
   creationDisabled,
@@ -252,12 +258,28 @@ class CoffeeV3SubmissionController {
     );
     final snapshot = begun.snapshot;
     if (snapshot == null) {
-      if (begun.backendCode == 'reading_entitlement_required') {
-        return CoffeeV3SubmissionOutcome.entitlementRequired;
-      }
-      return begun.httpStatus == 400
-          ? CoffeeV3SubmissionOutcome.createRejected
-          : CoffeeV3SubmissionOutcome.retryableFailure;
+      return switch (classifyReadingCreateRejection(
+        httpStatus: begun.httpStatus,
+        backendCode: begun.backendCode,
+      )) {
+        ReadingCreateRejection.creditRequired =>
+          CoffeeV3SubmissionOutcome.entitlementRequired,
+        ReadingCreateRejection.unavailable =>
+          CoffeeV3SubmissionOutcome.createRejected,
+        ReadingCreateRejection.retryable =>
+          CoffeeV3SubmissionOutcome.retryableFailure,
+        ReadingCreateRejection.aiConsentRequired =>
+          CoffeeV3SubmissionOutcome.aiConsentRequired,
+      };
+    }
+    if (readingCreatedWithoutCredit(snapshot)) {
+      // K10: settled without spending; nothing is bound or staged. The
+      // next tap is a fresh request instead of replaying this failure.
+      await _commitRecord(
+        _record.copyWith(sourceRequestId: null),
+        requireDurableOwner: true,
+      );
+      return CoffeeV3SubmissionOutcome.entitlementRequired;
     }
     // Exactly one operation for this three-photo submission; every stage
     // call and every later retry targets this SAME operationId.
@@ -287,13 +309,18 @@ class CoffeeV3SubmissionController {
       // Sequential by construction: this slot's bytes are loaded, staged
       // and dropped before the next slot's bytes are ever read.
       final bytes = await byteLoader.loadBytes(asset.path);
-      final ok = await staging.stage(
+      final staged = await staging.stageOutcome(
         operationId: operationId,
         bytes: bytes,
         mimeType: asset.mimeType,
         slot: slot.wireValue,
       );
-      if (!ok) return CoffeeV3SubmissionOutcome.retryableFailure;
+      if (staged == ReadingStageOutcome.aiConsentRequired) {
+        return CoffeeV3SubmissionOutcome.aiConsentRequired;
+      }
+      if (staged != ReadingStageOutcome.staged) {
+        return CoffeeV3SubmissionOutcome.retryableFailure;
+      }
       await _commitRecord(
         _record.copyWith(
           slots: {

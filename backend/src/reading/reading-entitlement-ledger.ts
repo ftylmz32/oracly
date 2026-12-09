@@ -94,6 +94,9 @@ export class ReadingEntitlementLedger {
     operationId: string;
     atMs: number;
   }): Promise<{ ok: true; holdId: string } | { ok: false; reason: 'none' | 'closed' }> {
+    // D-211 RC-1: the `spend-decision:` source namespace is the orchestrator's
+    // own hold-id space; a create can never claim it (no read, no write).
+    if (isSpendDecisionSource(input.sourceRequestId)) return { ok: false, reason: 'closed' };
     const holdId = readingDocId(`${input.ownerUserId}\0${input.sourceRequestId}`);
     return this.store.runTransaction(async (tx) => {
       const holdRef = this.store.collection(HOLDS).doc(holdId);
@@ -102,6 +105,8 @@ export class ReadingEntitlementLedger {
       const lotsRef = this.store.collection(ENTITLEMENT_LOTS).doc(readingDocId(input.ownerUserId));
       const hold = await tx.get(holdRef);
       const current = hold.data();
+      // D-211 RC-1: an orchestrator-owned hold is never reused here (no write).
+      if (hold.exists && isOrchestratorHold(current)) return { ok: false as const, reason: 'closed' as const };
       const open = readOpen((await tx.get(openRef)).data());
       const item = {
         sourceRequestId: input.sourceRequestId,
@@ -184,14 +189,20 @@ export class ReadingEntitlementLedger {
       const hold = await tx.get(holdRef);
       const data = hold.data();
       if (!hold.exists || !data || data.state !== 'held') return;
+      // D-211 RC-2: an orchestrator-owned hold is bound only by its decision.
+      if (isOrchestratorHold(data)) return;
+      // R5 (D-209): every read before the first write (Firestore transaction
+      // rule). Same read set, same writes in the same order as before.
+      const openRef = typeof data.ownerUserId === 'string' && typeof data.sourceRequestId === 'string'
+        ? this.store.collection(OPEN).doc(readingDocId(data.ownerUserId))
+        : null;
+      const open = openRef ? readOpen((await tx.get(openRef)).data()) : null;
       tx.set(holdRef, { ...data, operationId });
       tx.set(this.store.collection(BY_OPERATION).doc(operationId), {
         holdId,
         ownerUserId: data.ownerUserId,
       });
-      if (typeof data.ownerUserId === 'string' && typeof data.sourceRequestId === 'string') {
-        const openRef = this.store.collection(OPEN).doc(readingDocId(data.ownerUserId));
-        const open = readOpen((await tx.get(openRef)).data());
+      if (openRef && open) {
         tx.set(openRef, {
           items: open.filter((item) => item.sourceRequestId !== data.sourceRequestId),
         });
@@ -230,28 +241,32 @@ export class ReadingEntitlementLedger {
       const hold = await tx.get(holdRef);
       const data = hold.data();
       if (!hold.exists || !data || data.ownerUserId !== ownerUserId) return false;
+      // D-211 RC-3: an orchestrator-owned hold is returned only by its own
+      // decision release (never a second, independent refund here).
+      if (isOrchestratorHold(data)) return false;
       if (data.state === 'restored' || data.state === 'forfeited') return false;
       if (data.state !== 'held' || (data.feature !== 'coffee' && data.feature !== 'palm')) return false;
       const balanceRef = this.store.collection(BALANCES).doc(readingDocId(ownerUserId));
       const lotsRef = this.store.collection(ENTITLEMENT_LOTS).doc(readingDocId(ownerUserId));
+      const openRef = this.store.collection(OPEN).doc(readingDocId(ownerUserId));
       const lots = readLots((await tx.get(lotsRef)).data());
       const purchaseId = typeof data.purchaseId === 'string' ? data.purchaseId : '';
       const returned = purchaseId ? giveLot(lots, purchaseId) : { lots, refunded: false };
-      if (returned.refunded) {
+      // R5 (D-209): every read before the first write (Firestore transaction
+      // rule). Same read set (balance only when the unit is returned), same
+      // writes in the same order and with the same content as before.
+      const balance = returned.refunded ? null : readBalance((await tx.get(balanceRef)).data());
+      const open = readOpen((await tx.get(openRef)).data());
+      if (returned.refunded || !balance) {
         tx.set(holdRef, { ...data, state: 'forfeited' });
-        const openRef = this.store.collection(OPEN).doc(readingDocId(ownerUserId));
-        const open = readOpen((await tx.get(openRef)).data());
         tx.set(openRef, {
           items: open.filter((item) => item.sourceRequestId !== data.sourceRequestId),
         });
         return false;
       }
       tx.set(lotsRef, { items: returned.lots });
-      const balance = readBalance((await tx.get(balanceRef)).data());
       tx.set(balanceRef, add(balance, data.feature, 1));
       tx.set(holdRef, { ...data, state: 'restored' });
-      const openRef = this.store.collection(OPEN).doc(readingDocId(ownerUserId));
-      const open = readOpen((await tx.get(openRef)).data());
       tx.set(openRef, {
         items: open.filter((item) => item.sourceRequestId !== data.sourceRequestId),
       });
@@ -288,6 +303,20 @@ export class ReadingEntitlementLedger {
       atMs: event.atMs,
     });
   }
+}
+
+/** D-211 — reserved orchestrator source namespace (`spend-decision:…`). */
+function isSpendDecisionSource(sourceRequestId: unknown): boolean {
+  return typeof sourceRequestId === 'string' && sourceRequestId.startsWith('spend-decision:');
+}
+
+/**
+ * D-211 — a hold written by the spend orchestrator (`reading_commerce`
+ * adapter) carries `spendDecisionId`. Legacy holds never carry it, so their
+ * consume / bind / restore behaviour is unchanged.
+ */
+function isOrchestratorHold(data: Record<string, unknown> | undefined): boolean {
+  return data != null && data.spendDecisionId != null;
 }
 
 function add(balance: BalanceDoc, feature: ReadingCommerceFeature, delta: number): BalanceDoc {
@@ -341,3 +370,23 @@ function readOpen(data: Record<string, unknown> | undefined): OpenItem[] {
 function upsertOpen(items: OpenItem[], next: OpenItem): OpenItem[] {
   return [...items.filter((item) => item.sourceRequestId !== next.sourceRequestId), next];
 }
+
+// ---------------------------------------------------------------- D-208 model exports
+// Read-only exports of this ledger's document model for the spend-orchestrator
+// `reading_commerce` adapter. No behaviour of the class above changes.
+
+export const READING_ENTITLEMENT_COLLECTIONS = Object.freeze({
+  balances: BALANCES,
+  holds: HOLDS,
+  byOperation: BY_OPERATION,
+  open: OPEN,
+  events: EVENTS,
+  lots: ENTITLEMENT_LOTS,
+} as const);
+
+export type ReadingEntitlementBalance = BalanceDoc;
+
+export {
+  add as addReadingEntitlementBalance,
+  readBalance as readReadingEntitlementBalance,
+};

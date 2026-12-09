@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ValidatedRequest } from '../src/ai/validate-request.js';
 import { admitDeepTarot } from '../src/reading/tarot-premium-gate.js';
 import type { SoulmateEntitlementGuard } from '../src/reading/soulmate-entitlement-guard.js';
-import { testConfig } from './helpers.js';
+import { testConfig } from './helpers-core.js';
 
 const DEEP = {
   operation: 'tarot_reading',

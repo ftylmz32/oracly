@@ -22,6 +22,12 @@ abstract final class AiProxyReadiness {
   static const _sessionWait = Duration(seconds: 8);
   static const _tokenRetryDelay = Duration(milliseconds: 350);
 
+  /// D-224 — bound for the whole auth + App Check preflight. Firebase calls
+  /// have no own deadline; a stall must end in a retryable typed failure
+  /// (fail-closed, no request sent), never an endless spinner. Tests only
+  /// shorten it.
+  static Duration preflightLimit = const Duration(seconds: 25);
+
   /// Returns a typed failure when proxy prerequisites are not satisfiable.
   static Future<AiFailure?> ensure({
     required AiRuntimeConfig config,

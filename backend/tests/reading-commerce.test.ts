@@ -3,8 +3,9 @@
  * A closed live verifier is not a store-payment pass.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { identityKeyFromSubject } from '../src/auth/identity.js';
+import { androidAccountTag } from '../src/billing/fortune-account-tag.js';
 import { loadConfig } from '../src/config.js';
 import { GemLedger } from '../src/reading/gem-ledger.js';
 import { provisionalGemCostPolicy } from '../src/reading/gem-cost-policy.js';
@@ -12,6 +13,7 @@ import { GEM_DAILY_REWARD } from '../src/reading/gem-wallet-policy.js';
 import { MemoryDocumentStore } from '../src/reading/memory-document-store.js';
 import { FirestoreReadingOperationRepository } from '../src/reading/operation-repository.js';
 import { ReadingOperationService } from '../src/reading/operation-service.js';
+import { FirestoreReadingCreditLedger } from '../src/reading/reading-credit-ledger.js';
 import { ReadingFlow } from '../src/reading/reading-flow.js';
 import { createClosedConsumableVerifier } from '../src/reading/reading-commerce-verify.js';
 import type { ConsumableVerifier } from '../src/reading/reading-commerce-verify.js';
@@ -38,11 +40,35 @@ const SECRET = 'unit-test-jwt-secret';
 const NOW = Date.parse('2026-10-20T12:00:00.000Z');
 const INTENTION = 'Bir karar vermem gerekiyor, önümde birkaç seçenek var.';
 
+/**
+ * D-210 — the Android account tag Play reports for a purchase. The fake store
+ * tags each Android purchase with this uid (default: the test's caller,
+ * user-a); a test sets it to model a purchase made by another account.
+ */
+let playBuyer = 'user-a';
+/** D-211 — the harness store; an iOS purchase carries the buyer's server Apple UUID. */
+let appleTokenStore: MemoryDocumentStore | null = null;
+
+function playTag(platform: 'android' | 'ios') {
+  return platform === 'android' ? { externalAccountId: androidAccountTag(playBuyer) } : {};
+}
+
+async function appleTag(platform: 'android' | 'ios') {
+  if (platform !== 'ios' || !appleTokenStore) return {};
+  const tokens = new FirestoreReadingCreditLedger(appleTokenStore, new FixedClock(NOW));
+  return { appAccountToken: await tokens.ensureAppleAccountToken(identityKeyFromSubject(playBuyer)) };
+}
+
 const admitting: ConsumableVerifier = {
   admitted: true,
   async verify(request) {
     if (!request.purchaseToken.startsWith('valid-')) return { ok: false, reason: 'unverified' };
-    return { ok: true, transactionId: `tx-${request.purchaseToken}` };
+    return {
+      ok: true,
+      transactionId: `tx-${request.purchaseToken}`,
+      ...playTag(request.platform),
+      ...(await appleTag(request.platform)),
+    };
   },
 };
 
@@ -58,8 +84,19 @@ function commerceConfig(extra: Record<string, string> = {}) {
   });
 }
 
+/** Every app built by harness(); all closed after each test, even if one close throws. */
+const openApps: Array<{ close: () => Promise<unknown> }> = [];
+
+afterEach(async () => {
+  playBuyer = 'user-a';
+  appleTokenStore = null;
+  const apps = openApps.splice(0, openApps.length);
+  await Promise.allSettled(apps.map((app) => Promise.resolve().then(() => app.close())));
+});
+
 async function harness(verifier: ConsumableVerifier = createClosedConsumableVerifier(), config = commerceConfig()) {
   const store = new MemoryDocumentStore();
+  appleTokenStore = store;
   const clock = new FixedClock(NOW);
   const repository = new FirestoreReadingOperationRepository(store);
   const operations = new ReadingOperationService(
@@ -82,6 +119,7 @@ async function harness(verifier: ConsumableVerifier = createClosedConsumableVeri
     readingFlow: flow,
     readingCommerceVerifier: verifier,
   });
+  openApps.push(app);
   const headers = (sub = 'user-a') => ({
     ...authHeader(signHs256(SECRET, { sub })),
     ...appCheckHeader('good-token'),
@@ -188,6 +226,9 @@ describe('entitled creates are immediate and old rights stay', () => {
     });
     expect(replay.json().data.idempotent).toBe(true);
     expect(replay.json().data.balance.palm).toBe(1);
+    // D-210 — user-b arrives with its own correct tag: the ledger still
+    // refuses the purchase already bound to user-a.
+    playBuyer = 'user-b';
     const other = await app.inject({
       method: 'POST',
       url: '/v1/reading-entitlements/verify',
@@ -195,6 +236,16 @@ describe('entitled creates are immediate and old rights stay', () => {
       payload: { platform: 'android', productId: 'app.oracly.reading.palm', purchaseToken: 'valid-palm-1' },
     });
     expect(other.json().data.reason).toBe('purchase_bound_to_other_account');
+    // D-210 — the same token carrying user-a's tag, sent by user-b.
+    playBuyer = 'user-a';
+    const mismatched = await app.inject({
+      method: 'POST',
+      url: '/v1/reading-entitlements/verify',
+      headers: headers('user-b'),
+      payload: { platform: 'android', productId: 'app.oracly.reading.palm', purchaseToken: 'valid-palm-1' },
+    });
+    expect(mismatched.json().data).toEqual({ granted: false, reason: 'account_mismatch' });
+    expect((await entitlements.balance(identityKeyFromSubject('user-b'))).palm).toBe(0);
     const opened = await app.inject({
       method: 'POST',
       url: '/v1/reading-operations',
@@ -312,6 +363,7 @@ describe('entitled creates are immediate and old rights stay', () => {
 
 describe('billing-only Play QA', () => {
   const qaEnv = {
+    APP_ENV: 'production',
     OPENAI_API_KEY: '',
     OPENAI_VISION: 'false',
     ORACLY_READING_BILLING_QA: 'true',
@@ -323,10 +375,10 @@ describe('billing-only Play QA', () => {
     androidAdmitted: true,
     async verify(request) {
       if (request.purchaseToken.startsWith('paid-')) {
-        return { ok: true, transactionId: 'GPA.paid', licenseTest: false };
+        return { ok: true, transactionId: 'GPA.paid', licenseTest: false, ...playTag(request.platform) };
       }
       if (request.purchaseToken.startsWith('test-')) {
-        return { ok: true, transactionId: 'GPA.test', licenseTest: true };
+        return { ok: true, transactionId: 'GPA.test', licenseTest: true, ...playTag(request.platform) };
       }
       return { ok: false, reason: 'unverified' };
     },

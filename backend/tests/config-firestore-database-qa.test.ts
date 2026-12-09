@@ -39,7 +39,7 @@ function qaEnv(
   extra: Record<string, string> = {},
   service = PLAY_QA_SERVICE,
 ): NodeJS.ProcessEnv {
-  const env: Record<string, string> = { ...baseEnv, K_SERVICE: service, ...extra };
+  const env: Record<string, string> = { ...baseEnv, APP_ENV: 'production', K_SERVICE: service, ...extra };
   if (databaseId !== undefined) env.FIRESTORE_DATABASE_ID = databaseId;
   return env as NodeJS.ProcessEnv;
 }

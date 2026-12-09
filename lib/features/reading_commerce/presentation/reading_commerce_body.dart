@@ -12,10 +12,14 @@ class ReadingCommerceBody extends StatelessWidget {
     super.key,
     required this.view,
     this.onBuy,
+    this.actions,
   });
 
   final ReadingCommerceView view;
   final void Function(String productId)? onBuy;
+
+  /// D-207: shown under the status line (check again / let go).
+  final Widget? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +64,7 @@ class ReadingCommerceBody extends StatelessWidget {
             ),
           ),
         ],
+        if (actions != null) ...[SizedBox(height: AppSpacing.s8), actions!],
         SizedBox(height: AppSpacing.s24),
         if (view.showCoffee)
           _Offer(

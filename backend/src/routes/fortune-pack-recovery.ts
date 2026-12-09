@@ -10,7 +10,9 @@ import { requireAuth } from '../middleware/auth.js';
 import type { ReadingOperationRepository } from '../reading/operation-repository.js';
 import type { ReadingResultRepository } from '../reading/reading-result-repository.js';
 import type { ProviderStageRepository } from '../reading/provider-stage-repository.js';
-import { classifyHeldRecovery, type HeldRecoveryEvidence } from '../reading/held-credit-recovery.js';
+import type { HeldRecoveryEvidence } from '../reading/held-credit-recovery.js';
+import type { OwnerReconcileSweep } from '../billing/fortune-reconcile-sweep.js';
+import type { ReconcileOutcome } from '../reading/reading-credit-ledger.js';
 import type { FirestoreReadingCreditLedger } from '../reading/reading-credit-ledger.js';
 
 const OPERATION_ID = /^[a-f0-9]{32}$/;
@@ -33,6 +35,7 @@ export async function registerFortunePackRecoveryRoute(
     operations?: ReadingOperationRepository;
     results?: ReadingResultRepository;
     stages?: ProviderStageRepository;
+    reconcile?: OwnerReconcileSweep | null;
   } = {},
 ): Promise<void> {
   const authHook = config.authRequired ? requireAuth(createAuthenticationService(config)) : null;
@@ -49,20 +52,30 @@ export async function registerFortunePackRecoveryRoute(
       if (!operationId || !options.ledger) {
         return reply.code(200).send(successEnvelope(body('unavailable')));
       }
+      if (!options.reconcile) return reply.code(200).send(successEnvelope(body('unavailable')));
+      // E-07 F4 — the recovery budget is checked before any read.
+      if (!(await options.reconcile.admitRecover(identityKey))) {
+        return reply.code(200).send(successEnvelope(body('unavailable')));
+      }
       const evidence = await loadEvidence(identityKey, operationId, options);
       if (evidence === 'foreign') return reply.code(200).send(successEnvelope(body('not_found')));
       try {
-        const settled = await options.ledger.settleHeldFromEvidence({
-          ownerUserId: identityKey,
-          operationId,
-          decision: classifyHeldRecovery(evidence),
-        });
-        return reply.code(200).send(successEnvelope(body(settled.disposition)));
+        // E-07 (D-32) — one transaction from stored records: a matching result
+        // is consumed and delivered; without one, once due, the operation is
+        // fenced and refunded. Below the threshold nothing is written.
+        const settled = await options.reconcile.reconcile(identityKey, operationId);
+        return reply.code(200).send(successEnvelope(body(recoveryDisposition(settled.disposition))));
       } catch {
         return reply.code(200).send(successEnvelope(body('not_found')));
       }
     },
   );
+}
+
+function recoveryDisposition(disposition: ReconcileOutcome['disposition']): keyof typeof MESSAGES {
+  if (disposition === 'consumed' || disposition === 'refunded' || disposition === 'revoked') return disposition;
+  if (disposition === 'not_due' || disposition === 'still_unknown') return 'still_unknown';
+  return 'not_found';
 }
 
 function body(disposition: keyof typeof MESSAGES) {

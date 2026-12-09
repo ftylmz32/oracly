@@ -16,13 +16,30 @@ const PLAY_BASE =
  */
 export const PLAY_ACK_DEADLINE_MS = 3 * 24 * 60 * 60 * 1000;
 
+/** Upper bound of one acknowledge HTTP call. The outbox lease is longer. */
+export const PLAY_ACK_REQUEST_TIMEOUT_MS = 20 * 1000;
+
+/**
+ * Why an acknowledge did not succeed. Internal only.
+ * auth: 401/403 — our credentials or permissions, never the purchase itself.
+ * rate_limited / server: 408, 429, 5xx — retry.
+ * uncertain: network error or timeout — the request may have reached Play.
+ * rejected: any other 4xx — Play refused this request; reverify decides.
+ */
+export type PlayAckFailure = 'auth' | 'rate_limited' | 'server' | 'uncertain' | 'rejected';
+
+export type PlayAcknowledgeOutcome = PlayAcknowledgeResult & {
+  failure?: PlayAckFailure;
+  httpStatus?: number;
+};
+
 export async function acknowledgePlayPurchase(
   fetchImpl: typeof fetch,
   packageName: string,
   accessToken: string,
   request: BillingVerifyRequest,
   kind: ProductKind,
-): Promise<PlayAcknowledgeResult> {
+): Promise<PlayAcknowledgeOutcome> {
   const product = encodeURIComponent(request.productId);
   const token = encodeURIComponent(request.purchaseToken);
   const pkg = encodeURIComponent(packageName);
@@ -38,9 +55,10 @@ export async function acknowledgePlayPurchase(
         'content-type': 'application/json',
       },
       body: '{}',
+      signal: AbortSignal.timeout(PLAY_ACK_REQUEST_TIMEOUT_MS),
     });
   } catch {
-    return { ok: false, permanent: false, already: false };
+    return { ok: false, permanent: false, already: false, failure: 'uncertain' };
   }
   if (res.status === 204 || res.status === 200) {
     return { ok: true, permanent: false, already: false };
@@ -48,6 +66,17 @@ export async function acknowledgePlayPurchase(
   const text = await res.text().catch(() => '');
   const already = /already.?ack/i.test(text);
   if (already) return { ok: true, permanent: false, already: true };
-  const permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
-  return { ok: false, permanent, already: false };
+  return { ok: false, already: false, ...classifyAckHttp(res.status), httpStatus: res.status };
+}
+
+/**
+ * 401/403 is a credential or permission problem on our side: never permanent.
+ * 408/429/5xx retry. Other 4xx stay `permanent` (Play refused the request),
+ * but the outbox only stops automatic retries; it never drops the job.
+ */
+export function classifyAckHttp(status: number): { permanent: boolean; failure: PlayAckFailure } {
+  if (status === 401 || status === 403) return { permanent: false, failure: 'auth' };
+  if (status === 408 || status === 429) return { permanent: false, failure: 'rate_limited' };
+  if (status >= 400 && status < 500) return { permanent: true, failure: 'rejected' };
+  return { permanent: false, failure: 'server' };
 }

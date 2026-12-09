@@ -30,7 +30,7 @@ class FortunePackCard extends StatelessWidget {
     return FortunePackSurface(
       featured: _featured,
       padding: const EdgeInsets.fromLTRB(AppSpacing.s12, AppSpacing.s8, AppSpacing.s12, AppSpacing.s8),
-      child: _body(offer.canPurchase),
+      child: _body(offer.buyOpen),
     );
   }
 
@@ -83,14 +83,14 @@ class FortunePackCard extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s8, vertical: 2),
-        child: Text('${offer.units} hak', style: ReadingTypography.sectionLabel(fontSize: 11)),
+        child: Text(offer.text?.badge ?? '${offer.units} hak', style: ReadingTypography.sectionLabel(fontSize: 11)),
       ),
     );
   }
 
   Widget _buy(bool open) {
     return FortunePackGoldButton(
-      label: open ? FortunePackOfferCopy.buy : FortunePackOfferCopy.buyClosed,
+      label: open ? FortunePackOfferCopy.buy : offer.text?.buyClosed ?? FortunePackOfferCopy.buyClosed,
       enabled: open,
       featured: _featured,
       onTap: open ? () => onPurchase(offer) : null,
@@ -98,12 +98,14 @@ class FortunePackCard extends StatelessWidget {
   }
 
   String get _price {
-    if (offer.priceLine.isEmpty) return FortunePackOfferCopy.priceWaiting;
+    if (offer.priceLine.isEmpty) return offer.text?.priceWaiting ?? FortunePackOfferCopy.priceWaiting;
     if (offer.showsPreview) return '${FortunePackOfferCopy.previewMark} · ${offer.priceLine}';
     return offer.priceLine;
   }
 
   String get _eyebrow {
+    final text = offer.text;
+    if (text != null) return text.eyebrow;
     return switch (offer.emphasis) {
       FortunePackEmphasis.quiet => 'Tek okuma',
       FortunePackEmphasis.steady => 'Ana seçenek',

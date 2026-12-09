@@ -1,6 +1,6 @@
 /** Server-first Premium Play acknowledgement. No live store calls. */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createGooglePlayVerifier } from '../src/billing/google-play.js';
 import { PLAY_ACK_DEADLINE_MS } from '../src/billing/google-play-acknowledge.js';
 import {
@@ -221,7 +221,14 @@ describe('settlePremiumPlayAck', () => {
     expect(raced.reduce((sum, item) => sum + item.done, 0)).toBeGreaterThan(0);
     expect((await outbox.get(job.id))?.status).toBe('done');
     expect(await outbox.enqueue({ ...job, identityKey: 'user-b' })).toBe('duplicate');
-    expect((await outbox.get(job.id))?.identityKey).toBe('user-a');
+    // D-216 (P-2) — expectation tightened: the done job holds no owner and
+    // no token at all; the duplicate never wrote 'user-b' into it.
+    const after = await outbox.get(job.id);
+    expect(after?.status).toBe('done');
+    expect(after?.identityKey).toBeUndefined();
+    expect(after?.ownerHash).toBeUndefined();
+    expect(after?.purchaseToken).toBeUndefined();
+    expect(JSON.stringify(after)).not.toContain('user-b');
   });
 });
 
@@ -329,11 +336,23 @@ describe('POST /v1/billing/verify server-first ack', () => {
       },
     });
     const body = { platform: 'android', productId: MONTHLY, purchaseToken: 'paid' };
-    const first = await post(app, 'user-a', body);
-    const second = await post(app, 'user-a', body);
-    expect(first.json()).toMatchObject({ status: 'active' });
-    expect(second.json()).toMatchObject({ status: 'active' });
-    expect(acks).toBe(2);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const startedAt = Date.now();
+      const first = await post(app, 'user-a', body);
+      // G10C — inside the 5 min backoff window: entitlement stays active, no ack attempt.
+      const second = await post(app, 'user-a', body);
+      expect(first.json()).toMatchObject({ status: 'active' });
+      expect(second.json()).toMatchObject({ status: 'active' });
+      expect(acks).toBe(1);
+      // Backoff elapsed: the next verify is due and acknowledges once.
+      vi.setSystemTime(startedAt + 5 * 60 * 1000 + 1);
+      const third = await post(app, 'user-a', body);
+      expect(third.json()).toMatchObject({ status: 'active' });
+      expect(acks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
     await app.close();
   });
 
@@ -382,6 +401,72 @@ describe('POST /v1/billing/verify server-first ack', () => {
   });
 
   it('does not acknowledge iOS through the Play client', async () => {
+    // D-186 — a granted iOS claim needs the verified Apple facts, the server
+    // UUID source and the durable single-owner repository.
+    const { default: Fastify } = await import('fastify');
+    const { createHash } = await import('node:crypto');
+    const { FirestoreEntitlementRepository } = await import('../src/billing/entitlement-repository.js');
+    const { MemoryDocumentStore } = await import('../src/reading/memory-document-store.js');
+    const { registerBillingRoutes } = await import('../src/routes/billing.js');
+    const { MemorySharedWindowStore } = await import('../src/rate-limit/shared-window-store.js');
+    const { identityKeyFromSubject } = await import('../src/auth/identity.js');
+    const uuidFor = (identityKey: string) => {
+      const h = createHash('sha256').update(`uuid\0${identityKey}`).digest('hex');
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    };
+    const store = new MemoryDocumentStore();
+    const queryable = {
+      runTransaction: (fn: Parameters<MemoryDocumentStore['runTransaction']>[0]) => store.runTransaction(fn),
+      collection: (name: string) => ({
+        ...store.collection(name),
+        where: (field: string, _op: string, value: unknown) => ({
+          limit: (n: number) => ({
+            get: async () => ({
+              docs: [...store.docs.entries()]
+                .filter(([path, data]) => path.startsWith(`${name}/`) && data[field] === value)
+                .slice(0, n)
+                .map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => ({ ...data }) })),
+            }),
+          }),
+        }),
+      }),
+    };
+    let acks = 0;
+    const app = Fastify();
+    await registerBillingRoutes(
+      app,
+      authed(),
+      {
+        apple: google(async () => ({
+          ...active(true),
+          expiryAtMs: Date.now() + 86_400_000,
+          appleOriginalTransactionId: 'orig-ios-ack',
+          appleAppAccountToken: uuidFor(identityKeyFromSubject('user-a')),
+          appleInAppOwnershipType: 'PURCHASED',
+        })),
+        google: google(async () => active(true), async () => {
+          acks += 1;
+          return { ok: true, permanent: false, already: false };
+        }),
+      },
+      new FirestoreEntitlementRepository(queryable as never),
+      new MemorySharedWindowStore(),
+      undefined,
+      { appleAccountTokenFor: async (identityKey) => uuidFor(identityKey) },
+    );
+    await app.ready();
+    const res = await post(app, 'user-a', {
+      platform: 'ios',
+      productId: MONTHLY,
+      purchaseToken: 'apple-jws',
+    });
+    expect(res.json().status).toBe('active');
+    expect(acks).toBe(0);
+    expect([...store.docs.keys()].some((path) => path.startsWith('billingAckOutbox/'))).toBe(false);
+    await app.close();
+  });
+
+  it('D-186: an iOS active result without verified ownership facts is not granted and not acknowledged', async () => {
     let acks = 0;
     const app = await testApp(authed(), undefined, {
       billing: {
@@ -397,7 +482,7 @@ describe('POST /v1/billing/verify server-first ack', () => {
       productId: MONTHLY,
       purchaseToken: 'apple-jws',
     });
-    expect(res.json().status).toBe('active');
+    expect(res.json()).toEqual({ status: 'error', reason: 'ownership_check_unavailable' });
     expect(acks).toBe(0);
     await app.close();
   });

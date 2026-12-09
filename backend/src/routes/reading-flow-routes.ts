@@ -81,7 +81,7 @@ export async function registerReadingFlowRoutes(
     async (request, reply) => {
       if (await refuseWithoutThirdPartyConsent(request, reply)) return;
       return handle(request, reply, options.flow, clock, async (flow, owner, operationId) => {
-        const claimed = await flow.claim(owner, operationId);
+        const claimed = await flow.claimFromClient(owner, operationId);
         if (
           claimed.execute &&
           (claimed.operation.readingType === 'coffee' ||
@@ -140,7 +140,7 @@ export async function registerReadingFlowRoutes(
         return reply.code(400).send(errorEnvelope(ErrorCode.invalidRequest));
       }
       return handle(request, reply, options.flow, clock, async (flow, owner, operationId) => {
-        const record = await flow.failFinal({ ownerUserId: owner, operationId });
+        const record = await flow.failFromClient({ ownerUserId: owner, operationId });
         return {
           operation: toPublicStatus(record, toEpochMs(clock.now())),
           refunded: record.gemDebitId != null && record.status === 'failed',

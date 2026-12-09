@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto';
 import { ErrorCode, fail, ProxyError } from '../errors.js';
 import type { FirestoreLike } from '../billing/entitlement-repository.js';
+import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
+import { spendOwnerScope } from './spend-context.js';
 
 const DAYS = 'aiSpendDays';
 const HOLDS = 'aiSpendHolds';
@@ -61,7 +63,12 @@ export class FirestoreSpendGuard implements SpendGuard {
     const day = utcDay(this.now());
     const holdId = docId(input.key);
     const scopeHash = input.scope ? spendScopeHash(input.scope) : null;
+    // D-221 TX-C — owner of a decision-paid reading (worker context only).
+    const owner = spendOwnerScope.getStore();
     await this.store.runTransaction(async (tx) => {
+      // Read before every other read and every write: a deleted / deleting
+      // owner never gets a budget reservation (and so never a provider call).
+      if (owner !== undefined) await assertNoDeletionBarrier(tx, this.store, owner);
       const holdRef = this.store.collection(HOLDS).doc(holdId);
       const dayRef = this.store.collection(DAYS).doc(day);
       const scopeRef = scopeHash ? this.store.collection(SCOPES).doc(scopeHash) : null;
@@ -115,7 +122,13 @@ export class FirestoreSpendGuard implements SpendGuard {
       if (!hold.exists || !data || data.status === 'settled') return;
       const ceiling = numberField(data, 'ceilingMicros');
       const counted = numberField(data, 'countedMicros');
-      const next = input.actualMicros == null || input.actualMicros < 0 ? ceiling : input.actualMicros;
+      // Unknown, negative or non-finite (NaN / Infinity) usage keeps the full
+      // ceiling. A non-finite total would read back as 0 and reopen the cap.
+      const next = input.actualMicros == null ||
+        !Number.isFinite(input.actualMicros) ||
+        input.actualMicros < 0
+        ? ceiling
+        : input.actualMicros;
       const day = typeof data.day === 'string' ? data.day : utcDay(this.now());
       const dayRef = this.store.collection(DAYS).doc(day);
       const scopeRef = typeof data.scopeHash === 'string'

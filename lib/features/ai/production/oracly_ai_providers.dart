@@ -12,8 +12,10 @@ import '../../../core/providers/backend_providers.dart'
         firebaseAuthGatewayProvider,
         localStorageProvider,
         tokenManagerProvider;
+import '../../privacy/services/ai_consent_sync.dart';
 import '../../privacy/services/third_party_ai_consent.dart';
 import 'ai_runtime_config.dart';
+import 'consent_syncing_ai_transport.dart';
 import 'openai/openai_oracly_ai_service.dart';
 import 'oracly_ai_service.dart';
 import 'transport/ai_transport.dart';
@@ -43,7 +45,8 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
   final tokens = ref.watch(tokenManagerProvider);
   final gateway = ref.watch(firebaseAuthGatewayProvider);
   final storage = ref.watch(localStorageProvider);
-  return AiTransportSelection.create(
+  bool allowed() => ThirdPartyAiConsent.allows(storage);
+  final selected = AiTransportSelection.create(
     config,
     auth: auth,
     accessToken: ({bool forceRefresh = false}) =>
@@ -51,7 +54,21 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
     appCheckToken: ({bool forceRefresh = false}) =>
         FirebaseAppCheckToken.resolve(forceRefresh: forceRefresh),
     liveGateway: gateway,
-    thirdPartyAllowed: () => ThirdPartyAiConsent.allows(storage),
+    thirdPartyAllowed: allowed,
+  );
+  final endpoint = aiConsentEndpointFor(config.resolvedProxyUrl);
+  if (selected == null || !config.usesProxy || endpoint == null) {
+    return selected;
+  }
+  // D-225: a local "allowed" with no current server record syncs once.
+  return ConsentSyncingAiTransport(
+    inner: selected,
+    allowed: allowed,
+    publish: (value) => publishAiConsent(
+      allowed: value,
+      endpoint: endpoint,
+      token: () => tokens.getAccessToken(),
+    ),
   );
 });
 

@@ -2,6 +2,7 @@ import type { FirestoreLike } from '../billing/entitlement-repository.js';
 import { Timestamp } from '@google-cloud/firestore';
 import type { ReadingGenerationTrace } from './provider-stage-repository.js';
 import { assertNoDeletionBarrier } from '../account/deletion-barrier.js';
+import { assertNotFenced } from './reading-credit-fence.js';
 
 const RESULTS = 'readingOperationResults';
 
@@ -48,9 +49,16 @@ export class ReadingResultRepository {
       // WAVE 3.2 — a deleted / deleting owner never gets a result created
       // (or replayed); first-writer idempotency below is unchanged otherwise.
       await assertNoDeletionBarrier(tx, this.firestore, record.ownerUserId);
+      // E-07: no readable result for a refunded (fenced) paid operation.
+      await assertNotFenced(tx, this.firestore, record.operationId);
       const existing = parseResult((await tx.get(ref)).data());
       if (existing) return existing;
-      tx.set(ref, { ...record, expiresAt: Timestamp.fromMillis(record.persistedAtMs + 30 * 86_400_000) });
+      const { generationTrace, ...rest } = record;
+      tx.set(ref, {
+        ...rest,
+        ...(generationTrace != null ? { generationTrace } : {}),
+        expiresAt: Timestamp.fromMillis(record.persistedAtMs + 30 * 86_400_000),
+      });
       return record;
     });
   }
@@ -58,9 +66,10 @@ export class ReadingResultRepository {
   async markNotificationSent(operationId: string, atMs: number): Promise<boolean> {
     const ref = this.firestore.collection(RESULTS).doc(operationId);
     return this.firestore.runTransaction(async (tx) => {
-      const current = parseResult((await tx.get(ref)).data());
+      const raw = (await tx.get(ref)).data();
+      const current = parseResult(raw);
       if (!current || current.notificationSentAtMs != null) return false;
-      tx.set(ref, { ...current, notificationSentAtMs: atMs });
+      tx.set(ref, { ...omitUndefined(current), ...retainedExpiresAt(raw), notificationSentAtMs: atMs });
       return true;
     });
   }
@@ -82,14 +91,32 @@ export class ReadingResultRepository {
   ): Promise<NotificationDispatchClaim> {
     const ref = this.firestore.collection(RESULTS).doc(operationId);
     return this.firestore.runTransaction(async (tx) => {
-      const current = parseResult((await tx.get(ref)).data());
+      const raw = (await tx.get(ref)).data();
+      const current = parseResult(raw);
       if (!current) return 'not_found';
       if (current.notificationSentAtMs != null) return 'already_sent';
       if (current.notificationDispatchClaimedAtMs != null) return 'already_claimed';
-      tx.set(ref, { ...current, notificationDispatchClaimedAtMs: atMs });
+      tx.set(ref, { ...omitUndefined(current), ...retainedExpiresAt(raw), notificationDispatchClaimedAtMs: atMs });
       return 'claimed';
     });
   }
+}
+
+/** E-07 F14b — Firestore rejects `undefined` field values. Drops only the
+ * top-level `undefined` keys of a parsed record before it is written back;
+ * `null` (e.g. `notificationSentAtMs: null`) is kept as-is. */
+function omitUndefined(record: ReadingOperationResult): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+}
+
+/** RISK-RESULT-TTL-LOSS — the whole-document rewrites above would otherwise
+ * drop the Firestore TTL field written once by `persistOnce` (persistedAtMs
+ * + 30 days), leaving the result stored indefinitely. Carries the stored
+ * value forward verbatim: never extended, never restarted, never invented
+ * for a legacy document that has none. Kept out of `parseResult` so the
+ * public `ReadingOperationResult` shape is unchanged. */
+function retainedExpiresAt(raw: Record<string, unknown> | undefined): { expiresAt?: unknown } {
+  return raw?.expiresAt !== undefined ? { expiresAt: raw.expiresAt } : {};
 }
 
 function parseResult(data: Record<string, unknown> | undefined): ReadingOperationResult | null {

@@ -6,7 +6,12 @@ import { GoogleAuth, type JWTInput } from 'google-auth-library';
 import type { AppConfig } from '../config.js';
 import { decodeSignedAppleTransaction, type AppleStoreConfig } from '../billing/apple-store.js';
 import { readingCommerceProduct, type ReadingCommerceProductId } from './reading-commerce-catalog.js';
-import { interpretAppleConsumable } from './reading-consumable-apple.js';
+import {
+  appleConsumableTrust,
+  interpretAppleConsumable,
+  readingAppleAllowedEnvironment,
+  verifiedAppleAccountToken,
+} from './reading-consumable-apple.js';
 import { consumePlayPurchase, readPlayConsumable } from './reading-consumable-play.js';
 import {
   createClosedConsumableVerifier,
@@ -20,6 +25,8 @@ const PLAY_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 export function createReadingConsumableVerifier(
   config: AppConfig,
   fetchImpl: typeof fetch = fetch,
+  /** Tests only: replaces the App Store JWS decode (production omits it). */
+  appleSeams: Pick<AppleStoreConfig, 'verifyJws'> = {},
 ): ConsumableVerifier {
   const playReady = Boolean(
     config.playPackageName && (config.googlePlayCredentials || config.googlePlayUseAdc),
@@ -57,6 +64,7 @@ export function createReadingConsumableVerifier(
             ok: true,
             transactionId: decision.transactionId,
             licenseTest: decision.licenseTest,
+            externalAccountId: decision.externalAccountId ?? null,
           };
         } catch {
           return { ok: false, reason: 'provider_unavailable' };
@@ -64,7 +72,10 @@ export function createReadingConsumableVerifier(
       }
       if (!appleReady || !config.appleBundleId) return { ok: false, reason: 'provider_unavailable' };
       try {
-        const decoded = await decodeSignedAppleTransaction(appleConfig(config), request.purchaseToken);
+        const decoded = await decodeSignedAppleTransaction(
+          { ...appleConfig(config), ...appleSeams },
+          request.purchaseToken,
+        );
         if (!decoded.ok) return { ok: false, reason: 'unverified' };
         const decision = interpretAppleConsumable(
           {
@@ -80,9 +91,24 @@ export function createReadingConsumableVerifier(
             environment: decoded.environment,
           },
         );
-        return decision.ok
-          ? { ok: true, transactionId: decision.transactionId, environment: decision.environment }
-          : { ok: false, reason: decision.reason, transactionId: decision.transactionId };
+        if (!decision.ok) return { ok: false, reason: decision.reason, transactionId: decision.transactionId };
+        // D-211 — environment / type / ownership trust (Economy K2).
+        const payload = decoded.payload as Record<string, unknown>;
+        const trust = appleConsumableTrust({
+          verifiedEnvironment: decoded.environment,
+          allowedEnvironment: readingAppleAllowedEnvironment(config.readingBillingQa),
+          signedEnvironment: payload.environment,
+          type: payload.type,
+          inAppOwnershipType: payload.inAppOwnershipType,
+        });
+        if (!trust.ok) return { ok: false, reason: trust.reason, transactionId: decision.transactionId };
+        return {
+          ok: true,
+          transactionId: decision.transactionId,
+          environment: decision.environment,
+          // D-211 — ownership proof from the VERIFIED transaction only.
+          appAccountToken: verifiedAppleAccountToken(payload.appAccountToken),
+        };
       } catch {
         return { ok: false, reason: 'provider_unavailable' };
       }

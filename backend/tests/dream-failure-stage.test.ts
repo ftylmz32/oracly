@@ -41,7 +41,7 @@ describe('dream failure stage', () => {
       payload: { narrative, symbols: ['kapı'], emotions: [] },
     }, null)).rejects.toMatchObject({
       code: 'invalid_response',
-      details: { stage: 'thin_section' },
+      details: { stage: 'thin_section', firstStage: 'thin_section', secondStage: 'thin_section' },
     });
   });
 
