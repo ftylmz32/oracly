@@ -107,7 +107,7 @@ export async function registerReadingStagedImageRoutes(
           handSide: record.handSide,
           slot: record.slot,
         });
-        if (options.scheduler) {
+        if (options.scheduler && status.processable) {
           await options.scheduler.schedule({
             operationId: status.operationId,
             atMs: status.readyAtMs,

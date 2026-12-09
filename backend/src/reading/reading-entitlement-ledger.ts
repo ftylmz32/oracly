@@ -221,6 +221,12 @@ export class ReadingEntitlementLedger {
     return this.restoreHold(holdId, ownerUserId);
   }
 
+  /** True when a commerce hold is bound to this operation (paid path, not free daily). */
+  async isBoundOperation(ownerUserId: string, operationId: string): Promise<boolean> {
+    const pointer = await this.store.collection(BY_OPERATION).doc(operationId).get();
+    return pointer.data()?.ownerUserId === ownerUserId && typeof pointer.data()?.holdId === 'string';
+  }
+
   async noteCompleted(ownerUserId: string, operationId: string, atMs: number): Promise<void> {
     const pointer = await this.store.collection(BY_OPERATION).doc(operationId).get();
     if (pointer.data()?.ownerUserId !== ownerUserId) return;

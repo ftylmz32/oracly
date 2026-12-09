@@ -7,6 +7,10 @@ export type SafeLog = {
   latencyMs?: number;
   status?: number;
   errorCode?: string;
+  /** Safe OpenAI error.type / error.code / HTTP status only — never raw message. */
+  providerErrorType?: string;
+  providerErrorCode?: string;
+  providerHttpStatus?: number;
   providerResponsePresent?: boolean;
   providerTextLength?: number;
   imagePayloadPresent?: boolean;

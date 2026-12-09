@@ -715,6 +715,7 @@ export async function registerAiRoutes(
           typeof payload?.imageBase64 === 'string' &&
           (payload.imageBase64 as string).length > 64;
         const diagnostic = diagnosticCodes(proxy?.details);
+        const providerError = safeProviderErrorFields(proxy?.details);
         logSafe(request.log, 'warn', 'ai_complete_failed', {
           requestId,
           operation:
@@ -728,6 +729,7 @@ export async function registerAiRoutes(
           providerResponsePresent:
             code !== ErrorCode.invalidRequest && code !== ErrorCode.dreamSafetyBlocked,
           parsedOk: false,
+          ...providerError,
           bindFailure: diagnostic.bindFailure,
           priorViolation: diagnostic.priorViolation,
           diagnosticStage: diagnostic.diagnosticStage,
@@ -767,6 +769,30 @@ function codeField(
   const value = details?.[key];
   if (typeof value !== 'string' || !/^[a-z_]{3,40}$/.test(value)) return undefined;
   return value;
+}
+
+/** FIX 32 — safe OpenAI error.type, error.code, and HTTP status only (never raw message). */
+function safeProviderErrorFields(details: Record<string, unknown> | undefined): {
+  providerErrorType?: string;
+  providerErrorCode?: string;
+  providerHttpStatus?: number;
+} {
+  if (!details) return {};
+  const out: {
+    providerErrorType?: string;
+    providerErrorCode?: string;
+    providerHttpStatus?: number;
+  } = {};
+  if (typeof details.providerErrorType === 'string' && /^[a-z0-9_.-]{1,64}$/.test(details.providerErrorType)) {
+    out.providerErrorType = details.providerErrorType;
+  }
+  if (typeof details.providerErrorCode === 'string' && /^[a-z0-9_.-]{1,64}$/.test(details.providerErrorCode)) {
+    out.providerErrorCode = details.providerErrorCode;
+  }
+  if (typeof details.httpStatus === 'number' && Number.isInteger(details.httpStatus) && details.httpStatus >= 100 && details.httpStatus <= 599) {
+    out.providerHttpStatus = details.httpStatus;
+  }
+  return out;
 }
 
 function isJson(contentType: unknown): boolean {

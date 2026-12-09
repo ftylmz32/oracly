@@ -109,6 +109,7 @@ describe('ReadingStagedImageService.stage', () => {
       byteSize: bytes.length,
       readyAtMs: op.readyAtMs,
       workerRoute: 'legacy',
+      processable: true,
     });
   });
 

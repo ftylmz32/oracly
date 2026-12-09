@@ -407,15 +407,21 @@ export class ReadingFlow {
   /** The durable reservation, never a request flag, authorizes paid execution. */
   async usesPaidCredit(ownerUserId: string, operationId: string): Promise<boolean> {
     const credit = await this.fortuneCredits?.inspectByOperation(operationId);
-    if (!credit) return false;
-    const operation = await this.operations.get(ownerUserId, operationId);
-    if (credit.ownerUserId !== ownerUserId || credit.operationId !== operationId ||
-        credit.readingType !== operation.readingType ||
-        (credit.state !== 'reserved' && credit.state !== 'held_unknown')) {
-      throw new ReadingOperationError('credit_required');
+    if (credit) {
+      const operation = await this.operations.get(ownerUserId, operationId);
+      if (credit.ownerUserId !== ownerUserId || credit.operationId !== operationId ||
+          credit.readingType !== operation.readingType ||
+          (credit.state !== 'reserved' && credit.state !== 'held_unknown')) {
+        throw new ReadingOperationError('credit_required');
+      }
+      // A held (unknown-outcome) credit is still paid: it never falls to the free daily path.
+      return true;
     }
-    // A held (unknown-outcome) credit is still paid: it never falls to the free daily path.
-    return true;
+    // Commerce entitlement bound at create is also paid — never the free daily/ad path.
+    if (this.entitlements && (await this.entitlements.isBoundOperation(ownerUserId, operationId))) {
+      return true;
+    }
+    return false;
   }
 
   /** E-07 — a held paid operation waits for reconciliation; a redelivery must not run it. */

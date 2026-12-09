@@ -75,6 +75,7 @@ export function logWorkerFailure(
   },
 ): void {
   const err = input.error;
+  const providerError = safeProviderErrorFields(err);
   log.error({
     event: 'reading_task_stage_failed',
     operationId: input.operationId,
@@ -83,6 +84,7 @@ export function logWorkerFailure(
     errorName: errorName(err),
     errorCode: safeErrorCode(err),
     errorMessage: safeErrorMessage(err),
+    ...providerError,
     retryable: input.retryable,
   });
 }
@@ -149,4 +151,32 @@ function safeErrorMessage(error: unknown): string {
     .replace(/Bearer\s+\S+/gi, '[redacted]')
     .replace(/sk-[a-zA-Z0-9_-]{8,}/g, '[redacted]')
     .slice(0, 160);
+}
+
+/** FIX 32 — safe OpenAI error.type, error.code, and HTTP status only (never raw message). */
+function safeProviderErrorFields(error: unknown): {
+  providerErrorType?: string;
+  providerErrorCode?: string;
+  providerHttpStatus?: number;
+} {
+  const root = rootCause(error);
+  if (!root || typeof root !== 'object' || !('details' in root)) return {};
+  const details = (root as { details?: unknown }).details;
+  if (!details || typeof details !== 'object') return {};
+  const d = details as Record<string, unknown>;
+  const out: {
+    providerErrorType?: string;
+    providerErrorCode?: string;
+    providerHttpStatus?: number;
+  } = {};
+  if (typeof d.providerErrorType === 'string' && /^[a-z0-9_.-]{1,64}$/.test(d.providerErrorType)) {
+    out.providerErrorType = d.providerErrorType;
+  }
+  if (typeof d.providerErrorCode === 'string' && /^[a-z0-9_.-]{1,64}$/.test(d.providerErrorCode)) {
+    out.providerErrorCode = d.providerErrorCode;
+  }
+  if (typeof d.httpStatus === 'number' && Number.isInteger(d.httpStatus) && d.httpStatus >= 100 && d.httpStatus <= 599) {
+    out.providerHttpStatus = d.httpStatus;
+  }
+  return out;
 }

@@ -48,6 +48,8 @@ export type StagedImageStatus = {
   byteSize: number;
   readyAtMs: number;
   workerRoute: 'legacy' | 'coffee-v3';
+  /** False until every Coffee V3 slot is complete — avoids ready-task races. */
+  processable: boolean;
 };
 
 export class ReadingStagedImageService {
@@ -187,6 +189,17 @@ export class ReadingStagedImageService {
       throw new ReadingOperationError('unavailable');
     }
 
+    let processable = !threeView;
+    if (threeView) {
+      const ready = await this.repository.listCoffeeV3Slots(
+        input.operationId,
+        input.ownerUserId,
+      );
+      processable = COFFEE_V3_STAGED_SLOTS.every((name) =>
+        ready.some((r) => r.slot === name && r.uploadState === 'complete'),
+      );
+    }
+
     return {
       operationId: input.operationId,
       staged: true,
@@ -194,6 +207,7 @@ export class ReadingStagedImageService {
       byteSize: bytes.length,
       readyAtMs: operation.readyAtMs,
       workerRoute: threeView ? 'coffee-v3' : 'legacy',
+      processable,
     };
   }
 

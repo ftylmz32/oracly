@@ -358,8 +358,10 @@ async function rateLimitDetails(response: Response): Promise<Record<string, unkn
   const rateLimit = collectRateLimitHeaders(response.headers);
   if (rateLimit) details.rateLimit = rateLimit;
 
-  const providerMessage = await readProviderMessage(response);
-  if (providerMessage) details.providerMessage = providerMessage;
+  const parsed = await readProviderError(response);
+  if (parsed.type) details.providerErrorType = parsed.type;
+  if (parsed.code) details.providerErrorCode = parsed.code;
+  if (parsed.message) details.providerMessage = parsed.message;
 
   return details;
 }
@@ -392,19 +394,31 @@ function collectRateLimitHeaders(headers: Headers): Record<string, string> | und
 }
 
 /** Only `error.type` / `error.code` / `error.message` — never the raw body,
- * never headers/payload, bounded to a short sanitized string. Defensively
- * redacts anything that looks like a bearer token or an OpenAI secret key
- * even though the provider is not expected to echo one back — this must
- * hold regardless of what the provider's body ever contains. */
-async function readProviderMessage(response: Response): Promise<string | undefined> {
+ * never headers/payload. `type` and `code` are strict safe tokens for logs. */
+async function readProviderError(response: Response): Promise<{
+  type?: string;
+  code?: string;
+  message?: string;
+}> {
   try {
     const body = (await response.json()) as {
       error?: { type?: unknown; code?: unknown; message?: unknown };
     };
-    return formatProviderMessage(body.error);
+    return {
+      type: safeProviderToken(body.error?.type),
+      code: safeProviderToken(body.error?.code),
+      message: formatProviderMessage(body.error),
+    };
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+function safeProviderToken(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  if (!/^[a-z0-9_.-]{1,64}$/.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 function formatProviderMessage(
@@ -467,6 +481,10 @@ async function mapHttpFailure(response: Response): Promise<ProxyError> {
     code = String(body.error?.code ?? '').toLowerCase();
     type = String(body.error?.type ?? '').toLowerCase();
     message = String(body.error?.message ?? '').toLowerCase();
+    const safeType = safeProviderToken(body.error?.type);
+    const safeCode = safeProviderToken(body.error?.code);
+    if (safeType) details.providerErrorType = safeType;
+    if (safeCode) details.providerErrorCode = safeCode;
     const providerMessage = formatProviderMessage(body.error);
     if (providerMessage) details.providerMessage = providerMessage;
   } catch {
