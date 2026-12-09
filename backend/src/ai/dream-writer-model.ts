@@ -24,8 +24,8 @@ export const FROZEN_DREAM_REASONING_EFFORT = 'medium';
  */
 export const DREAM_OUTPUT_TOKEN_CEILING = 4_000;
 /**
- * One extra completion after a quality rejection. The second request is the
- * same writer body: no repair prompt, no loosened gate. Safety and schema
+ * One extra completion after a quality rejection. The second request adds
+ * one fixed note for that gate and does not loosen it. Safety and schema
  * failures never use it.
  */
 export const DREAM_QUALITY_RESAMPLES = 1;
