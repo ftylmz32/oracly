@@ -110,7 +110,7 @@ d8431ee2d7b9b5e0c89666e57d4b17035685af2832130595668cd79090d49217  C:/ORACLY/WORK
 d764be7cc1f55efa90526da113dda1ec54a66739a556030ccddfe5e979547f98  C:/ORACLY/WORKSPACE/backend/tests/energy-bind-preconditions-d209.test.ts
 2337360c13a152aafb66e2cd612869959b970d9f6dbcbb75b949fec5b1de9748  C:/ORACLY/WORKSPACE/backend/tests/energy-ssv-d209.test.ts
 bc04c5d1981499dfa266e741c3465895cbd8078664b56f002f5948b47fe3160c  C:/ORACLY/WORKSPACE/backend/tests/energy-ssv-delay-d210.test.ts
-d7cc855833c983d5ee7cea800a66953073b3a813836d9c1c280de1dd79a4715d  C:/ORACLY/WORKSPACE/backend/tests/energy-ssv-lifecycle-d211.test.ts
+dbff149d089c9a4c75b76a2dbe5cebf1bcc399e6f362001535791f1156bcb41a  C:/ORACLY/WORKSPACE/backend/tests/energy-ssv-lifecycle-d211.test.ts
 ea636dea96b3901f30d697fa3666b828ccc709e9d5e14ce64b7dca489f6b7da2  C:/ORACLY/WORKSPACE/backend/tests/entitlement-repository.test.ts
 2f4474e86a97737297f5d46d3f424b8fc3aa5fadb353523c6b48f45f5c223cbd  C:/ORACLY/WORKSPACE/backend/tests/gem-acceleration.test.ts
 3d92103cc2578dfc25a8e166df2daad1bbc7d2619891ca998a432be40e9d95d4  C:/ORACLY/WORKSPACE/backend/tests/google-play-adc.test.ts
@@ -149,13 +149,13 @@ f6dbdf490c5999d9dd038dab2e073eb6aac165e76664cd3bc4447a6f90f7d849  C:/ORACLY/WORK
 9eed99813c228c2b1a6f7d1948b111288737839df8d16abede55bcec4e11b5b3  C:/ORACLY/WORKSPACE/backend/src/ads/admob-ssv.ts
 49b867c866d2a73badd9334d17e685fa43901328f595cda01b5b7bddd576dda5  C:/ORACLY/WORKSPACE/backend/src/routes/ritual-reward-ssv.ts
 5f296a95d44a6607fe3f1c1036e0bfaf78930e5672ec960652335b6e364c2ae3  C:/ORACLY/WORKSPACE/backend/src/routes/rewarded-ads.ts
-a69402a045d846a89022958d171b4be1d47bc53058b239da275ee16eca7daca5  C:/ORACLY/WORKSPACE/backend/src/routes/energy-wallet.ts
+0de18da376b46386778c32ac3db0f5618b532d6bbedcae8fc106241e13b125e7  C:/ORACLY/WORKSPACE/backend/src/routes/energy-wallet.ts
 cc7defc7cd89321865bbf910a5cb0d8917e974b8e5a1708656baf4323cb11c86  C:/ORACLY/WORKSPACE/backend/src/routes/energy-wallet-wiring.ts
 e936c64f50458eb6f1b908458aa84c414a545c54450b57c1c1549cafdedb461d  C:/ORACLY/WORKSPACE/backend/src/energy/energy-pack-service.ts
 b363c70267a2ba4fb172d44f343c27c8ab637065a32dbbe35e75c96e2481d5cd  C:/ORACLY/WORKSPACE/backend/src/reading/reading-processor.ts
 7f9e38fe4aff773c0847fce587e027048cb1b923727ca015539468870574a520  C:/ORACLY/WORKSPACE/backend/tests/qa-scheduler-workers-fix26.test.ts
 8cda459eab640da47e5d485f056f88b4145365f759f99a8d57c1b72efe9a1c9e  C:/ORACLY/WORKSPACE/backend/src/routes/qa-scheduler-workers.ts
-7ea6bcc4f77366c58edb67cb182787dbf73c8954a47fa74ec14710877dbe023e  C:/ORACLY/WORKSPACE/backend/src/energy/orchestrator/spend-orchestrator.ts
+a80b81c7e0a0ab3d88deff6ee06279db5ada824a2075680bdd8a8d727db17400  C:/ORACLY/WORKSPACE/backend/src/energy/orchestrator/spend-orchestrator.ts
 075b2452c27c3461281faba73d481463f53732006267806dfbf8b6d8f14e272c  C:/ORACLY/WORKSPACE/backend/src/reading/coffee-spend-port-resolver.ts
 b9a4aeb7b9f3fe2612edf5ecfb66404b83339e1714e076bfd76e246783cc4412  C:/ORACLY/WORKSPACE/backend/src/energy/orchestrator/held-reconcile-worker.ts
-b2f032df1bd3bbbdec099b82d67d627f93c29122dc3e59f4c6fddaec27d8c9f5  C:/ORACLY/WORKSPACE/backend/src/index.ts
+063fbc4811c57fc8863c4da34c65292116c09356772bc1452f6a7f7782c603aa  C:/ORACLY/WORKSPACE/backend/src/index.ts

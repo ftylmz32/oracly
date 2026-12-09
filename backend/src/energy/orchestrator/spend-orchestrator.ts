@@ -1571,14 +1571,18 @@ export function createHeldReconcileWorker(
     candidates?: HeldCandidateSource;
     /** Play QA scheduler composition only (FIX 26). */
     qaSchedulerBound?: boolean;
+    /** Production scheduler composition only (REL-02B-1). */
+    productionSchedulerBound?: boolean;
   },
 ): HeldReconcileWorker {
   const qaBound = deps?.qaSchedulerBound === true
     && (process.env.K_SERVICE ?? '').trim() === PLAY_QA_SERVICE;
-  if (!spendTestContextActive() && !qaBound) throw new SpendError('test_factory_not_allowed');
+  const prodBound = deps?.productionSchedulerBound === true
+    && (process.env.K_SERVICE ?? '').trim() === 'oracly-api';
+  if (!spendTestContextActive() && !qaBound && !prodBound) throw new SpendError('test_factory_not_allowed');
   if (!deps || typeof deps.candidates !== 'function') throw new SpendError('not_configured');
   const source = deps.candidates;
-  const { candidates: _omit, qaSchedulerBound: _qa, ...rest } = deps;
+  const { candidates: _omit, qaSchedulerBound: _qa, productionSchedulerBound: _prod, ...rest } = deps;
   const engine = productionEngine(firestore, clock, rest, firestore ? persistedHeldEvidence(firestore) : null);
   return Object.freeze({
     runBatch: (input: { limit: number; afterDecisionId?: string | null }) => runHeldReconcileBatch({

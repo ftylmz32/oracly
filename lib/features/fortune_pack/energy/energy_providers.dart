@@ -9,6 +9,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../core/auth/firebase/firebase_app_check_token.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/config/app_environment.dart';
 import '../../../core/providers/backend_providers.dart' as backend;
 import '../../../core/storage/platform_secure_storage.dart';
 import '../entry/fortune_pack_plugin_store.dart';
@@ -18,12 +19,22 @@ import 'energy_pack_server.dart';
 import 'energy_purchases.dart';
 import 'energy_wallet_client.dart';
 
-bool energyLiveBuild() =>
-    AppConfig.isInitialized &&
-    AppConfig.instance.environment.isPlayQa &&
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS);
+const _productionEnergyEnabled = bool.fromEnvironment(
+  'ORACLY_ENERGY_PRODUCTION_ENABLED',
+  defaultValue: false,
+);
+
+bool energyLiveBuild({bool? productionEnergyEnabled}) {
+  if (!AppConfig.isInitialized || kIsWeb) return false;
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return false;
+  }
+  final env = AppConfig.instance.environment;
+  if (env.isPlayQa) return true;
+  final prodAllowed = productionEnergyEnabled ?? _productionEnergyEnabled;
+  return env == AppEnvironment.production && prodAllowed;
+}
 
 final energyWalletProvider = Provider<EnergyWalletClient?>((ref) {
   if (!energyLiveBuild()) return null;

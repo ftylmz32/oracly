@@ -473,6 +473,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serviceName: nonEmpty(env.K_SERVICE),
   });
 
+  const productionEnergyAllowed = productionEnergyAuthorized({
+    serviceName: nonEmpty(env.K_SERVICE),
+    firestoreDatabaseId,
+    appEnv,
+    rawFlag: env.ORACLY_ENERGY_PRODUCTION_ENABLED,
+  });
+  const playQaEnergyAllowed =
+    nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID;
+  const productionServiceContext =
+    nonEmpty(env.K_SERVICE) === 'oracly-api'
+    && appEnv === 'production'
+    && (firestoreDatabaseId === null || firestoreDatabaseId === '(default)');
+  const parsedEnergyAds = playQaEnergyAllowed || productionServiceContext
+    ? parseEnergyAdsConfig(env)
+    : null;
   const config: AppConfig = {
     host: (env.HOST ?? defaultHost).trim() || defaultHost,
     port: clampInt(env.PORT, 8787, 1, 65535),
@@ -665,11 +680,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       raw: env.ORACLY_COFFEE_SPEND_ORCHESTRATOR,
       locked,
       cloudRun: nonEmpty(env.K_SERVICE) !== null,
-      playQa: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID,
+      playQa: playQaEnergyAllowed,
+      productionAuthorized: productionEnergyAllowed,
     }),
     coffeeBudgetAdmissionCeilingMicros: parseUsdMicros(env.ORACLY_COFFEE_BUDGET_ADMISSION_CEILING_USD),
-    energyAds: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID
-      ? parseEnergyAdsConfig(env)
+    energyAds: parsedEnergyAds
+      ? Object.freeze({
+          ...parsedEnergyAds,
+          newAdAttemptsEnabled: playQaEnergyAllowed
+            || (productionEnergyAllowed && env.ORACLY_ENERGY_ADS_PRODUCTION_ENABLED?.trim() === 'true'),
+        })
       : null,
     readingBillingQa,
     playQaService: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE,
@@ -781,6 +801,7 @@ export function cloudRunAppEnvProblem(input: {
 
 
 export type EnergyAdsConfig = Readonly<{
+  newAdAttemptsEnabled?: boolean;
   claimSecret: string | null;
   adUnitIds: readonly string[];
   globalDailyCap: number | null;
@@ -884,15 +905,36 @@ function parseIosFortuneAccess(value: string | undefined): IosFortuneRule | 'inv
  */
 export const COFFEE_SPEND_PRODUCTION_ENABLED = false;
 
-/** Exactly 'true' opens the flag; the production lock always wins outside Play QA. */
+/**
+ * REL-02B-1 — Fail-closed production energy authorization.
+ * Requires exact production service identity (`oracly-api`), production
+ * `(default)` Firestore database, `appEnv === 'production'`, and explicit
+ * `ORACLY_ENERGY_PRODUCTION_ENABLED === 'true'`. Any other combination is
+ * refused so a stray env flag can never open energy in the wrong environment.
+ */
+export function productionEnergyAuthorized(input: {
+  serviceName: string | null;
+  firestoreDatabaseId: string | null;
+  appEnv: AppEnv;
+  rawFlag: string | undefined;
+}): boolean {
+  if (input.rawFlag?.trim() !== 'true') return false;
+  if (input.serviceName !== 'oracly-api') return false;
+  if (input.appEnv !== 'production') return false;
+  return input.firestoreDatabaseId === null || input.firestoreDatabaseId === '(default)';
+}
+
+/** Exactly 'true' opens the flag; the production lock always wins outside Play QA or explicit production authorization. */
 export function coffeeSpendOrchestratorEnabled(input: {
   raw: string | undefined;
   locked: boolean;
   cloudRun: boolean;
   playQa?: boolean;
+  productionAuthorized?: boolean;
 }): boolean {
   if (input.raw?.trim() !== 'true') return false;
   if (input.playQa === true) return true;
+  if (input.productionAuthorized === true) return true;
   if ((input.locked || input.cloudRun) && !COFFEE_SPEND_PRODUCTION_ENABLED) return false;
   return true;
 }

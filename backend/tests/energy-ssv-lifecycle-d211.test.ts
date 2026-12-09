@@ -244,9 +244,9 @@ describe('D-211 1. kullanılmayan attempt slotu serbest bırakır', () => {
     const a1 = await env.rewards.attempts.issue(A, UNIT);
     expect(attemptDoc(env, a1.attemptId)).toMatchObject({ schemaVersion: 3, startedAtMs: null, startExpiresAtMs: START + START_WINDOW, acceptUntilMs: START + ACCEPT_WINDOW });
     expect(Object.keys(globalDoc(env)!.reservations as object)).toEqual([String(Math.ceil((START + START_WINDOW) / MIN))]);
-    // inside the start window: the slot is held (person + global)
+    // inside the start window: the slot is held (person open-attempt limit + global cap)
     env.setNow(a1.startExpiresAtMs);
-    expect(await errorCode(env.rewards.attempts.issue(A, UNIT))).toBe('daily_cap_reached');
+    expect(await errorCode(env.rewards.attempts.issue(A, UNIT))).toBe('open_attempt_limit');
     expect(await errorCode(env.rewards.attempts.issue(B, UNIT))).toBe('global_cap_reached');
     // right after the start bucket: free again, long before acceptUntilMs (D-210 held it ~60 min)
     env.setNow(afterBucket(a1.startExpiresAtMs));

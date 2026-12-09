@@ -74,7 +74,7 @@ export async function registerEnergyWalletRoutes(
   config: AppConfig,
   deps: EnergyWalletRouteDeps,
 ): Promise<void> {
-  if (!config.playQaService) return;
+  if (!config.playQaService && !config.coffeeSpendOrchestratorEnabled && !config.energyAds) return;
   const appCheckVerifier = deps.appCheck ?? createAppCheckVerifier(config);
   const auth = requireAuth(createAuthenticationService(config));
   const appCheck = requireAppCheck(appCheckVerifier);
@@ -131,7 +131,9 @@ export async function registerEnergyWalletRoutes(
   });
 
   app.post('/v1/energy/ad-attempts', { preHandler: [auth, appCheck] }, async (request, reply) => {
-    if (!ssv) return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+    if (!ssv || config.energyAds?.newAdAttemptsEnabled === false) {
+      return reply.code(503).send(errorEnvelope(ErrorCode.noConfiguration));
+    }
     const adUnitId = (request.body as { adUnitId?: unknown } | null)?.adUnitId;
     const issued = await wallet.attempts.issue(caller(request), adUnitId);
     return issued.ok ? reply.code(200).send(successEnvelope(issued.attempt)) : refuse(reply, issued);
