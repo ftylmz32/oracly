@@ -78,7 +78,7 @@ export async function registerEnergyWalletRoutes(
     config.appEnv === 'production'
     && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
     && (config.firestoreDatabaseId === null || config.firestoreDatabaseId === '(default)');
-  if (!config.playQaService && !prodWalletAllowed && !config.coffeeSpendOrchestratorEnabled && !config.energyAds) return;
+  if (!config.playQaService && !config.iosReviewService && !prodWalletAllowed && !config.coffeeSpendOrchestratorEnabled && !config.energyAds) return;
   const appCheckVerifier = deps.appCheck ?? createAppCheckVerifier(config);
   const auth = requireAuth(createAuthenticationService(config));
   const appCheck = requireAppCheck(appCheckVerifier);

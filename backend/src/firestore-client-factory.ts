@@ -33,6 +33,7 @@ import { Firestore } from '@google-cloud/firestore';
 import type { AppConfig } from './config.js';
 import {
   APPROVED_EMULATOR_PROJECTS,
+  IOS_REVIEW_DATABASE_ID,
   LIVE_PROJECT_ID,
   PLAY_QA_DATABASE_ID,
   PRODUCTION_DATABASE_ID,
@@ -79,7 +80,7 @@ function invariantHolds(target: FirestoreTarget): boolean {
     if (target.projectId !== LIVE_PROJECT_ID) return false;
     return target.context === 'production'
       ? target.databaseId === PRODUCTION_DATABASE_ID
-      : target.databaseId === PLAY_QA_DATABASE_ID;
+      : (target.databaseId === PLAY_QA_DATABASE_ID || target.databaseId === IOS_REVIEW_DATABASE_ID);
   }
   if (LOCAL_CONTEXTS.includes(target.context)) {
     if (typeof target.emulatorHost !== 'string' || target.emulatorHost === '') return false;

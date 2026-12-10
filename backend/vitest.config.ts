@@ -79,7 +79,7 @@ const ANCHOR_ALLOWLIST = {
 };
 const ANCHOR_MANIFEST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.sha256`,
-  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
+  sha: 'c40d7e9fd34b6e71bce526acfc3deb535e9a5cdf4f753343e27c135b7d3042bf',
 };
 const ANCHOR_MODULES = [
   { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },

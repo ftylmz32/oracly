@@ -252,7 +252,7 @@ export function createQaHeldReconcileWorker(
   return createHeldReconcileWorker(firestore, clock, {
     ...deps,
     candidates: firestoreHeldCandidateSource(firestore as FirestoreQueryStoreLike),
-    qaSchedulerBound: service === 'oracly-api-play-qa' || service === '',
+    qaSchedulerBound: service === 'oracly-api-play-qa' || service === 'oracly-api-ios-review' || service === '',
     productionSchedulerBound: service === 'oracly-api',
   });
 }

@@ -70,7 +70,7 @@ export type EnergyWallet = Readonly<{
 function walletLedgerTarget(config: AppConfig): 'qa' | 'production' | null {
   try {
     const target = energyLedgerTarget(config);
-    if (config.playQaService) return target === 'qa' ? 'qa' : null;
+    if (config.playQaService || config.iosReviewService) return target === 'qa' ? 'qa' : null;
     const service = (process.env.K_SERVICE ?? '').trim();
     if (
       target === 'production'

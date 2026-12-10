@@ -47,7 +47,7 @@ bindReviewIdentityDocId(reviewDocId);
 // PO FIX 20 — the real adapter source is passed ONLY in the Play QA scope (or an unlocked local start
 // with the flag on); production has no adapter source → no port, flag locked
 // (COFFEE_SPEND_PRODUCTION_ENABLED=false) → the previous production wiring, unchanged.
-const coffeeSpendQaScope = config.playQaService || config.coffeeSpendOrchestratorEnabled;
+const coffeeSpendQaScope = config.playQaService || config.iosReviewService || config.coffeeSpendOrchestratorEnabled;
 const coffeeSpendAssembly = {
   costTable: APPROVED_PILOT_ENERGY_COST_TABLE,
   firstFreePolicy: 'oncePerAccountPilot' as const,
@@ -142,6 +142,9 @@ const app = await buildServer({
       clock: deps.clock,
       sharedWindowStore: deps.sharedWindowStore,
     }),
+  iosReviewAccessActive: readingWiring.reviewAccess
+    ? (identityKey, nowMs) => readingWiring.reviewAccess!.isActive(identityKey, nowMs)
+    : undefined,
   reviewCredits,
   // PO FIX 21 — energy balance + rewarded-ad energy (no-op outside the Play QA service).
   // FIX 26 — same Play QA gate: OIDC scheduler routes for existing workers.
@@ -158,7 +161,7 @@ const app = await buildServer({
       routeConfig.appEnv === 'production'
       && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
       && (routeConfig.firestoreDatabaseId === null || routeConfig.firestoreDatabaseId === '(default)');
-    if ((!routeConfig.playQaService && !prodRecoveryAllowed) || !clock) return;
+    if ((!routeConfig.playQaService && !routeConfig.iosReviewService && !prodRecoveryAllowed) || !clock) return;
     const packs = createEnergyStorePacks(routeConfig, firestore, clock).packs;
     const heldWorker = firestore
       ? createQaHeldReconcileWorker(

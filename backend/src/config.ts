@@ -2,11 +2,17 @@ import {
   loadGooglePlayCredentials,
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
+import { parseAppleReviewUidAllowlist } from './auth/apple-review-allowlist.js';
 import {
   iosReleaseWorkerProblem,
   STABLE_SERVICE_ORIGIN,
 } from './reading/ios-release-worker.js';
 import {
+  IOS_REVIEW_DATABASE_ID,
+  IOS_REVIEW_RUNTIME_ACCOUNT,
+  IOS_REVIEW_SERVICE,
+  IOS_REVIEW_STAGING_BUCKET,
+  IOS_REVIEW_TASK_QUEUE,
   PLAY_QA_DATABASE_ID,
   PLAY_QA_SERVICE,
   parseQaNotificationAllowlist,
@@ -323,6 +329,10 @@ export type AppConfig = {
   readingBillingQa: boolean;
   /** True only on the Play QA Cloud Run service (`K_SERVICE`), independent of the billing flag. */
   playQaService: boolean;
+  /** IOS-REL-02A — true only on the isolated Apple Review Sandbox Cloud Run service (`oracly-api-ios-review`). */
+  iosReviewService: boolean;
+  /** IOS-REL-02B — server-side Firebase UID allowlist (hashed to identityKeys) for Apple Sandbox review. Default empty (fail-closed). */
+  appleReviewAllowedIdentityKeys: ReadonlySet<string>;
   /** QA push allowlist (verified identity keys). Empty: QA sends no push at all. */
   qaNotificationAllowlist: ReadonlySet<string>;
   /**
@@ -481,6 +491,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   });
   const playQaEnergyAllowed =
     nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE && firestoreDatabaseId === PLAY_QA_DATABASE_ID;
+  const iosReviewEnergyAllowed =
+    nonEmpty(env.K_SERVICE) === IOS_REVIEW_SERVICE && firestoreDatabaseId === IOS_REVIEW_DATABASE_ID;
   const productionServiceContext =
     nonEmpty(env.K_SERVICE) === 'oracly-api'
     && appEnv === 'production'
@@ -680,7 +692,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       raw: env.ORACLY_COFFEE_SPEND_ORCHESTRATOR,
       locked,
       cloudRun: nonEmpty(env.K_SERVICE) !== null,
-      playQa: playQaEnergyAllowed,
+      playQa: playQaEnergyAllowed || iosReviewEnergyAllowed,
       productionAuthorized: productionEnergyAllowed,
     }),
     coffeeBudgetAdmissionCeilingMicros: parseUsdMicros(env.ORACLY_COFFEE_BUDGET_ADMISSION_CEILING_USD),
@@ -693,6 +705,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       : null,
     readingBillingQa,
     playQaService: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE,
+    iosReviewService: nonEmpty(env.K_SERVICE) === IOS_REVIEW_SERVICE,
+    appleReviewAllowedIdentityKeys: parseAppleReviewUidAllowlist(env.APPLE_REVIEW_ALLOWED_UIDS),
     qaNotificationAllowlist: parseQaNotificationAllowlist(env.ORACLY_QA_READING_TEST_USERS),
     paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
     paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),
@@ -740,6 +754,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       || nonEmpty(env.GOOGLE_APPLICATION_CREDENTIALS) != null,
     playUseAdc: config.googlePlayUseAdc,
     applePrivateKey: config.applePrivateKey != null,
+    applePreferEnvironment: config.applePreferEnvironment,
     billingQa: config.readingBillingQa,
   });
   if (isolationProblem) throw new Error(`play_qa_isolation:${isolationProblem}`);
@@ -977,10 +992,11 @@ export function firestoreDatabaseProblem(input: {
   serviceName: string | null;
   rawDatabaseId: string | undefined;
 }): 'missing' | 'qa_mismatch' | null {
-  if (input.serviceName !== PLAY_QA_SERVICE) return null;
+  if (input.serviceName !== PLAY_QA_SERVICE && input.serviceName !== IOS_REVIEW_SERVICE) return null;
   const databaseId = nonEmpty(input.rawDatabaseId);
   if (databaseId === null) return 'missing';
-  return databaseId === PLAY_QA_DATABASE_ID ? null : 'qa_mismatch';
+  const expected = input.serviceName === PLAY_QA_SERVICE ? PLAY_QA_DATABASE_ID : IOS_REVIEW_DATABASE_ID;
+  return databaseId === expected ? null : 'qa_mismatch';
 }
 
 /** Both Cloud Run hosts of the production service (stable and deterministic). */
@@ -1016,15 +1032,21 @@ export function playQaIsolationProblem(input: {
   playCredentials: boolean;
   playUseAdc: boolean;
   applePrivateKey: boolean;
+  applePreferEnvironment?: 'Production' | 'Sandbox';
   billingQa: boolean;
 }): 'storage' | 'task_queue' | 'task_target' | 'task_account' | 'store_credentials' | null {
-  if (input.serviceName !== PLAY_QA_SERVICE) return null;
-  if (input.stagingBucket != null && input.stagingBucket !== PLAY_QA_STAGING_BUCKET) return 'storage';
-  if (input.taskQueue != null && input.taskQueue !== PLAY_QA_TASK_QUEUE) return 'task_queue';
+  if (input.serviceName !== PLAY_QA_SERVICE && input.serviceName !== IOS_REVIEW_SERVICE) return null;
+  const isIosReview = input.serviceName === IOS_REVIEW_SERVICE;
+  const expectedBucket = isIosReview ? IOS_REVIEW_STAGING_BUCKET : PLAY_QA_STAGING_BUCKET;
+  const expectedQueue = isIosReview ? IOS_REVIEW_TASK_QUEUE : PLAY_QA_TASK_QUEUE;
+  const expectedAccount = isIosReview ? IOS_REVIEW_RUNTIME_ACCOUNT : PLAY_QA_RUNTIME_ACCOUNT;
+  if (input.stagingBucket != null && input.stagingBucket !== expectedBucket) return 'storage';
+  if (input.taskQueue != null && input.taskQueue !== expectedQueue) return 'task_queue';
   if (input.taskUrls.some(productionApiHost)) return 'task_target';
   if (input.taskServiceAccount != null
-    && input.taskServiceAccount.toLowerCase() !== PLAY_QA_RUNTIME_ACCOUNT) return 'task_account';
+    && input.taskServiceAccount.toLowerCase() !== expectedAccount) return 'task_account';
   if (input.playCredentials || input.applePrivateKey) return 'store_credentials';
+  if (isIosReview && input.applePreferEnvironment !== 'Sandbox') return 'store_credentials';
   if (input.playUseAdc && !input.billingQa) return 'store_credentials';
   return null;
 }

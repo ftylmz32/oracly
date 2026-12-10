@@ -58,7 +58,7 @@ export async function registerQaSchedulerWorkerRoutes(
     config.appEnv === 'production'
     && (process.env.K_SERVICE ?? '').trim() === 'oracly-api'
     && (config.firestoreDatabaseId === null || config.firestoreDatabaseId === '(default)');
-  if (!config.playQaService && !productionRecoveryAllowed) return;
+  if (!config.playQaService && !config.iosReviewService && !productionRecoveryAllowed) return;
 
   app.post(ENERGY_PENDING_CONSUME_PATH, async (request, reply) => {
     const allowed = await authorize(request).catch(() => false);

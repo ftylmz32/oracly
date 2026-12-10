@@ -7,6 +7,22 @@ export const PLAY_QA_SERVICE = 'oracly-api-play-qa';
 /** QA's own reading staging bucket and task queue (live QA configuration, Q-36). */
 export const PLAY_QA_STAGING_BUCKET = 'oracly-7f613-reading-staging-qa-ew1';
 export const PLAY_QA_TASK_QUEUE = 'oracly-reading-qa';
+/** IOS-REL-02A — isolated Apple App Review Sandbox service and Firestore database. */
+export const IOS_REVIEW_DATABASE_ID = 'oracly-ios-review';
+export const IOS_REVIEW_SERVICE = 'oracly-api-ios-review';
+export const IOS_REVIEW_STAGING_BUCKET = 'oracly-7f613-reading-staging-ios-review-ew1';
+export const IOS_REVIEW_TASK_QUEUE = 'oracly-reading-ios-review';
+export const IOS_REVIEW_RUNTIME_ACCOUNT = 'oracly-api-ios-review-runtime@oracly-7f613.iam.gserviceaccount.com';
+
+export function isSandboxLedgerService(serviceName: string | null | undefined): boolean {
+  return serviceName === PLAY_QA_SERVICE || serviceName === IOS_REVIEW_SERVICE;
+}
+
+export function expectedSandboxDatabaseFor(serviceName: string | null | undefined): string | null {
+  if (serviceName === PLAY_QA_SERVICE) return PLAY_QA_DATABASE_ID;
+  if (serviceName === IOS_REVIEW_SERVICE) return IOS_REVIEW_DATABASE_ID;
+  return null;
+}
 /** A verified Firebase subject's identity key (`auth/identity.ts`). */
 const VERIFIED_IDENTITY_KEY = /^sub:[0-9a-f]{24}$/;
 const QA_NOTIFICATION_ALLOWLIST_MAX = 50;

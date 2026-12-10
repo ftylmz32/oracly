@@ -43,6 +43,7 @@
 import type { AppConfig } from './config.js';
 import {
   FIRESTORE_TARGET_ERROR_CODES,
+  IOS_REVIEW_SERVICE,
   PLAY_QA_SERVICE,
   resolveFirestoreTarget,
   type FirestoreRuntimeContext,
@@ -80,7 +81,7 @@ export type FirestoreEnvSnapshot = Readonly<{
 export type FirestoreGateConfig = Pick<
   AppConfig,
   'firebaseProjectId' | 'firestoreDatabaseId' | 'playQaService' | 'appEnv' | 'entitlementDurableRequired'
->;
+> & { iosReviewService?: boolean };
 
 const STARTUP_REJECTION_CODES: readonly string[] = Object.freeze([
   ...FIRESTORE_TARGET_ERROR_CODES,
@@ -139,7 +140,8 @@ function sameSnapshot(a: FirestoreEnvSnapshot, b: FirestoreEnvSnapshot): boolean
  */
 export function deriveFirestoreStartupContext(snapshot: FirestoreEnvSnapshot): FirestoreRuntimeContext {
   if (snapshot.K_SERVICE === undefined && snapshot.CLOUD_RUN_JOB === undefined) return 'local_development';
-  if (snapshot.K_SERVICE !== undefined && snapshot.K_SERVICE.trim() === PLAY_QA_SERVICE) return 'qa';
+  const service = snapshot.K_SERVICE?.trim();
+  if (service === PLAY_QA_SERVICE || service === IOS_REVIEW_SERVICE) return 'qa';
   return 'production';
 }
 
@@ -187,11 +189,13 @@ export function assertFirestoreStartupTarget(args: {
   if (!sameSnapshot(s0, s1)) fail('env_snapshot_changed');
   const target = decision.target;
   const live = target.context === 'production' || target.context === 'qa';
+  const qaOrReviewService = config.playQaService || config.iosReviewService === true;
   if (
     target.projectId !== config.firebaseProjectId ||
     target.databaseId !== config.firestoreDatabaseId ||
     target.emulatorHost !== (s1.FIRESTORE_EMULATOR_HOST ?? null) ||
-    config.playQaService !== (target.context === 'qa') ||
+    qaOrReviewService !== (target.context === 'qa') ||
+    (config.playQaService && config.iosReviewService === true) ||
     (live && !(config.appEnv === 'production' && config.entitlementDurableRequired === true))
   ) {
     fail('sdk_target_mismatch');

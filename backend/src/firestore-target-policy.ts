@@ -122,9 +122,16 @@
  */
 // Side-effect-free import: reading-billing-qa.ts has no imports and only
 // declares constants and pure functions.
-import { PLAY_QA_DATABASE_ID, PLAY_QA_SERVICE } from './reading/reading-billing-qa.js';
+import {
+  IOS_REVIEW_DATABASE_ID,
+  IOS_REVIEW_SERVICE,
+  PLAY_QA_DATABASE_ID,
+  PLAY_QA_SERVICE,
+  expectedSandboxDatabaseFor,
+  isSandboxLedgerService,
+} from './reading/reading-billing-qa.js';
 
-export { PLAY_QA_DATABASE_ID, PLAY_QA_SERVICE };
+export { IOS_REVIEW_DATABASE_ID, IOS_REVIEW_SERVICE, PLAY_QA_DATABASE_ID, PLAY_QA_SERVICE };
 
 /**
  * Production Cloud Run service name. Taken from verified code, not invented:
@@ -541,10 +548,13 @@ function resolveCloud(
 ): FirestoreTargetDecision {
   if (job !== null) return refuse('cloud_run_job_unsupported');
   if (service === null) return refuse('cloud_run_service_missing');
-  const expectedService = context === 'production' ? PRODUCTION_SERVICE : PLAY_QA_SERVICE;
-  const otherService = context === 'production' ? PLAY_QA_SERVICE : PRODUCTION_SERVICE;
-  if (service === otherService) return refuse('service_context_mismatch');
-  if (service !== expectedService) return refuse('service_unknown');
+  if (context === 'production') {
+    if (isSandboxLedgerService(service)) return refuse('service_context_mismatch');
+    if (service !== PRODUCTION_SERVICE) return refuse('service_unknown');
+  } else {
+    if (service === PRODUCTION_SERVICE) return refuse('service_context_mismatch');
+    if (!isSandboxLedgerService(service)) return refuse('service_unknown');
+  }
 
   // Exact dual production claim (PO D-150 P2-2, PO D-151) for BOTH services:
   // an explicit, positive check of each RAW value on its own (no trim, no
@@ -569,15 +579,17 @@ function resolveCloud(
       return allow(context, project, PRODUCTION_DATABASE_ID, 'production_implicit_default', null);
     }
     if (!DATABASE_ID_SHAPE.test(database)) return refuse('database_invalid');
-    if (database === PLAY_QA_DATABASE_ID) return refuse('production_rejects_qa_database');
+    if (database === PLAY_QA_DATABASE_ID || database === IOS_REVIEW_DATABASE_ID) {
+      return refuse('production_rejects_qa_database');
+    }
     if (database !== PRODUCTION_DATABASE_ID) return refuse('database_mismatch');
     return allow(context, project, database, 'explicit', null);
   }
-  // QA must name its database (same as config.ts firestoreDatabaseProblem :849-857).
+  // QA / isolated review services must name their own paired database.
   if (database === null) return refuse('database_missing');
   if (!DATABASE_ID_SHAPE.test(database)) return refuse('database_invalid');
   if (database === PRODUCTION_DATABASE_ID) return refuse('qa_rejects_production_database');
-  if (database !== PLAY_QA_DATABASE_ID) return refuse('database_mismatch');
+  if (database !== expectedSandboxDatabaseFor(service)) return refuse('database_mismatch');
   return allow(context, project, database, 'explicit', null);
 }
 

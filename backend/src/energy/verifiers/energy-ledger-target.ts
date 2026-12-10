@@ -31,6 +31,7 @@
  */
 import {
   APPROVED_EMULATOR_PROJECTS,
+  IOS_REVIEW_DATABASE_ID,
   LIVE_PROJECT_ID,
   PLAY_QA_DATABASE_ID,
   PRODUCTION_DATABASE_ID,
@@ -76,11 +77,16 @@ export function energyLedgerTarget(config: unknown): EnergyLedgerTarget {
   }
   const live = target.emulatorHost === null && target.projectId === LIVE_PROJECT_ID;
   if (target.context === 'qa') {
-    if (live && target.databaseId === PLAY_QA_DATABASE_ID && registeredConfig.playQaService === true) return 'qa';
+    if (live && target.databaseId === PLAY_QA_DATABASE_ID && registeredConfig.playQaService === true && registeredConfig.iosReviewService !== true) {
+      return 'qa';
+    }
+    if (live && target.databaseId === IOS_REVIEW_DATABASE_ID && registeredConfig.iosReviewService === true && registeredConfig.playQaService === false) {
+      return 'qa';
+    }
     throw new EnergyLedgerTargetError();
   }
   if (target.context === 'production') {
-    if (live && target.databaseId === PRODUCTION_DATABASE_ID && registeredConfig.playQaService === false) {
+    if (live && target.databaseId === PRODUCTION_DATABASE_ID && registeredConfig.playQaService === false && registeredConfig.iosReviewService !== true) {
       return 'production';
     }
     throw new EnergyLedgerTargetError();
@@ -88,7 +94,8 @@ export function energyLedgerTarget(config: unknown): EnergyLedgerTarget {
   if (LOCAL_CONTEXTS.has(target.context)
     && typeof target.emulatorHost === 'string' && target.emulatorHost !== ''
     && APPROVED_EMULATOR_PROJECTS.includes(target.projectId)
-    && registeredConfig.playQaService === false) {
+    && registeredConfig.playQaService === false
+    && registeredConfig.iosReviewService !== true) {
     return 'production';
   }
   throw new EnergyLedgerTargetError();

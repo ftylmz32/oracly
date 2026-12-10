@@ -4,6 +4,9 @@ import './types.js';
 import { AiProxyService } from './ai/service.js';
 import type { AppCheckVerifier } from './auth/app-check.js';
 import { createAppCheckVerifier } from './auth/app-check.js';
+import { isAppleReviewIdentityAllowed } from './auth/apple-review-allowlist.js';
+import { createAuthenticationService } from './auth/create-auth.js';
+import { requireAuth } from './middleware/auth.js';
 import type { AppConfig } from './config.js';
 import { ErrorCode, ProxyError, errorEnvelope } from './errors.js';
 import { createRequestId, logSafe } from './logging.js';
@@ -66,7 +69,7 @@ import {
   createReadingStagedObjectStore,
   type ReadingStagedObjectStore,
 } from './reading/staged-object-store.js';
-import { systemClock, type ServerClock } from './reading/clock.js';
+import { systemClock, toEpochMs, type ServerClock } from './reading/clock.js';
 import { provisionalWaitPolicy, type WaitPolicy } from './reading/wait-policy.js';
 import type { GemLedger } from './reading/gem-ledger.js';
 import type { FirestoreLike } from './billing/entitlement-repository.js';
@@ -177,6 +180,8 @@ export type BuildOptions = {
   energyStoreNotices?: FortuneNotificationRouteOptions['energyNotice'];
   /** D-222 B2 — review credits built by the composition root; omitted → null (no review credit). */
   reviewCredits?: ReviewCreditsOption;
+  /** IOS-REL-02A — fail-closed review-grant verifier for `oracly-api-ios-review` (no review import here). */
+  iosReviewAccessActive?: (identityKey: string, nowMs: number) => Promise<boolean>;
   /** Durable free-text day counter. Same Firestore as the gem ledger. */
   freeTextQuotaStore?: FirestoreLike;
   /** Coffee, palm, and dream daily allowances. Separate from free text. */
@@ -342,6 +347,52 @@ export async function buildServer(options: BuildOptions) {
     });
     return reply.code(500).send(errorEnvelope(ErrorCode.internalError));
   });
+
+  if (config.iosReviewService) {
+    const reviewGateAuth = requireAuth(createAuthenticationService(config));
+    const reviewGateClock = options.readingClock ?? systemClock();
+    app.addHook('preHandler', async (request, reply) => {
+      const path = request.url.split('?', 1)[0] ?? '';
+      if (
+        path === '/health'
+        || path.startsWith('/internal/')
+        || path.startsWith('/v1/internal/')
+        || path === '/v1/billing/apple-notifications'
+        || path.startsWith('/v1/billing/fortune-pack/notifications')
+      ) {
+        return;
+      }
+      // Fail-closed: Apple Review environment requires a non-empty server UID allowlist.
+      if (config.appleReviewAllowedIdentityKeys.size === 0) {
+        return reply.code(403).send(errorEnvelope(ErrorCode.forbidden));
+      }
+      await reviewGateAuth(request, reply);
+      if (reply.sent) return;
+      const identityKey = request.identityKey?.trim() ?? '';
+      if (!identityKey) {
+        return reply.code(401).send(errorEnvelope(ErrorCode.unauthorized));
+      }
+      // Verified Firebase UID must be in server-side APPLE_REVIEW_ALLOWED_UIDS (never client-controlled).
+      if (!isAppleReviewIdentityAllowed(identityKey, config.appleReviewAllowedIdentityKeys)) {
+        return reply.code(403).send(errorEnvelope(ErrorCode.forbidden));
+      }
+      // Allowlisted Apple reviewer may activate or inspect their Review Access grant.
+      if (path === '/v1/review-access/activate' || path === '/v1/review-access/status') {
+        return;
+      }
+      // All other /v1/* routes require BOTH allowlisted UID AND active Review Access grant.
+      if (!config.reviewAccessEnabled || typeof options.iosReviewAccessActive !== 'function') {
+        return reply.code(403).send(errorEnvelope(ErrorCode.forbidden));
+      }
+      const active = await options.iosReviewAccessActive(
+        identityKey,
+        toEpochMs(reviewGateClock.now()),
+      ).catch(() => false);
+      if (!active) {
+        return reply.code(403).send(errorEnvelope(ErrorCode.forbidden));
+      }
+    });
+  }
 
   await registerHealth(app, config, appCheck);
   // G10B — Premium refund/cancel/revoke reflection: one repository and one

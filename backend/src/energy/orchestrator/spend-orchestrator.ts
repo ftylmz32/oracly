@@ -111,7 +111,7 @@
  */
 import { assertNoDeletionBarrier } from '../../account/deletion-barrier.js';
 import type { FirestoreDocRefLike, FirestoreLike, FirestoreTransactionLike } from '../../billing/entitlement-repository.js';
-import { PLAY_QA_SERVICE } from '../../reading/reading-billing-qa.js';
+import { IOS_REVIEW_SERVICE, PLAY_QA_SERVICE } from '../../reading/reading-billing-qa.js';
 import { runLedgerTransaction } from '../../reading/reading-transaction.js';
 import { toEpochMs, type ServerClock } from '../../reading/clock.js';
 import { EnergyLedgerError } from '../energy-ledger-errors.js';
@@ -1575,10 +1575,11 @@ export function createHeldReconcileWorker(
     productionSchedulerBound?: boolean;
   },
 ): HeldReconcileWorker {
+  const service = (process.env.K_SERVICE ?? '').trim();
   const qaBound = deps?.qaSchedulerBound === true
-    && (process.env.K_SERVICE ?? '').trim() === PLAY_QA_SERVICE;
+    && (service === PLAY_QA_SERVICE || service === IOS_REVIEW_SERVICE);
   const prodBound = deps?.productionSchedulerBound === true
-    && (process.env.K_SERVICE ?? '').trim() === 'oracly-api';
+    && service === 'oracly-api';
   if (!spendTestContextActive() && !qaBound && !prodBound) throw new SpendError('test_factory_not_allowed');
   if (!deps || typeof deps.candidates !== 'function') throw new SpendError('not_configured');
   const source = deps.candidates;
