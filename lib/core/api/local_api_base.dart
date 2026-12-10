@@ -4,6 +4,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
+import '../config/ios_review_session_router.dart';
 import '../config/oracly_runtime_config.dart';
 import '../config/oracly_runtime_keys.dart';
 import '../config/play_qa_endpoint.dart';
@@ -11,6 +12,11 @@ import '../config/release_endpoint_policy.dart';
 
 /// [iosReleaseClient] is set in tests. Production iOS uses the device platform.
 String resolveOraclyApiBase({bool? iosReleaseClient}) {
+  final ios = iosReleaseClient ?? IosReviewSessionRouter.isIosPlatform;
+  if (ios) {
+    final reviewOrigin = IosReviewSessionRouter.activeOrigin;
+    if (reviewOrigin != null) return reviewOrigin;
+  }
   final configured = AppConfig.instance.apiBaseUrl.trim();
   if (AppConfig.instance.environment.isPlayQa) {
     return PlayQaEndpoint.originOrEmpty(

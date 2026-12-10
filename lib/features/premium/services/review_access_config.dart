@@ -10,8 +10,10 @@ abstract final class ReviewAccessConfig {
   ReviewAccessConfig._();
 
   static String? resolveActivateUrl({bool? releaseLocked}) {
-    final billingUrl =
-        PremiumBillingConfig.resolveVerifyUrl(releaseLocked: releaseLocked);
+    final billingUrl = PremiumBillingConfig.resolveVerifyUrl(
+      releaseLocked: releaseLocked,
+      includeIosReviewSession: false,
+    );
     if (billingUrl == null || billingUrl.isEmpty) return null;
     final uri = Uri.tryParse(billingUrl);
     if (uri == null) return null;

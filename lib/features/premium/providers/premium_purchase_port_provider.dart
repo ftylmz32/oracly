@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
 import '../../../core/auth/user_local_data_isolation.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../../../core/domain/repositories/premium_repository.dart';
 import '../models/premium_purchase_credentials.dart';
 import '../services/premium_purchase_port.dart';
@@ -30,17 +31,23 @@ final premiumPurchasePortProvider = Provider<PremiumPurchasePort>((ref) {
     () => ref.read(premiumRepositoryProvider),
     playAccountTag: verifyUrl == null
         ? null
-        : () => requestPremiumAccountTag(
-            verifyUrl: verifyUrl,
-            token: () => ref.read(tokenManagerProvider).getAccessToken(),
-          ),
+        : () {
+            final liveUrl = PremiumBillingConfig.resolveVerifyUrl() ?? verifyUrl;
+            return requestPremiumAccountTag(
+              verifyUrl: liveUrl,
+              token: () => ref.read(tokenManagerProvider).getAccessToken(),
+            );
+          },
     // iOS always gets a token source: no verify URL -> null -> no purchase.
-    appleAccountToken: () async => verifyUrl == null
-        ? null
-        : (await requestPremiumAccountTags(
-            verifyUrl: verifyUrl,
-            token: () => ref.read(tokenManagerProvider).getAccessToken(),
-          ))?.appleAccountToken,
+    appleAccountToken: () async {
+      if (IosReviewSessionRouter.isFinancialRoutingBlocked) return null;
+      final liveUrl = PremiumBillingConfig.resolveVerifyUrl() ?? verifyUrl;
+      if (liveUrl == null) return null;
+      return (await requestPremiumAccountTags(
+        verifyUrl: liveUrl,
+        token: () => ref.read(tokenManagerProvider).getAccessToken(),
+      ))?.appleAccountToken;
+    },
   );
   ref.onDispose(() => unawaited(port.dispose()));
   return port;

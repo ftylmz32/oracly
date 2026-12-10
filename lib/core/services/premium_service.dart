@@ -16,6 +16,7 @@ import '../../features/premium/services/store_premium_purchase.dart';
 import '../../features/premium/services/unavailable_premium_purchase.dart';
 import '../auth/account_deletion_pending_state.dart';
 import '../auth/user_local_data_isolation.dart';
+import '../config/ios_review_session_router.dart';
 import '../data/repositories/review_access_repository.dart';
 import '../domain/models/premium_plan.dart';
 import '../domain/repositories/premium_repository.dart';
@@ -131,6 +132,7 @@ class PremiumService {
   DateTime Function() reviewClock = DateTime.now;
 
   Future<void> _clearReview(ReviewAccessRepository repo) async {
+    IosReviewSessionRouter.clear();
     if (!_reviewOwnerReady) return;
     await UserLocalDataIsolation.runOwnerScopedMutation(() async {
       if (!_reviewOwnerReady) return;
@@ -152,7 +154,10 @@ class PremiumService {
   ///   already-proven, unexpired grant; never creates or extends one.
   Future<bool> reviewAccessActive() async {
     final repo = _reviewAccessRepository;
-    if (repo == null || !repo.isGrantedLocally) return false;
+    if (repo == null || !repo.isGrantedLocally) {
+      IosReviewSessionRouter.clear();
+      return false;
+    }
     if (!repo.belongsToCurrentOwner) {
       await _clearReview(repo);
       return false;
@@ -173,6 +178,14 @@ class PremiumService {
       if (nowMs >= status.expiresAtMs!) {
         await _clearReview(repo);
         return false;
+      }
+      if (status.reviewSessionOrigin != null) {
+        IosReviewSessionRouter.activate(
+          origin: status.reviewSessionOrigin,
+          expiresAtMs: status.expiresAtMs!,
+        );
+      } else {
+        IosReviewSessionRouter.clear();
       }
       if (_reviewOwnerReady) {
         await UserLocalDataIsolation.runOwnerScopedMutation(() async {
@@ -223,6 +236,14 @@ class PremiumService {
         'local_persist_failed',
         definitive: false,
       );
+    }
+    if (result.reviewSessionOrigin != null) {
+      IosReviewSessionRouter.activate(
+        origin: result.reviewSessionOrigin,
+        expiresAtMs: expiresAtMs,
+      );
+    } else {
+      IosReviewSessionRouter.clear();
     }
     return result;
   }

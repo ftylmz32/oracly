@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../../app/providers/app_providers.dart';
+import '../../../core/api/local_api_base.dart';
 import '../../../core/auth/firebase/firebase_app_check_token.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/app_environment.dart';
@@ -83,6 +84,7 @@ final energyPurchasesProvider = Provider<EnergyPurchases?>((ref) {
     server: server,
     storage: PlatformSecureStorage(),
     currentUid: uid,
+    currentOrigin: resolveOraclyApiBase,
     platform: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
     onChanged: () => ref.invalidate(energyBalanceProvider),
     productIds: EnergyRules.packs.keys.toSet(),

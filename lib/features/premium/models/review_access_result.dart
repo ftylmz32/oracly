@@ -7,6 +7,7 @@ class ReviewAccessResult {
     this.reason,
     this.definitive = true,
     this.expiresAtMs,
+    this.reviewSessionOrigin,
   });
 
   final bool granted;
@@ -22,8 +23,17 @@ class ReviewAccessResult {
   /// say (older backend) — the client then never keeps the grant on its own.
   final int? expiresAtMs;
 
-  factory ReviewAccessResult.granted({int? expiresAtMs}) =>
-      ReviewAccessResult(granted: true, expiresAtMs: expiresAtMs);
+  /// IOS-REL-03: Server-authorized isolated Apple Review HTTPS origin, or null.
+  final String? reviewSessionOrigin;
+
+  factory ReviewAccessResult.granted({
+    int? expiresAtMs,
+    String? reviewSessionOrigin,
+  }) => ReviewAccessResult(
+    granted: true,
+    expiresAtMs: expiresAtMs,
+    reviewSessionOrigin: reviewSessionOrigin,
+  );
 
   factory ReviewAccessResult.denied(String reason, {bool definitive = true}) =>
       ReviewAccessResult(granted: false, reason: reason, definitive: definitive);

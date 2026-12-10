@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../purchase/fortune_pack_store_port.dart';
 import 'energy_purchase_receipt.dart';
 import 'energy_wallet_client.dart';
@@ -34,6 +35,7 @@ class HttpEnergyPackServer implements FortunePackServer {
 
   @override
   Future<FortunePackServerReceipt> accountTag() async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return _retry;
     try {
       final response = await _client
           .get(Uri.parse(ApiEndpoints.energyPurchaseBinding), headers: await _headers())
@@ -58,6 +60,7 @@ class HttpEnergyPackServer implements FortunePackServer {
     String? transactionId,
     bool clientFinished = false,
   }) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return _retry;
     if (clientFinished) return const FortunePackServerReceipt(status: 'finished');
     final body = <String, Object?>{
       'platform': platform,

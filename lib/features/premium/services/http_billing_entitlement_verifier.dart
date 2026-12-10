@@ -10,22 +10,28 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/config/ios_review_session_router.dart';
 import '../models/premium_verify_result.dart';
 import 'premium_entitlement_verifier.dart';
 
 class HttpBillingEntitlementVerifier implements PremiumEntitlementVerifier {
   HttpBillingEntitlementVerifier({
     required this.verifyUrl,
+    this.verifyUrlResolver,
     this.accessTokenProvider,
     http.Client? client,
   }) : _client = client ?? http.Client();
 
   final String verifyUrl;
+  final String? Function()? verifyUrlResolver;
   final Future<String?> Function()? accessTokenProvider;
   final http.Client _client;
 
+  String get _effectiveVerifyUrl =>
+      (verifyUrlResolver?.call() ?? verifyUrl).trim();
+
   @override
-  bool get isRemoteVerifierConfigured => verifyUrl.trim().isNotEmpty;
+  bool get isRemoteVerifierConfigured => _effectiveVerifyUrl.isNotEmpty;
 
   @override
   Future<PremiumVerifyResult> verify({
@@ -34,6 +40,9 @@ class HttpBillingEntitlementVerifier implements PremiumEntitlementVerifier {
     required String purchaseToken,
     String? transactionId,
   }) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) {
+      return PremiumVerifyResult.error('review_isolation_unavailable');
+    }
     if (!isRemoteVerifierConfigured) {
       return PremiumVerifyResult.unverified('provider_not_configured');
     }
@@ -45,7 +54,7 @@ class HttpBillingEntitlementVerifier implements PremiumEntitlementVerifier {
       }
       final response = await _client
           .post(
-            Uri.parse(verifyUrl),
+            Uri.parse(_effectiveVerifyUrl),
             headers: headers,
             body: jsonEncode({
               'platform': platform,

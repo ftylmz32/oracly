@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app_environment.dart';
+import 'ios_review_session_router.dart';
 import 'oracly_runtime_keys.dart';
 import 'play_qa_endpoint.dart';
 import 'release_endpoint_policy.dart';
@@ -115,7 +116,10 @@ class OraclyRuntimeConfig {
     return null;
   }
 
-  factory OraclyRuntimeConfig.resolve({bool? releaseLocked}) {
+  factory OraclyRuntimeConfig.resolve({
+    bool? releaseLocked,
+    bool includeIosReviewSession = true,
+  }) {
     final locked = releaseLocked ?? kReleaseMode;
     final rawEnvironment = readRaw(OraclyRuntimeKeys.appEnv)?.toLowerCase();
     final environment = AppEnvironment.fromString(
@@ -123,6 +127,10 @@ class OraclyRuntimeConfig {
     );
     final isInternal = rawEnvironment == 'internal';
     final isDev = environment.isDevelopment;
+    final reviewOrigin =
+        includeIosReviewSession && !environment.isPlayQa && !isInternal
+            ? IosReviewSessionRouter.activeOrigin
+            : null;
     String? endpoint(String key) => ReleaseEndpointPolicy.sanitize(
       raw: readRaw(key),
       isDevelopment: isDev,
@@ -139,11 +147,15 @@ class OraclyRuntimeConfig {
           ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.aiProxyUrl))
           : isInternal
           ? null
+          : reviewOrigin != null
+          ? '$reviewOrigin/v1/ai/complete'
           : endpoint(OraclyRuntimeKeys.aiProxyUrl),
       billingVerifyUrl: environment.isPlayQa
           ? PlayQaEndpoint.accepted(readRaw(OraclyRuntimeKeys.billingVerifyUrl))
           : isInternal
           ? internalBillingVerifyUrl
+          : reviewOrigin != null
+          ? '$reviewOrigin/v1/billing/verify'
           : endpoint(OraclyRuntimeKeys.billingVerifyUrl),
       privacyPolicyUrl: _publicDoc(
         ReleaseEndpointPolicy.sanitize(

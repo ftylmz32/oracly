@@ -2,7 +2,10 @@ import {
   loadGooglePlayCredentials,
   resolveAppleRootCertificates,
 } from './billing/load-credentials.js';
-import { parseAppleReviewUidAllowlist } from './auth/apple-review-allowlist.js';
+import {
+  parseAppleReviewOrigin,
+  parseAppleReviewUidAllowlist,
+} from './auth/apple-review-allowlist.js';
 import {
   iosReleaseWorkerProblem,
   STABLE_SERVICE_ORIGIN,
@@ -333,6 +336,8 @@ export type AppConfig = {
   iosReviewService: boolean;
   /** IOS-REL-02B — server-side Firebase UID allowlist (hashed to identityKeys) for Apple Sandbox review. Default empty (fail-closed). */
   appleReviewAllowedIdentityKeys: ReadonlySet<string>;
+  /** IOS-REL-03 — server-controlled HTTPS origin of the isolated Apple Review service (strict allowlist). */
+  appleReviewOrigin: string | null;
   /** QA push allowlist (verified identity keys). Empty: QA sends no push at all. */
   qaNotificationAllowlist: ReadonlySet<string>;
   /**
@@ -707,6 +712,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     playQaService: nonEmpty(env.K_SERVICE) === PLAY_QA_SERVICE,
     iosReviewService: nonEmpty(env.K_SERVICE) === IOS_REVIEW_SERVICE,
     appleReviewAllowedIdentityKeys: parseAppleReviewUidAllowlist(env.APPLE_REVIEW_ALLOWED_UIDS),
+    appleReviewOrigin: parseAppleReviewOrigin(env.APPLE_REVIEW_ORIGIN),
     qaNotificationAllowlist: parseQaNotificationAllowlist(env.ORACLY_QA_READING_TEST_USERS),
     paidReadingCreditsRequired: parseBool(env.ORACLY_PAID_READING_CREDITS, false),
     paidFortuneDailyBudgetUsdMicros: parseUsdMicros(env.ORACLY_PAID_FORTUNE_DAILY_BUDGET_USD),

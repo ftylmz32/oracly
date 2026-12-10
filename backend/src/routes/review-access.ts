@@ -17,6 +17,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { AppCheckVerifier } from '../auth/app-check.js';
 import { createAppCheckVerifier } from '../auth/app-check.js';
+import { isAppleReviewIdentityAllowed } from '../auth/apple-review-allowlist.js';
 import { createAuthenticationService } from '../auth/create-auth.js';
 import type { AppConfig } from '../config.js';
 import { ErrorCode, errorEnvelope } from '../errors.js';
@@ -199,7 +200,19 @@ export async function registerReviewAccessRoutes(
         log(outcome.idempotent ? 'granted_idempotent' : 'granted');
         // expiresAtMs lets the client stop showing review access on time,
         // even offline. Older clients read only `granted`.
-        return reply.code(200).send({ granted: true, expiresAtMs: outcome.expiresAtMs });
+        // IOS-REL-03: emit server-verified isolated review origin ONLY for
+        // allowlisted Apple review identities when configured on production.
+        const reviewSessionOrigin =
+          !config.iosReviewService
+          && config.appleReviewOrigin
+          && isAppleReviewIdentityAllowed(identityKey, config.appleReviewAllowedIdentityKeys)
+            ? config.appleReviewOrigin
+            : undefined;
+        return reply.code(200).send({
+          granted: true,
+          expiresAtMs: outcome.expiresAtMs,
+          ...(reviewSessionOrigin ? { reviewSessionOrigin } : {}),
+        });
       }
       log(outcome.reason);
       if (outcome.reason === 'unavailable') {
@@ -260,7 +273,21 @@ export async function registerReviewAccessRoutes(
         return done(503, off('unavailable'), 'unavailable');
       }
       if (status.active) {
-        return done(200, { active: true, expiresAtMs: status.expiresAtMs }, 'active');
+        const reviewSessionOrigin =
+          !config.iosReviewService
+          && config.appleReviewOrigin
+          && isAppleReviewIdentityAllowed(identityKey, config.appleReviewAllowedIdentityKeys)
+            ? config.appleReviewOrigin
+            : undefined;
+        return done(
+          200,
+          {
+            active: true,
+            expiresAtMs: status.expiresAtMs,
+            ...(reviewSessionOrigin ? { reviewSessionOrigin } : {}),
+          },
+          'active',
+        );
       }
       return done(200, off(status.reason), status.reason);
     },

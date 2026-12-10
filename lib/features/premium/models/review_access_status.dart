@@ -14,17 +14,23 @@ class ReviewAccessStatus {
     required this.definitive,
     this.expiresAtMs,
     this.reason,
+    this.reviewSessionOrigin,
   });
 
   final bool active;
   final bool definitive;
   final int? expiresAtMs;
   final String? reason;
+  final String? reviewSessionOrigin;
 
-  factory ReviewAccessStatus.active(int expiresAtMs) => ReviewAccessStatus._(
+  factory ReviewAccessStatus.active(
+    int expiresAtMs, {
+    String? reviewSessionOrigin,
+  }) => ReviewAccessStatus._(
     active: true,
     definitive: true,
     expiresAtMs: expiresAtMs,
+    reviewSessionOrigin: reviewSessionOrigin,
   );
 
   factory ReviewAccessStatus.inactive(String reason) =>

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import 'energy_balance.dart';
 
 /// Auth and App Check headers required by every energy route.
@@ -79,6 +80,7 @@ class EnergyWalletClient {
 
   /// Null for any failure: the screen then shows no number.
   Future<EnergyBalance?> balance() async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return null;
     try {
       final response = await _client
           .get(Uri.parse(ApiEndpoints.energyBalance), headers: await _headers())

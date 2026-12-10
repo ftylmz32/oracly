@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../offer/fortune_pack_offer.dart';
 import 'fortune_pack_purchase_flow.dart';
@@ -17,6 +18,7 @@ class FortunePackRecovery {
     required this.currentUid,
     required this.platform,
     required this.onChanged,
+    this.currentOrigin,
     this.restore,
     this.productIds = ids,
     this.storageKey = 'fortune_pack_unfinished_v1',
@@ -32,6 +34,7 @@ class FortunePackRecovery {
   final FortunePackServer server;
   final SecureStorage storage;
   final String? Function() currentUid;
+  final String Function()? currentOrigin;
   final String platform;
   final void Function() onChanged;
   StreamSubscription<List<PurchaseDetails>>? _sub;
@@ -100,15 +103,27 @@ class FortunePackRecovery {
     return raw == null ? [] : jsonDecode(raw) as List<dynamic>;
   }
 
+  String _originTag() => (currentOrigin?.call() ?? '').trim();
+
   void retry() => _enqueue(() async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return;
     final uid = currentUid()?.trim() ?? '';
     if (uid.isEmpty) return;
     if (_restoredUid != uid && restore != null) {
       await restore!();
       _restoredUid = uid;
     }
+    final liveOrigin = _originTag();
     for (final row in await _load(uid)) {
       if (currentUid()?.trim() != uid) return;
+      final rowOrigin = (row['origin'] as String?)?.trim() ?? '';
+      if (rowOrigin.isNotEmpty &&
+          liveOrigin.isNotEmpty &&
+          rowOrigin != liveOrigin) {
+        // Never send a pending transaction to a different backend environment
+        // (e.g. an Apple Sandbox review proof must never hit production).
+        continue;
+      }
       final p = PurchaseDetails(
         productID: row['product'] as String,
         purchaseID: row['id'] as String?,
@@ -120,14 +135,26 @@ class FortunePackRecovery {
         ),
         status: PurchaseStatus.restored,
       );
-      await _accept(p, uid);
+      await _accept(p, uid, expectedOrigin: rowOrigin);
     }
   });
 
-  Future<void> _accept(PurchaseDetails p, String uid) async {
+  Future<void> _accept(
+    PurchaseDetails p,
+    String uid, {
+    String? expectedOrigin,
+  }) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return;
     if (uid.isEmpty ||
         currentUid()?.trim() != uid ||
         !productIds.contains(p.productID)) {
+      return;
+    }
+    final liveOrigin = _originTag();
+    final pinnedOrigin = expectedOrigin?.trim() ?? '';
+    if (pinnedOrigin.isNotEmpty &&
+        liveOrigin.isNotEmpty &&
+        pinnedOrigin != liveOrigin) {
       return;
     }
     if (p.status == PurchaseStatus.purchased ||
@@ -136,7 +163,12 @@ class FortunePackRecovery {
       if (token.isEmpty) return;
       final rows = await _load(uid);
       rows.removeWhere((r) => r['token'] == token);
-      rows.add({'product': p.productID, 'token': token, 'id': p.purchaseID});
+      rows.add({
+        'product': p.productID,
+        'token': token,
+        'id': p.purchaseID,
+        if (liveOrigin.isNotEmpty) 'origin': liveOrigin,
+      });
       // Persist before verify: the server may consume even if its reply is lost.
       await storage.write(_key(uid), jsonEncode(rows));
     }

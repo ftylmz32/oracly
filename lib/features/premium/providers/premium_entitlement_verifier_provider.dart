@@ -16,6 +16,7 @@ final premiumEntitlementVerifierProvider =
     final tokenManager = ref.watch(tokenManagerProvider);
     return HttpBillingEntitlementVerifier(
       verifyUrl: url,
+      verifyUrlResolver: PremiumBillingConfig.resolveVerifyUrl,
       accessTokenProvider: tokenManager.getAccessToken,
     );
   }

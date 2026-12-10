@@ -11,6 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SignJWT } from 'jose';
 import {
+  isExactAppleReviewOrigin,
+  parseAppleReviewOrigin,
   parseAppleReviewUidAllowlist,
   isAppleReviewIdentityAllowed,
 } from '../dist/auth/apple-review-allowlist.js';
@@ -411,5 +413,150 @@ test('IOS-REL-02B: missing APPLE_REVIEW_ALLOWED_UIDS denies everyone (fail-close
   });
   assert.equal(playAct.statusCode, 200);
   assert.equal(playAct.json().granted, true);
+  assert.equal(playAct.json().reviewSessionOrigin, undefined);
   await playApp.close();
+});
+
+test('IOS-REL-03: parseAppleReviewOrigin enforces strict HTTPS allowlist for oracly-api-ios-review only', () => {
+  assert.equal(
+    parseAppleReviewOrigin('https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app'),
+    'https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app',
+  );
+  assert.equal(
+    parseAppleReviewOrigin('https://ORACLY-API-IOS-REVIEW-uya7zqzwra-ew.a.run.app/'),
+    'https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app',
+  );
+  assert.equal(parseAppleReviewOrigin('http://oracly-api-ios-review-uya7zqzwra-ew.a.run.app'), null);
+  assert.equal(parseAppleReviewOrigin('https://oracly-api-uya7zqzwra-ew.a.run.app'), null);
+  assert.equal(parseAppleReviewOrigin('https://ios---oracly-api-uya7zqzwra-ew.a.run.app'), null);
+  assert.equal(parseAppleReviewOrigin('https://oracly-api-play-qa-uya7zqzwra-ew.a.run.app'), null);
+  assert.equal(parseAppleReviewOrigin('https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app/v1'), null);
+  assert.equal(parseAppleReviewOrigin('https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app?x=1'), null);
+  assert.equal(parseAppleReviewOrigin('https://evil.example.com'), null);
+  assert.equal(parseAppleReviewOrigin(''), null);
+  assert.equal(parseAppleReviewOrigin(undefined), null);
+  // Exact configured origin match: unconfigured -> closed; different Cloud Run host -> rejected
+  const configured = 'https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app';
+  assert.equal(isExactAppleReviewOrigin(configured, configured), true);
+  assert.equal(isExactAppleReviewOrigin('https://oracly-api-ios-review-other12345-ew.a.run.app', configured), false);
+  assert.equal(isExactAppleReviewOrigin(configured, null), false);
+  assert.equal(isExactAppleReviewOrigin(configured, ''), false);
+});
+
+test('IOS-REL-03: production emits reviewSessionOrigin ONLY for allowlisted Apple UID and zero-loop bootstrap succeeds', async () => {
+  const REVIEW_ORIGIN = 'https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app';
+  const nowMs = Date.parse('2026-12-10T12:00:00.000Z');
+  const clock = { now: () => new Date(nowMs) };
+  configureIosReviewEnv(ALLOWED_UID);
+  const baseCfg = loadConfig({
+    ...process.env,
+    APPLE_REVIEW_ORIGIN: REVIEW_ORIGIN,
+  });
+  const prodCfg = Object.freeze({
+    ...baseCfg,
+    authMode: 'hs256',
+    jwksUrl: null,
+    jwtSecret: JWT_SECRET,
+    iosReviewService: false,
+    playQaService: false,
+  });
+  const isoCfg = Object.freeze({
+    ...baseCfg,
+    authMode: 'hs256',
+    jwksUrl: null,
+    jwtSecret: JWT_SECRET,
+    iosReviewService: true,
+    playQaService: false,
+  });
+  const prodStore = makeQueryableStore();
+  const isoStore = makeQueryableStore();
+  const prodReviewRepo = new ReviewAccessRepository(prodStore, reviewAccessPolicy(prodCfg));
+  const isoReviewRepo = new ReviewAccessRepository(isoStore, reviewAccessPolicy(isoCfg));
+
+  const makeApp = (cfg, repo, store) =>
+    buildServer({
+      config: cfg,
+      logger: false,
+      aiConsentRecords: wireAiConsent(cfg, store, undefined) ?? undefined,
+      appCheck: { mode: 'bypass', verify: async () => ({ ok: true }) },
+      entitlementRepository: {
+        getBinding: async () => null,
+        claimPurchase: async () => ({ status: 'claimed' }),
+        updateBindingStatus: async () => {},
+      },
+      readingClock: clock,
+      iosReviewAccessActive: (identityKey, ms) => repo.isActive(identityKey, ms),
+      registerReviewAccess: (routeApp, routeConfig, deps) =>
+        registerReviewAccessRoutes(routeApp, routeConfig, {
+          appCheck: deps.appCheck,
+          repository: repo,
+          clock: deps.clock,
+          sharedWindowStore: deps.sharedWindowStore,
+        }),
+    });
+
+  const prodApp = await makeApp(prodCfg, prodReviewRepo, prodStore);
+  const isoApp = await makeApp(isoCfg, isoReviewRepo, isoStore);
+  try {
+    const allowedToken = await signJwt(ALLOWED_UID, prodCfg);
+    const playToken = await signJwt('googlePlayReviewer999', prodCfg);
+
+    // 1. Google Play reviewer on production -> granted, NO reviewSessionOrigin.
+    const playAct = await prodApp.inject({
+      method: 'POST', url: '/v1/review-access/activate',
+      headers: { authorization: `Bearer ${playToken}` },
+      payload: { code: REVIEW_CODE },
+    });
+    assert.equal(playAct.statusCode, 200);
+    assert.equal(playAct.json().granted, true);
+    assert.equal(playAct.json().reviewSessionOrigin, undefined);
+
+    const playStatus = await prodApp.inject({
+      method: 'GET', url: '/v1/review-access/status',
+      headers: { authorization: `Bearer ${playToken}` },
+    });
+    assert.equal(playStatus.statusCode, 200);
+    assert.equal(playStatus.json().active, true);
+    assert.equal(playStatus.json().reviewSessionOrigin, undefined);
+
+    // 2. Allowlisted Apple reviewer on production -> granted WITH reviewSessionOrigin.
+    const appleProdAct = await prodApp.inject({
+      method: 'POST', url: '/v1/review-access/activate',
+      headers: { authorization: `Bearer ${allowedToken}` },
+      payload: { code: REVIEW_CODE },
+    });
+    assert.equal(appleProdAct.statusCode, 200);
+    assert.equal(appleProdAct.json().granted, true);
+    assert.equal(appleProdAct.json().reviewSessionOrigin, REVIEW_ORIGIN);
+
+    // 3. Zero-loop bootstrap: client mirrors activate(code) to isolated review service.
+    const appleIsoAct = await isoApp.inject({
+      method: 'POST', url: '/v1/review-access/activate',
+      headers: { authorization: `Bearer ${allowedToken}` },
+      payload: { code: REVIEW_CODE },
+    });
+    assert.equal(appleIsoAct.statusCode, 200);
+    assert.equal(appleIsoAct.json().granted, true);
+    // Isolated service itself never re-emits reviewSessionOrigin (no loop).
+    assert.equal(appleIsoAct.json().reviewSessionOrigin, undefined);
+
+    // 4. Subsequent protected call on isolated review service succeeds immediately.
+    const isoConsent = await isoApp.inject({
+      method: 'GET', url: '/v1/user/ai-consent',
+      headers: { authorization: `Bearer ${allowedToken}` },
+    });
+    assert.notEqual(isoConsent.statusCode, 403);
+
+    // 5. Status check on production re-emits reviewSessionOrigin for cold-start re-routing.
+    const appleProdStatus = await prodApp.inject({
+      method: 'GET', url: '/v1/review-access/status',
+      headers: { authorization: `Bearer ${allowedToken}` },
+    });
+    assert.equal(appleProdStatus.statusCode, 200);
+    assert.equal(appleProdStatus.json().active, true);
+    assert.equal(appleProdStatus.json().reviewSessionOrigin, REVIEW_ORIGIN);
+  } finally {
+    await prodApp.close();
+    await isoApp.close();
+  }
 });

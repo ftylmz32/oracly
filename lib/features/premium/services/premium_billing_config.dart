@@ -9,8 +9,13 @@ abstract final class PremiumBillingConfig {
   /// Explicit only: --dart-define=ORACLY_BILLING_VERIFY_URL= or dotenv.
   /// Empty / invalid release URL → [LocalCacheEntitlementVerifier].
   /// Never silently uses localhost or plain HTTP in release.
-  static String? resolveVerifyUrl({bool? releaseLocked}) {
-    return OraclyRuntimeConfig.resolve(releaseLocked: releaseLocked)
-        .billingVerifyUrl;
+  static String? resolveVerifyUrl({
+    bool? releaseLocked,
+    bool includeIosReviewSession = true,
+  }) {
+    return OraclyRuntimeConfig.resolve(
+      releaseLocked: releaseLocked,
+      includeIosReviewSession: includeIosReviewSession,
+    ).billingVerifyUrl;
   }
 }

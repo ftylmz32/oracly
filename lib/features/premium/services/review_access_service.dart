@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/config/ios_review_session_router.dart';
 import '../models/review_access_result.dart';
 import '../models/review_access_status.dart';
 
@@ -113,7 +114,21 @@ class HttpReviewAccessService implements ReviewAccessService {
       }
       final granted = body['granted'] == true;
       if (granted) {
-        return ReviewAccessResult.granted(expiresAtMs: _epochMs(body['expiresAtMs']));
+        final primaryExpiry = _epochMs(body['expiresAtMs']);
+        final rawOrigin = body['reviewSessionOrigin'];
+        if (rawOrigin != null && IosReviewSessionRouter.isIosPlatform) {
+          final origin = IosReviewSessionRouter.validateOrigin(
+            rawOrigin is String ? rawOrigin : null,
+          );
+          if (origin == null) {
+            return ReviewAccessResult.denied(
+              'invalid_review_origin',
+              definitive: false,
+            );
+          }
+          return await _bootstrapIsolatedActivate(origin, trimmed, primaryExpiry);
+        }
+        return ReviewAccessResult.granted(expiresAtMs: primaryExpiry);
       }
       // A well-formed 2xx JSON answer with granted:false is the real
       // server verdict (wrong code, or the code was disabled/reconfigured).
@@ -144,6 +159,16 @@ class HttpReviewAccessService implements ReviewAccessService {
       if (active == true) {
         final expires = _epochMs(body['expiresAtMs']);
         if (expires == null) return ReviewAccessStatus.unknown('invalid_response');
+        final rawOrigin = body['reviewSessionOrigin'];
+        if (rawOrigin != null && IosReviewSessionRouter.isIosPlatform) {
+          final origin = IosReviewSessionRouter.validateOrigin(
+            rawOrigin is String ? rawOrigin : null,
+          );
+          if (origin == null) {
+            return ReviewAccessStatus.unknown('invalid_review_origin');
+          }
+          return await _confirmIsolatedStatus(origin, expires);
+        }
         return ReviewAccessStatus.active(expires);
       }
       if (active == false) {
@@ -153,6 +178,104 @@ class HttpReviewAccessService implements ReviewAccessService {
       return ReviewAccessStatus.unknown('invalid_response');
     } catch (_) {
       return ReviewAccessStatus.unknown('network_or_parse');
+    }
+  }
+
+  Future<ReviewAccessResult> _bootstrapIsolatedActivate(
+    String origin,
+    String code,
+    int? primaryExpiry,
+  ) async {
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$origin/v1/review-access/activate'),
+            headers: await _headers(json: true),
+            body: jsonEncode({'code': code}),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 403) {
+        IosReviewSessionRouter.markIsolationUnavailable();
+        return ReviewAccessResult.denied('review_isolation_forbidden');
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        IosReviewSessionRouter.markIsolationUnavailable();
+        return ReviewAccessResult.denied(
+          'review_isolation_http_${res.statusCode}',
+          definitive: false,
+        );
+      }
+      final body = jsonDecode(res.body);
+      if (body is! Map || body['granted'] != true) {
+        IosReviewSessionRouter.markIsolationUnavailable();
+        return ReviewAccessResult.denied(
+          'review_isolation_denied',
+          definitive: body is Map && body['granted'] == false,
+        );
+      }
+      final isoExpiry = _epochMs(body['expiresAtMs']);
+      final effectiveExpiry = (primaryExpiry != null && isoExpiry != null)
+          ? (primaryExpiry < isoExpiry ? primaryExpiry : isoExpiry)
+          : (isoExpiry ?? primaryExpiry);
+      return ReviewAccessResult.granted(
+        expiresAtMs: effectiveExpiry,
+        reviewSessionOrigin: origin,
+      );
+    } catch (_) {
+      IosReviewSessionRouter.markIsolationUnavailable();
+      return ReviewAccessResult.denied(
+        'review_isolation_unavailable',
+        definitive: false,
+      );
+    }
+  }
+
+  Future<ReviewAccessStatus> _confirmIsolatedStatus(
+    String origin,
+    int primaryExpiry,
+  ) async {
+    try {
+      final res = await _client
+          .get(
+            Uri.parse('$origin/v1/review-access/status'),
+            headers: await _headers(),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 403) {
+        return ReviewAccessStatus.inactive('review_isolation_forbidden');
+      }
+      if (res.statusCode != 200) {
+        IosReviewSessionRouter.markIsolationUnavailable();
+        return ReviewAccessStatus.unknown(
+          'review_isolation_http_${res.statusCode}',
+        );
+      }
+      final body = jsonDecode(res.body);
+      if (body is! Map) {
+        IosReviewSessionRouter.markIsolationUnavailable();
+        return ReviewAccessStatus.unknown('invalid_response');
+      }
+      if (body['active'] == true) {
+        final isoExpiry = _epochMs(body['expiresAtMs']);
+        if (isoExpiry == null) {
+          IosReviewSessionRouter.markIsolationUnavailable();
+          return ReviewAccessStatus.unknown('invalid_response');
+        }
+        final effectiveExpiry =
+            primaryExpiry < isoExpiry ? primaryExpiry : isoExpiry;
+        return ReviewAccessStatus.active(
+          effectiveExpiry,
+          reviewSessionOrigin: origin,
+        );
+      }
+      if (body['active'] == false) {
+        return ReviewAccessStatus.inactive('review_isolation_inactive');
+      }
+      IosReviewSessionRouter.markIsolationUnavailable();
+      return ReviewAccessStatus.unknown('invalid_response');
+    } catch (_) {
+      IosReviewSessionRouter.markIsolationUnavailable();
+      return ReviewAccessStatus.unknown('review_isolation_unavailable');
     }
   }
 }
