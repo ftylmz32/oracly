@@ -165,3 +165,11 @@ tests/energy-packs-qa-fix22.test.ts
 tests/admob-ssv-keys-fix24.test.ts
 # FIX 26 (PO onayi; pending-consume + held-reconcile OIDC QA route baglari; preflight kurallari degismedi):
 tests/qa-scheduler-workers-fix26.test.ts
+# IOS-REL-04D (PO onayi; IOS-REL-04C B1 izolasyon testi; preflight, ag kilidi ve FORBIDDEN kurallari degismedi;
+#   deletion-reconcile-cli-wp6a EKLENMEDI: src/account/deletion-reconcile-cli.ts -> review-access-repository zinciri):
+tests/destructive-targets-wp4-wp5.test.ts
+# IOS-REL-04D FINAL (PO onayi; B1-R01..R06 saf karar modulu src/account/deletion-reconcile-target.ts uzerinden;
+#   preflight, ag kilidi ve FORBIDDEN kurallari degismedi; wp6a ve firestore-target-startup-wiring EKLENMEDI;
+#   firestore-client-factory-wp3 EKLENMEDI: string literal yasakli yol adlandiriyor):
+tests/deletion-reconcile-target-b1.test.ts
+tests/firestore-target-startup-gate.test.ts

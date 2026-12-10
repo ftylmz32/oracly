@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../../ads/ads_request_policy.dart';
 import 'free_fortune_access_copy.dart';
 
@@ -38,6 +39,7 @@ Future<FreeFortuneAttempt?> issueFreeFortuneAttempt({
   required Future<String?> Function() appCheckToken,
   http.Client? client,
 }) async {
+  if (IosReviewSessionRouter.isFinancialRoutingBlocked) return null;
   final httpClient = client ?? http.Client();
   try {
     final token = (await accessToken())?.trim() ?? '';

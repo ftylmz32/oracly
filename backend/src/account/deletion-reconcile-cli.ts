@@ -31,25 +31,18 @@ import { ACCOUNT_DELETION_RECEIPTS } from './deletion-barrier.js';
 // D-221 Z2 — composition root of this CLI: the real review identity doc id is bound at the entry only.
 import { reviewDocId } from '../review/review-access-repository.js';
 import { bindReviewIdentityDocId } from './review-identity-port.js';
-import {
-  APPROVED_EMULATOR_PROJECTS,
-  LIVE_PROJECT_ID,
-  PLAY_QA_DATABASE_ID,
-  PLAY_QA_SERVICE,
-  PRODUCTION_DATABASE_ID,
-  resolveFirestoreTarget,
-  type FirestoreTarget,
-} from '../firestore-target-policy.js';
+import type { FirestoreTarget } from '../firestore-target-policy.js';
 import { constructionEnvMatches, readFirestoreEnvSnapshot } from '../firestore-target-startup-gate.js';
-import { PLAY_QA_STAGING_BUCKET } from '../reading/reading-billing-qa.js';
 import {
   applyDeletionReconcile,
   planDeletionReconcile,
   type OwnedRecord,
   type ReceiptState,
 } from './deletion-reconcile-plan.js';
+// IOS-REL-04D FINAL — pure live / emulator pairing decision (no SDK, no I/O).
+import { verifiedTargetKind, type ReconcileTargetKind } from './deletion-reconcile-target.js';
 
-export type ReconcileTargetKind = 'production' | 'qa' | 'emulator';
+export type { ReconcileTargetKind };
 
 export type ReconcileTarget = {
   kind: ReconcileTargetKind;
@@ -102,9 +95,6 @@ function universeDomainAbsent(env: NodeJS.ProcessEnv): boolean {
   });
 }
 
-/** Loopback `host:port` only (same three spellings as the WP1 policy). */
-const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):[1-9][0-9]{0,4}$/;
-
 /**
  * WP6-a (D-199) — explicit, verified target. Every run (dry run included)
  * needs project, database and bucket in the environment AND repeated as flags
@@ -114,7 +104,10 @@ const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):[1-9][0-9]{0,4}$/;
  *    `oracly-play-qa`; the bucket must match the database: QA ⇔ the Play QA
  *    staging bucket, production never the Play QA bucket. A QA process
  *    (K_SERVICE = the Play QA service, or the billing-QA marker) can never
- *    target the production database / bucket;
+ *    target the production database / bucket; IOS-REL-04C B1: the iOS review
+ *    database `oracly-ios-review` pairs only with the iOS review bucket, an
+ *    iOS review process never targets production or Play QA and a Play QA
+ *    process never targets iOS review; production never uses the review bucket;
  *  - approved emulator project (`demo-oracly`): only through the WP1 policy's
  *    `emulator` context (loopback Firestore emulator, explicit database);
  *    apply additionally needs a loopback Storage emulator host;
@@ -160,40 +153,8 @@ function verifiedKind(
   env: NodeJS.ProcessEnv,
 ): ReconcileTargetKind {
   if (!universeDomainAbsent(env)) throw new Error('deletion_reconcile_universe_domain_present');
-  if (project === LIVE_PROJECT_ID) {
-    if (env.FIRESTORE_EMULATOR_HOST !== undefined || env.STORAGE_EMULATOR_HOST !== undefined) {
-      throw new Error('deletion_reconcile_emulator_host_with_live_project');
-    }
-    const qaProcess = (env.K_SERVICE ?? '').trim() === PLAY_QA_SERVICE || env.ORACLY_READING_BILLING_QA === 'true';
-    if (database === PLAY_QA_DATABASE_ID) {
-      if (bucket !== PLAY_QA_STAGING_BUCKET) throw new Error('deletion_reconcile_bucket_not_paired');
-      return 'qa';
-    }
-    if (database === PRODUCTION_DATABASE_ID) {
-      if (qaProcess) throw new Error('deletion_reconcile_qa_to_production_refused');
-      if (bucket === PLAY_QA_STAGING_BUCKET) throw new Error('deletion_reconcile_bucket_not_paired');
-      return 'production';
-    }
-    throw new Error('deletion_reconcile_database_unapproved');
-  }
-  if (APPROVED_EMULATOR_PROJECTS.includes(project)) {
-    const decision = resolveFirestoreTarget({
-      context: 'emulator',
-      appEnv: env.APP_ENV ?? null,
-      nodeEnv: env.NODE_ENV ?? null,
-      cloudRunService: env.K_SERVICE ?? null,
-      cloudRunJob: env.CLOUD_RUN_JOB ?? null,
-      projectId: project,
-      databaseId: database,
-      emulatorHost: env.FIRESTORE_EMULATOR_HOST ?? null,
-    });
-    if (!decision.ok) throw new Error(`deletion_reconcile_target_${decision.code}`);
-    if (apply && !LOOPBACK_HOST.test(env.STORAGE_EMULATOR_HOST ?? '')) {
-      throw new Error('deletion_reconcile_storage_emulator_required');
-    }
-    return 'emulator';
-  }
-  throw new Error('deletion_reconcile_project_unapproved');
+  // IOS-REL-04D FINAL — the live / emulator pairing rules moved verbatim to the pure module.
+  return verifiedTargetKind(project, database, bucket, apply, env);
 }
 
 export async function runDeletionReconcile(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {

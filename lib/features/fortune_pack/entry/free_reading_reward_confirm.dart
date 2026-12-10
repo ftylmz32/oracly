@@ -7,11 +7,13 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/ios_review_session_router.dart';
 
 Future<bool> confirmFreeReadingReward({
   required Future<String?> Function() accessToken,
   http.Client? client,
 }) async {
+  if (IosReviewSessionRouter.isFinancialRoutingBlocked) return false;
   final httpClient = client ?? http.Client();
   try {
     final token = (await accessToken())?.trim() ?? '';

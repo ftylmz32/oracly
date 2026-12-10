@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../../core/config/app_environment.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../../../core/config/oracly_runtime_config.dart';
 import '../../../core/config/oracly_runtime_keys.dart';
 import '../../../core/config/play_qa_endpoint.dart';
@@ -45,8 +46,20 @@ class AiRuntimeConfig {
 
   bool get _releaseLocked => kReleaseMode || simulateReleaseBuild;
 
-  String? get resolvedProxyUrl =>
+  /// Build-time proxy, without the per-request iOS review session overlay.
+  String? get baseProxyUrl =>
       _sanitizeProxy(proxyUrl, environment, _releaseLocked);
+
+  /// IOS-REL-04C: read at request time. An active iOS review session uses the
+  /// isolated origin; unavailable isolation fails closed (null), never prod.
+  String? get resolvedProxyUrl {
+    final base = baseProxyUrl;
+    if (base == null || environment.isPlayQa) return base;
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return null;
+    final review = IosReviewSessionRouter.activeOrigin;
+    if (review == null) return base;
+    return _sanitizeProxy('$review/v1/ai/complete', environment, _releaseLocked);
+  }
 
   /// QA uses the Play QA policy (fail-closed, no production fallback);
   /// every other environment keeps the shared release policy.
@@ -64,7 +77,7 @@ class AiRuntimeConfig {
     );
   }
 
-  bool get usesProxy => (resolvedProxyUrl ?? '').isNotEmpty;
+  bool get usesProxy => (baseProxyUrl ?? '').isNotEmpty;
 
   bool get allowsClientOpenAiKey =>
       environment.isDevelopment && !_releaseLocked;
@@ -139,7 +152,8 @@ class AiRuntimeConfig {
     try {
       env = dotenv.env;
     } catch (_) {}
-    final runtime = OraclyRuntimeConfig.resolve();
+    // The review origin is applied per request by [resolvedProxyUrl].
+    final runtime = OraclyRuntimeConfig.resolve(includeIosReviewSession: false);
     final environment = runtime.environment;
     final rawEnvironment =
         OraclyRuntimeConfig.readRaw(OraclyRuntimeKeys.appEnv)

@@ -176,6 +176,7 @@ workflows:
             "API_BASE_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app",
             "ORACLY_AI_PROXY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/ai/complete",
             "ORACLY_BILLING_VERIFY_URL": "https://ios---oracly-api-uya7zqzwra-ew.a.run.app/v1/billing/verify",
+            "ORACLY_IOS_REVIEW_API_ORIGIN": "https://oracly-api-ios-review-uya7zqzwra-ew.a.run.app",
             "ORACLY_AI_MODEL": "gpt-4o",
             "ORACLY_AI_VISION": "true",
             "ORACLY_AI_TIMEOUT_SECONDS": "45",
@@ -316,6 +317,25 @@ workflows:
                       f"{label} must use the permanent iOS release tag {ios_release_host}"
                   )
 
+          # Apple review routing origin. Must match the client router
+          # (lib/core/config/ios_review_session_router.dart) exactly, or
+          # review routing silently stays closed.
+          import re
+          review_origin = data.get("ORACLY_IOS_REVIEW_API_ORIGIN")
+          if not isinstance(review_origin, str):
+              raise SystemExit("ORACLY_IOS_REVIEW_API_ORIGIN must be a string")
+          validate_https(review_origin, suffix="", label="ORACLY_IOS_REVIEW_API_ORIGIN")
+          review_parsed = urlparse(review_origin.strip())
+          if review_parsed.port is not None or review_parsed.username or review_parsed.password:
+              raise SystemExit("ORACLY_IOS_REVIEW_API_ORIGIN must not carry port or userinfo")
+          review_host = (review_parsed.hostname or "").lower()
+          if not re.fullmatch(r"oracly-api-ios-review-[a-z0-9]+-[a-z0-9]+\.a\.run\.app", review_host):
+              raise SystemExit(
+                  f"ORACLY_IOS_REVIEW_API_ORIGIN host does not match router format: {review_host!r}"
+              )
+          if review_host in (ios_release_host, stable_host):
+              raise SystemExit("ORACLY_IOS_REVIEW_API_ORIGIN must not equal the production host")
+
           # Never allow secrets in dart-defines.
           for forbidden in ("OPENAI_API_KEY", "API_KEY", "SECRET", "PASSWORD", "TOKEN"):
               for key in data:
@@ -327,6 +347,7 @@ workflows:
           print(f"API_BASE_URL={api_base}")
           print(f"ORACLY_AI_PROXY_URL={ai}")
           print(f"ORACLY_BILLING_VERIFY_URL={billing}")
+          print(f"ORACLY_IOS_REVIEW_API_ORIGIN={review_origin}")
           PY
 
       - name: Build iOS IPA

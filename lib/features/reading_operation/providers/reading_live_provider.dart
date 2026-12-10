@@ -69,7 +69,7 @@ class ReadingOperationOwnerBinding {
 /// Shared authenticated sender for reading + gem wallet transport.
 ReadingOperationSender? _buildSender(Ref ref) {
   final config = ref.watch(aiRuntimeConfigProvider);
-  final proxy = config.resolvedProxyUrl;
+  final proxy = config.baseProxyUrl;
   if (proxy == null || proxy.isEmpty || !config.usesProxy) return null;
   final tokens = ref.watch(tokenManagerProvider);
   final gatewayAuth = ref.watch(firebaseAuthGatewayProvider);
@@ -147,7 +147,14 @@ ReadingOperationSender? _buildSender(Ref ref) {
     if (!ThirdPartyAiConsent.allows(storage)) {
       headers.remove(ThirdPartyAiConsent.header);
     }
-    final root = readingOperationBackendOrigin(proxy);
+    // IOS-REL-04C: origin resolved per request (review session aware);
+    // null means isolation is unavailable — fail closed, never production.
+    final live = config.resolvedProxyUrl;
+    if (live == null || live.isEmpty) {
+      debugPrint('[ReadingSender] blocked review isolation $method $path');
+      return null;
+    }
+    final root = readingOperationBackendOrigin(live);
     final uri = Uri.parse('$root$path');
     final client = http.Client();
     try {

@@ -56,7 +56,7 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
     liveGateway: gateway,
     thirdPartyAllowed: allowed,
   );
-  final endpoint = aiConsentEndpointFor(config.resolvedProxyUrl);
+  final endpoint = aiConsentEndpointFor(config.baseProxyUrl);
   if (selected == null || !config.usesProxy || endpoint == null) {
     return selected;
   }
@@ -64,11 +64,16 @@ final aiTransportProvider = Provider<AiTransport?>((ref) {
   return ConsentSyncingAiTransport(
     inner: selected,
     allowed: allowed,
-    publish: (value) => publishAiConsent(
-      allowed: value,
-      endpoint: endpoint,
-      token: () => tokens.getAccessToken(),
-    ),
+    publish: (value) {
+      // IOS-REL-04C: per-request origin; unavailable isolation fails closed.
+      final live = aiConsentEndpointFor(config.resolvedProxyUrl);
+      if (live == null) return Future.value(false);
+      return publishAiConsent(
+        allowed: value,
+        endpoint: live,
+        token: () => tokens.getAccessToken(),
+      );
+    },
   );
 });
 

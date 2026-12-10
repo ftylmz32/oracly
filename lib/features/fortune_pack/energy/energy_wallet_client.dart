@@ -111,6 +111,9 @@ class EnergyWalletClient {
   }
 
   Future<EnergyAdAttempt> issueAdAttempt(String adUnitId) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) {
+      return const EnergyAdAttempt(refusal: EnergyAdRefusal.unavailable);
+    }
     try {
       final response = await _client
           .post(
@@ -144,6 +147,7 @@ class EnergyWalletClient {
   }
 
   Future<bool> startAdAttempt(String attemptId) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return false;
     try {
       final response = await _client
           .post(
@@ -161,6 +165,7 @@ class EnergyWalletClient {
   /// Releases an uncredited attempt slot on load failure / dismiss so the
   /// user's daily right is not consumed without a reward.
   Future<bool> cancelAdAttempt(String attemptId) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return false;
     try {
       final response = await _client
           .post(

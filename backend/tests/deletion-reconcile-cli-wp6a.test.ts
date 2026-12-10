@@ -69,7 +69,14 @@ vi.mock('../src/account/account-deletion.js', async (importOriginal) => {
 
 import { accountDeletionReceiptId } from '../src/account/deletion-barrier.js';
 import { resolveReconcileTarget, runDeletionReconcile } from '../src/account/deletion-reconcile-cli.js';
-import { PLAY_QA_DATABASE_ID, PLAY_QA_SERVICE, PLAY_QA_STAGING_BUCKET } from '../src/reading/reading-billing-qa.js';
+import {
+  IOS_REVIEW_DATABASE_ID,
+  IOS_REVIEW_SERVICE,
+  IOS_REVIEW_STAGING_BUCKET,
+  PLAY_QA_DATABASE_ID,
+  PLAY_QA_SERVICE,
+  PLAY_QA_STAGING_BUCKET,
+} from '../src/reading/reading-billing-qa.js';
 
 const LIVE = 'oracly-7f613';
 const PROD_BUCKET = 'wp6a-production-staging-test';
@@ -77,6 +84,7 @@ const PROD_BUCKET = 'wp6a-production-staging-test';
 type Env = Record<string, string>;
 const prodEnv = (extra: Env = {}): Env => ({ FIREBASE_PROJECT_ID: LIVE, FIRESTORE_DATABASE_ID: '(default)', READING_STAGING_BUCKET: PROD_BUCKET, ...extra });
 const qaEnv = (extra: Env = {}): Env => ({ FIREBASE_PROJECT_ID: LIVE, FIRESTORE_DATABASE_ID: PLAY_QA_DATABASE_ID, READING_STAGING_BUCKET: PLAY_QA_STAGING_BUCKET, K_SERVICE: PLAY_QA_SERVICE, ...extra });
+const reviewEnv = (extra: Env = {}): Env => ({ FIREBASE_PROJECT_ID: LIVE, FIRESTORE_DATABASE_ID: IOS_REVIEW_DATABASE_ID, READING_STAGING_BUCKET: IOS_REVIEW_STAGING_BUCKET, K_SERVICE: IOS_REVIEW_SERVICE, ...extra });
 const emuEnv = (extra: Env = {}): Env => ({ FIREBASE_PROJECT_ID: 'demo-oracly', FIRESTORE_DATABASE_ID: '(default)', READING_STAGING_BUCKET: 'demo-bucket', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080', APP_ENV: 'development', ...extra });
 const flags = (env: Env, ...extra: string[]) => [`--project=${env.FIREBASE_PROJECT_ID}`, `--database=${env.FIRESTORE_DATABASE_ID}`, `--bucket=${env.READING_STAGING_BUCKET}`, ...extra];
 const confirm = (env: Env) => [`--confirm-database=${env.FIRESTORE_DATABASE_ID}`, `--confirm-bucket=${env.READING_STAGING_BUCKET}`];
@@ -282,5 +290,61 @@ describe('WP6-a — dry run by default; valid targets', () => {
     expect(resolveReconcileTarget(flags(qaEnv()), qaEnv() as NodeJS.ProcessEnv).kind).toBe('qa');
     expect(resolveReconcileTarget(flags(emuEnv()), emuEnv() as NodeJS.ProcessEnv).kind).toBe('emulator');
     expect(sdk.firestore).toHaveLength(0);
+  });
+});
+
+describe('IOS-REL-04C B1 — iOS review target in the reconcile CLI (same rules as the server policy)', () => {
+  it('B1-R01 review DB + review bucket from the review service → accepted as a sandbox (qa) target; dry run scans only the review DB', async () => {
+    expect(resolveReconcileTarget(flags(reviewEnv()), reviewEnv() as NodeJS.ProcessEnv)).toEqual({ kind: 'qa', project: LIVE, database: IOS_REVIEW_DATABASE_ID, bucket: IOS_REVIEW_STAGING_BUCKET, apply: false, maxIdentities: 25 });
+    seed();
+    const env = reviewEnv();
+    await runDeletionReconcile(flags(env), env as NodeJS.ProcessEnv);
+    expect(sdk.firestore).toEqual([{ projectId: LIVE, databaseId: IOS_REVIEW_DATABASE_ID }]);
+    expect(JSON.parse(logs[0])).toMatchObject({ mode: 'dry-run', target: 'qa', database: IOS_REVIEW_DATABASE_ID, bucket: IOS_REVIEW_STAGING_BUCKET });
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-R02 review apply (approval + confirm): repository bound to the review bucket only', async () => {
+    seed();
+    const env = reviewEnv({ ORACLY_DELETION_RECONCILE_APPROVED: 'yes' });
+    await runDeletionReconcile(flags(env, '--apply', ...confirm(env)), env as NodeJS.ProcessEnv);
+    expect(sdk.firestore).toEqual([{ projectId: LIVE, databaseId: IOS_REVIEW_DATABASE_ID }]);
+    expect(sdk.repos).toHaveLength(1);
+    expect(sdk.repos[0].bucket).toBe(IOS_REVIEW_STAGING_BUCKET);
+    expect(sdk.reconciled).toEqual(['sub:owner-a']);
+  });
+
+  it('B1-R03 review DB with a production / Play QA bucket → bucket_not_paired, SDK 0', async () => {
+    for (const bucket of [PROD_BUCKET, PLAY_QA_STAGING_BUCKET]) {
+      const env = reviewEnv({ READING_STAGING_BUCKET: bucket });
+      expect(await refusal(flags(env), env)).toBe('deletion_reconcile_bucket_not_paired');
+    }
+    expect(sdk.firestore).toHaveLength(0);
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-R04 production: the review bucket is refused; the review service cannot target production; SDK 0', async () => {
+    const prodReviewBucket = prodEnv({ READING_STAGING_BUCKET: IOS_REVIEW_STAGING_BUCKET });
+    expect(await refusal(flags(prodReviewBucket), prodReviewBucket)).toBe('deletion_reconcile_bucket_not_paired');
+    const fromReviewService = prodEnv({ K_SERVICE: IOS_REVIEW_SERVICE });
+    expect(await refusal(flags(fromReviewService), fromReviewService)).toBe('deletion_reconcile_qa_to_production_refused');
+    expect(sdk.firestore).toHaveLength(0);
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-R05 Play QA and review reject each other: QA service → review DB, review service → QA DB, QA DB with the review bucket; SDK 0', async () => {
+    const qaToReview = reviewEnv({ K_SERVICE: PLAY_QA_SERVICE });
+    expect(await refusal(flags(qaToReview), qaToReview)).toBe('deletion_reconcile_sandbox_cross_refused');
+    const reviewToQa = qaEnv({ K_SERVICE: IOS_REVIEW_SERVICE });
+    expect(await refusal(flags(reviewToQa), reviewToQa)).toBe('deletion_reconcile_sandbox_cross_refused');
+    const qaReviewBucket = qaEnv({ READING_STAGING_BUCKET: IOS_REVIEW_STAGING_BUCKET });
+    expect(await refusal(flags(qaReviewBucket), qaReviewBucket)).toBe('deletion_reconcile_bucket_not_paired');
+    expect(sdk.firestore).toHaveLength(0);
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-R06 unchanged: production and Play QA targets keep their kinds', () => {
+    expect(resolveReconcileTarget(flags(prodEnv()), prodEnv() as NodeJS.ProcessEnv).kind).toBe('production');
+    expect(resolveReconcileTarget(flags(qaEnv()), qaEnv() as NodeJS.ProcessEnv).kind).toBe('qa');
   });
 });

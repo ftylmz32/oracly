@@ -105,6 +105,15 @@ function qaEnv(qa: Qa): Env {
   };
 }
 
+/** IOS-REL-04C B1 — the isolated iOS review service with its own DB / bucket / queue / account. */
+function reviewEnv(qa: Qa): Env {
+  return {
+    K_SERVICE: qa.IOS_REVIEW_SERVICE, APP_ENV: 'production', NODE_ENV: 'production', FIREBASE_PROJECT_ID: 'oracly-7f613',
+    FIRESTORE_DATABASE_ID: qa.IOS_REVIEW_DATABASE_ID, APPLE_IAP_ENVIRONMENT: 'sandbox', READING_STAGING_BUCKET: qa.IOS_REVIEW_STAGING_BUCKET,
+    READING_TASK_QUEUE: qa.IOS_REVIEW_TASK_QUEUE, READING_TASK_SERVICE_ACCOUNT: qa.IOS_REVIEW_RUNTIME_ACCOUNT, OPENAI_API_KEY: '',
+  };
+}
+
 /** The real startup path: env on process.env, gate reader S0 / S1, frozen loadConfig. */
 function startup(gate: Gate, loadConfig: (env: NodeJS.ProcessEnv) => AppConfig, env: Env): AppConfig {
   setEnv(env);
@@ -290,5 +299,97 @@ describe('WP5 / E2 — one Firestore and one Storage client per process for the 
     expect(bucket).toBe(g.qa.PLAY_QA_STAGING_BUCKET);
     expect(sdk.storage).toEqual([{ projectId: 'oracly-7f613' }]);
     expect(sdk.firestore).toHaveLength(0);
+  });
+});
+
+describe('IOS-REL-04C B1 — iOS review service: own DB / bucket only; production, Play QA and review isolated from each other', () => {
+  it('B1-01 review: staged objects and account deletion use the review DB and ONLY the review bucket (no config_mismatch)', async () => {
+    const g = await graph();
+    const config = startup(g.gate, g.loadConfig, reviewEnv(g.qa));
+    expect(config.iosReviewService).toBe(true);
+    expect(config.playQaService).toBe(false);
+    const { bucket } = g.cloud.stagingStorageFor(config);
+    expect(bucket).toBe(g.qa.IOS_REVIEW_STAGING_BUCKET);
+    expect(g.staged.createReadingStagedObjectStore(config)).toBeInstanceOf(g.staged.GcsReadingStagedObjectStore);
+    expect(g.deletion.createAccountDeletionRepository(config)).toBeInstanceOf(g.deletion.FirestoreAccountDeletionRepository);
+    expect(sdk.firestore).toEqual([{ projectId: 'oracly-7f613', databaseId: g.qa.IOS_REVIEW_DATABASE_ID }]);
+    expect(sdk.storage).toEqual([{ projectId: 'oracly-7f613' }]);
+  });
+
+  it('B1-02 review: a caller config naming the production / Play QA bucket, or claiming Play QA / production role → refused, Storage 0', async () => {
+    const g = await graph();
+    const config = startup(g.gate, g.loadConfig, reviewEnv(g.qa));
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, readingStagingBucket: PROD_BUCKET }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, readingStagingBucket: g.qa.PLAY_QA_STAGING_BUCKET }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, playQaService: true, iosReviewService: false }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, playQaService: true }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, iosReviewService: false }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, firestoreDatabaseId: g.qa.PLAY_QA_DATABASE_ID }))).toBe('cloud_target:config_mismatch');
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-03 review: Firebase Auth deletion stays production-only (PO D-147) → auth_delete_forbidden, GoogleAuth 0', async () => {
+    const g = await graph();
+    const config = startup(g.gate, g.loadConfig, reviewEnv(g.qa));
+    expect(throws(() => g.cloud.firebaseAuthDeletionProjectFor(config))).toBe('cloud_target:auth_delete_forbidden');
+    expect(g.authDeleter.createFirebaseAuthUserDeleter(config)).toBeInstanceOf(g.authDeleter.FailClosedUserDeleter);
+    expect(sdk.googleAuth).toBe(0);
+    expect(sdk.authRequests).toHaveLength(0);
+  });
+
+  it('B1-04 production registered with the iOS review bucket → bucket_mismatch (reverse direction closed); staged store / deletion repo fail closed, Storage 0', async () => {
+    const g = await graph();
+    const config = startup(g.gate, g.loadConfig, { ...PROD, READING_STAGING_BUCKET: g.qa.IOS_REVIEW_STAGING_BUCKET });
+    expect(throws(() => g.cloud.stagingStorageFor(config))).toBe('cloud_target:bucket_mismatch');
+    expect(g.staged.createReadingStagedObjectStore(config)).toBeInstanceOf(g.staged.FailClosedReadingStagedObjectStore);
+    await expect(g.deletion.createAccountDeletionRepository(config).deleteForIdentity('sub:x')).rejects.toThrow('account_deletion_storage_unavailable');
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-05 production: a caller config claiming the review role → config_mismatch; production DB from the review service and review DB on production refused at startup', async () => {
+    const g = await graph();
+    const config = startup(g.gate, g.loadConfig, { ...PROD, READING_STAGING_BUCKET: PROD_BUCKET });
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, iosReviewService: true }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.firebaseAuthDeletionProjectFor({ ...config, iosReviewService: true }))).toBe('cloud_target:config_mismatch');
+    expect(sdk.storage).toHaveLength(0);
+    // Startup: production service + review DB, review service + production DB.
+    const g2 = await graph();
+    setEnv({ ...PROD, FIRESTORE_DATABASE_ID: g2.qa.IOS_REVIEW_DATABASE_ID });
+    const prodWithReviewDb = g2.loadConfig({ ...PROD, FIRESTORE_DATABASE_ID: g2.qa.IOS_REVIEW_DATABASE_ID, PORT: '8080' });
+    expect(() => g2.gate.assertFirestoreStartupTarget({ snapshot: g2.gate.readFirestoreEnvSnapshot(process.env), config: prodWithReviewDb, recheck: g2.gate.readFirestoreEnvSnapshot(process.env) })).toThrow('firestore_target:production_rejects_qa_database');
+    expect(() => g2.loadConfig({ ...reviewEnv(g2.qa), FIRESTORE_DATABASE_ID: '(default)', PORT: '8080' })).toThrow('firestore_database:qa_mismatch');
+    expect(g2.gate.acceptedFirestoreTarget()).toBeNull();
+  });
+
+  it('B1-06 Play QA and review reject each other: bucket / queue / account / DB cross-pairing refused at startup; QA target with a review-role config refused', async () => {
+    const g = await graph();
+    const env = (base: Env, extra: Env) => ({ ...base, ...extra, PORT: '8080' });
+    // Review service with Play QA targets.
+    expect(() => g.loadConfig(env(reviewEnv(g.qa), { READING_STAGING_BUCKET: g.qa.PLAY_QA_STAGING_BUCKET }))).toThrow('play_qa_isolation:storage');
+    expect(() => g.loadConfig(env(reviewEnv(g.qa), { READING_TASK_QUEUE: g.qa.PLAY_QA_TASK_QUEUE }))).toThrow('play_qa_isolation:task_queue');
+    expect(() => g.loadConfig(env(reviewEnv(g.qa), { FIRESTORE_DATABASE_ID: g.qa.PLAY_QA_DATABASE_ID }))).toThrow('firestore_database:qa_mismatch');
+    // Play QA service with review targets.
+    expect(() => g.loadConfig(env(qaEnv(g.qa), { READING_STAGING_BUCKET: g.qa.IOS_REVIEW_STAGING_BUCKET }))).toThrow('play_qa_isolation:storage');
+    expect(() => g.loadConfig(env(qaEnv(g.qa), { READING_TASK_QUEUE: g.qa.IOS_REVIEW_TASK_QUEUE }))).toThrow('play_qa_isolation:task_queue');
+    expect(() => g.loadConfig(env(qaEnv(g.qa), { READING_TASK_SERVICE_ACCOUNT: g.qa.IOS_REVIEW_RUNTIME_ACCOUNT }))).toThrow('play_qa_isolation:task_account');
+    expect(() => g.loadConfig(env(qaEnv(g.qa), { FIRESTORE_DATABASE_ID: g.qa.IOS_REVIEW_DATABASE_ID }))).toThrow('firestore_database:qa_mismatch');
+    // Registered Play QA target: a caller config claiming the review role is refused.
+    const config = startup(g.gate, g.loadConfig, qaEnv(g.qa));
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, iosReviewService: true }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, playQaService: false, iosReviewService: true }))).toBe('cloud_target:config_mismatch');
+    expect(throws(() => g.cloud.stagingStorageFor({ ...config, readingStagingBucket: g.qa.IOS_REVIEW_STAGING_BUCKET }))).toBe('cloud_target:config_mismatch');
+    expect(sdk.storage).toHaveLength(0);
+  });
+
+  it('B1-07 (F2) review startup gate: an Apple IAP private key, a non-Sandbox Apple environment or a wrong / missing DB is refused', async () => {
+    const g = await graph();
+    const env = (extra: Env) => ({ ...reviewEnv(g.qa), ...extra, PORT: '8080' });
+    expect(() => g.loadConfig(env({ APPLE_IAP_PRIVATE_KEY: 'f2-placeholder-not-a-key' }))).toThrow('play_qa_isolation:store_credentials');
+    expect(() => g.loadConfig(env({ APPLE_IAP_ENVIRONMENT: 'production' }))).toThrow('play_qa_isolation:store_credentials');
+    expect(() => g.loadConfig(env({ FIRESTORE_DATABASE_ID: 'oracly-other-db' }))).toThrow('firestore_database:qa_mismatch');
+    const missingDb = env({});
+    delete (missingDb as Env).FIRESTORE_DATABASE_ID;
+    expect(() => g.loadConfig(missingDb)).toThrow('firestore_database:missing');
+    expect(() => g.loadConfig(env({}))).not.toThrow();
   });
 });

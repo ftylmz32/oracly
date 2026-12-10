@@ -14,6 +14,9 @@
  *  - Play QA may use ONLY the Play QA staging bucket; production may NEVER
  *    use it (existing constant, reading-billing-qa.ts) — QA can therefore not
  *    reach a production object and production not a QA object;
+ *  - IOS-REL-04C B1: the iOS review service (`qa` context, review database)
+ *    may use ONLY the iOS review staging bucket; production may never use it
+ *    and Play QA / iOS review never use each other's bucket;
  *  - construction-time environment: the gate's live re-read must still match
  *    (no emulator host for a live target, no universe domain) and no storage
  *    emulator host is set;
@@ -30,7 +33,12 @@
 import { Storage } from '@google-cloud/storage';
 import type { AppConfig } from './config.js';
 import type { FirestoreTarget } from './firestore-target-policy.js';
-import { PLAY_QA_STAGING_BUCKET } from './reading/reading-billing-qa.js';
+import {
+  IOS_REVIEW_DATABASE_ID,
+  IOS_REVIEW_STAGING_BUCKET,
+  PLAY_QA_DATABASE_ID,
+  PLAY_QA_STAGING_BUCKET,
+} from './reading/reading-billing-qa.js';
 import {
   acceptedFirestoreConfig,
   acceptedFirestoreTarget,
@@ -52,10 +60,34 @@ export const CLOUD_TARGET_ERROR_CODES = Object.freeze([
 
 export type CloudTargetErrorCode = (typeof CLOUD_TARGET_ERROR_CODES)[number];
 
-type TargetConfig = Pick<AppConfig, 'firebaseProjectId' | 'firestoreDatabaseId' | 'playQaService'>;
+type TargetConfig = Pick<AppConfig, 'firebaseProjectId' | 'firestoreDatabaseId' | 'playQaService'> & {
+  iosReviewService?: boolean;
+};
 
 function refuse(code: CloudTargetErrorCode): never {
   throw new Error('cloud_target:' + code);
+}
+
+/**
+ * IOS-REL-04C B1 — the live role of a registered target. The WP2 gate maps
+ * both sandbox services (Play QA, iOS review) to the `qa` context and pins
+ * each to its own database, so the database names the role.
+ */
+type LiveRole = 'production' | 'play_qa' | 'ios_review';
+
+function targetRole(target: FirestoreTarget): LiveRole | null {
+  if (target.context === 'production') return 'production';
+  if (target.databaseId === PLAY_QA_DATABASE_ID) return 'play_qa';
+  if (target.databaseId === IOS_REVIEW_DATABASE_ID) return 'ios_review';
+  return null;
+}
+
+/** Role a config claims; both sandbox flags at once → null (refused). */
+function configRole(config: Pick<TargetConfig, 'playQaService' | 'iosReviewService'>): LiveRole | null {
+  const playQa = config.playQaService === true;
+  const iosReview = config.iosReviewService === true;
+  if (playQa && iosReview) return null;
+  return playQa ? 'play_qa' : iosReview ? 'ios_review' : 'production';
 }
 
 /** The registered live target, checked against the caller's and the frozen config. */
@@ -66,12 +98,14 @@ function registeredLiveTarget(config: TargetConfig): FirestoreTarget {
     refuse('target_missing');
   }
   if (target.context !== 'production' && target.context !== 'qa') refuse('target_not_live');
+  const role = targetRole(target);
   if (
+    role === null ||
     config.firebaseProjectId !== target.projectId ||
     config.firestoreDatabaseId !== target.databaseId ||
-    config.playQaService !== (target.context === 'qa') ||
+    configRole(config) !== role ||
     frozen.firebaseProjectId !== target.projectId ||
-    frozen.playQaService !== (target.context === 'qa')
+    configRole(frozen) !== role
   ) {
     refuse('config_mismatch');
   }
@@ -90,8 +124,16 @@ export function stagingStorageFor(
   const bucket = config.readingStagingBucket;
   if (!bucket || !frozenBucket) refuse('bucket_missing');
   if (bucket !== frozenBucket) refuse('config_mismatch');
-  const qa = target.context === 'qa';
-  if (qa ? bucket !== PLAY_QA_STAGING_BUCKET : bucket === PLAY_QA_STAGING_BUCKET) refuse('bucket_mismatch');
+  // Each sandbox role uses ONLY its own bucket; production uses neither.
+  const role = targetRole(target);
+  const sandboxBucket = role === 'play_qa' ? PLAY_QA_STAGING_BUCKET : role === 'ios_review' ? IOS_REVIEW_STAGING_BUCKET : null;
+  if (
+    sandboxBucket !== null
+      ? bucket !== sandboxBucket
+      : bucket === PLAY_QA_STAGING_BUCKET || bucket === IOS_REVIEW_STAGING_BUCKET
+  ) {
+    refuse('bucket_mismatch');
+  }
   if (process.env.STORAGE_EMULATOR_HOST !== undefined) refuse('env_changed');
   if (storageClient === null) {
     try {

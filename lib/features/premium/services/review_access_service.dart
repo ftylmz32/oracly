@@ -121,6 +121,7 @@ class HttpReviewAccessService implements ReviewAccessService {
             rawOrigin is String ? rawOrigin : null,
           );
           if (origin == null) {
+            IosReviewSessionRouter.markIsolationUnavailable();
             return ReviewAccessResult.denied(
               'invalid_review_origin',
               definitive: false,
@@ -165,6 +166,7 @@ class HttpReviewAccessService implements ReviewAccessService {
             rawOrigin is String ? rawOrigin : null,
           );
           if (origin == null) {
+            IosReviewSessionRouter.markIsolationUnavailable();
             return ReviewAccessStatus.unknown('invalid_review_origin');
           }
           return await _confirmIsolatedStatus(origin, expires);

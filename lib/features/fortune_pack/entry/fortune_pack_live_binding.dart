@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import '../../../core/config/ios_review_session_router.dart';
 import '../offer/fortune_pack_offer.dart';
 import '../purchase/fortune_pack_purchase_flow.dart';
 import '../purchase/fortune_pack_recovery.dart';
@@ -25,6 +26,8 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
     http.Client? client,
     this.accessToken,
     this.recovery,
+    this.accessUrlResolver,
+    this.recoverUrlResolver,
   }) : _client = client ?? http.Client();
 
   /// The iOS release candidate sets this. A build without it stays closed.
@@ -35,6 +38,10 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
   final FortunePackRecovery? recovery;
   final String accessUrl;
   final String recoverUrl;
+
+  /// IOS-REL-04C: read per request so a live iOS review session is honored.
+  final String Function()? accessUrlResolver;
+  final String Function()? recoverUrlResolver;
   final FortunePackServer server;
   final FortunePackStorePort store;
   final String? Function() currentUid;
@@ -47,11 +54,14 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
 
   @override
   Future<FortunePackAccess> loadAccess() async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) {
+      return FortunePackAccess.blocked;
+    }
     final headers = <String, String>{'content-type': 'application/json'};
     final token = (await accessToken?.call())?.trim() ?? '';
     if (token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
     final response = await _client
-        .get(Uri.parse(accessUrl), headers: headers)
+        .get(Uri.parse(accessUrlResolver?.call() ?? accessUrl), headers: headers)
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(response.body);
     if (response.statusCode < 200 ||
@@ -75,11 +85,14 @@ class LiveFortunePackEntryBinding implements FortunePackEntryBinding {
   Future<FortunePackHeldCheck> recover(
     FortunePackHeldOperation operation,
   ) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) {
+      return const FortunePackHeldCheck('network');
+    }
     try {
       final headers = await _headers();
       final response = await _client
           .post(
-            Uri.parse(recoverUrl),
+            Uri.parse(recoverUrlResolver?.call() ?? recoverUrl),
             headers: headers,
             body: jsonEncode({'operationId': operation.operationId}),
           )

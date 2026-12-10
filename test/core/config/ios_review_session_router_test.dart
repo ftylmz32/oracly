@@ -577,4 +577,36 @@ void main() {
     // Zero financial HTTP requests ever reached production!
     expect(prodFinancialHits, isEmpty);
   });
+
+  test('11. IOS-REL-04C: invalid_review_origin marks isolation unavailable', () async {
+    final futureMs = DateTime.utc(2026, 12, 11).millisecondsSinceEpoch;
+    final spoof = MockClient((req) async {
+      final body = req.url.path.endsWith('/status')
+          ? {'active': true, 'expiresAtMs': futureMs}
+          : {'granted': true, 'expiresAtMs': futureMs};
+      body['reviewSessionOrigin'] = 'https://attacker.run.app';
+      return http.Response(jsonEncode(body), 200);
+    });
+    final service = HttpReviewAccessService(
+      activateUrl: '$_prodIosOrigin/v1/review-access/activate',
+      client: spoof,
+    );
+
+    final activated = await service.activate('CODE');
+    expect(activated.reason, 'invalid_review_origin');
+    expect(IosReviewSessionRouter.isFinancialRoutingBlocked, isTrue);
+
+    IosReviewSessionRouter.clear();
+    expect(IosReviewSessionRouter.isFinancialRoutingBlocked, isFalse);
+    final status = await service.status();
+    expect(status.reason, 'invalid_review_origin');
+    expect(IosReviewSessionRouter.isFinancialRoutingBlocked, isTrue);
+    expect(resolveOraclyApiBase(iosReleaseClient: true), _prodIosOrigin);
+
+    // Android/Play ignores the origin entirely: nothing is marked.
+    IosReviewSessionRouter.clear();
+    IosReviewSessionRouter.debugIsIosOverride = false;
+    await service.status();
+    expect(IosReviewSessionRouter.isFinancialRoutingBlocked, isFalse);
+  });
 }

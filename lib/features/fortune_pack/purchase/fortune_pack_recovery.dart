@@ -105,6 +105,17 @@ class FortunePackRecovery {
 
   String _originTag() => (currentOrigin?.call() ?? '').trim();
 
+  Future<String> _storedOrigin(String uid, PurchaseDetails p) async {
+    final token = p.verificationData.serverVerificationData.trim();
+    if (token.isEmpty) return '';
+    for (final row in await _load(uid)) {
+      if (row is Map && row['token'] == token) {
+        return (row['origin'] as String?)?.trim() ?? '';
+      }
+    }
+    return '';
+  }
+
   void retry() => _enqueue(() async {
     if (IosReviewSessionRouter.isFinancialRoutingBlocked) return;
     final uid = currentUid()?.trim() ?? '';
@@ -151,7 +162,12 @@ class FortunePackRecovery {
       return;
     }
     final liveOrigin = _originTag();
-    final pinnedOrigin = expectedOrigin?.trim() ?? '';
+    var pinnedOrigin = expectedOrigin?.trim() ?? '';
+    if (pinnedOrigin.isEmpty && liveOrigin.isNotEmpty) {
+      // IOS-REL-04C cold start: a store re-delivery of a proof saved under
+      // another backend (e.g. review Sandbox) stays pinned to that backend.
+      pinnedOrigin = await _storedOrigin(uid, p);
+    }
     if (pinnedOrigin.isNotEmpty &&
         liveOrigin.isNotEmpty &&
         pinnedOrigin != liveOrigin) {

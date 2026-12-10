@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../../../app/providers/app_providers.dart';
 import '../../../core/api/api_endpoints.dart';
+import '../../../core/config/ios_review_session_router.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/providers/backend_providers.dart' as backend;
 import '../../../core/theme/reading_typography.dart';
@@ -216,6 +217,9 @@ final dailyRitualAllowanceProvider = FutureProvider<DailyRitualAllowance>((
 /// Null only for a network/transport failure (worth a retry). A server
 /// answer that confirms nothing stays unconfirmed without polling.
 Future<DailyRitualAllowance?> _readRitualAllowance(Ref<Object?> ref) async {
+  if (IosReviewSessionRouter.isFinancialRoutingBlocked) {
+    return const DailyRitualAllowance.unconfirmed();
+  }
   try {
     final token =
         (await ref.read(tokenManagerProvider).getAccessToken())?.trim() ?? '';

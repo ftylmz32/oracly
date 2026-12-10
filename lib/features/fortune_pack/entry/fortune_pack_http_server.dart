@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/config/ios_review_session_router.dart';
 import '../purchase/fortune_pack_store_port.dart';
 
 class HttpFortunePackServer implements FortunePackServer {
@@ -12,17 +13,26 @@ class HttpFortunePackServer implements FortunePackServer {
     required this.verifyUrl,
     required this.accountTagUrl,
     required this.accessToken,
+    this.verifyUrlResolver,
+    this.accountTagUrlResolver,
     http.Client? client,
   }) : _client = client ?? http.Client();
 
   final String verifyUrl;
   final String accountTagUrl;
   final Future<String?> Function() accessToken;
+
+  /// IOS-REL-04C: read per request so a live iOS review session is honored.
+  final String Function()? verifyUrlResolver;
+  final String Function()? accountTagUrlResolver;
   final http.Client _client;
+
+  static const _retry =
+      FortunePackServerReceipt(status: 'error', reason: 'retry');
 
   @override
   Future<FortunePackServerReceipt> accountTag() {
-    return _post(accountTagUrl, const {});
+    return _post(accountTagUrlResolver?.call() ?? accountTagUrl, const {});
   }
 
   @override
@@ -33,7 +43,7 @@ class HttpFortunePackServer implements FortunePackServer {
     String? transactionId,
     bool clientFinished = false,
   }) {
-    return _post(verifyUrl, {
+    return _post(verifyUrlResolver?.call() ?? verifyUrl, {
       'platform': platform,
       'productId': productId,
       'purchaseToken': purchaseToken,
@@ -43,6 +53,7 @@ class HttpFortunePackServer implements FortunePackServer {
   }
 
   Future<FortunePackServerReceipt> _post(String url, Map<String, Object?> body) async {
+    if (IosReviewSessionRouter.isFinancialRoutingBlocked) return _retry;
     try {
       final headers = <String, String>{'content-type': 'application/json'};
       final token = (await accessToken())?.trim() ?? '';

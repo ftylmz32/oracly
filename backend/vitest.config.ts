@@ -75,18 +75,27 @@ const WORKSPACE_POSIX = dirname(ROOT).replace(/\\/g, '/');
 
 const ANCHOR_ALLOWLIST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.txt`,
-  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
+  sha: '125e3051b00514ed1a2739456d6a378c990cc823ec770e33a1b14b72ea710cae',
 };
 const ANCHOR_MANIFEST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.sha256`,
-  sha: 'c40d7e9fd34b6e71bce526acfc3deb535e9a5cdf4f753343e27c135b7d3042bf',
+  sha: '9415533cc61570fc20f2f05062fcf4d7da76b5a2c420de946d8084d9ec2679a6',
 };
 const ANCHOR_MODULES = [
-  { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
-  { path: `${ROOT_POSIX}/tests/allowlist-run-reporter.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
+  { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '81b7086133ff5c48cb405e1c573d4ba6b7f56044bfe43dd861a1c8b73e5bd430' },
+  { path: `${ROOT_POSIX}/tests/allowlist-run-reporter.ts`, sha: '1e7a6b428d9cefbe2c9b9eb051bc048f5b619a25256633a237167e521d981449' },
   // D-219 network lockdown setupFile (loaded by vitest in every test worker before the test file).
-  { path: `${ROOT_POSIX}/tests/network-lockdown.setup.ts`, sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f' },
+  { path: `${ROOT_POSIX}/tests/network-lockdown.setup.ts`, sha: '4bc6ed183fa0c90dbaa66fc6e42c608a1499e33922ec3571c8e6fe6259721650' },
 ];
+/** D-227 pins (used only for its single exact test, see step 2). */
+const D227_ALLOWLIST = {
+  path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.txt`,
+  sha: '34c0411019bc9c9e657aabd3cf092dc5a51f82976ddf76cbb5fdfd6594f90830',
+};
+const D227_MANIFEST = {
+  path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.sha256`,
+  sha: '227a6ed90230f0763e19189b299f36840b5f174bd24de9dc70d4ba2f8941ab27',
+};
 const NETWORK_LOCKDOWN_SETUP = 'tests/network-lockdown.setup.ts';
 /** String-literal scan exemption (only when the text hashes to the anchored manifest pin). */
 const STRING_SCAN_TRUSTED = [
@@ -115,6 +124,11 @@ function sha256File(p: string): string | null {
   }
 }
 
+// 0) IOS-REL-04D FINAL — anchor uniqueness: no two anchor fields may carry the same SHA-256 (catches a
+//    SHA copied into another anchor, the ace141f3 class). Only adds a rejection.
+const ANCHOR_SHAS = [ANCHOR_ALLOWLIST, ANCHOR_MANIFEST, ...ANCHOR_MODULES, D227_ALLOWLIST, D227_MANIFEST].map((a) => a.sha.toLowerCase());
+if (new Set(ANCHOR_SHAS).size !== ANCHOR_SHAS.length) preflightReject(['SHA anchors are not unique: two anchor fields carry the same SHA-256']);
+
 // 1) Mechanism modules: hash BEFORE their code is evaluated (dynamic import below).
 const moduleErrors: string[] = [];
 for (const m of ANCHOR_MODULES) {
@@ -132,14 +146,8 @@ if (!argvResult.ok) preflightReject(argvResult.errors);
 
 // The D-227 pins apply only to its single exact test. Mixed selections stay fail-closed.
 const d227 = argvResult.files.length === 1 && argvResult.files[0] === 'tests/luna-prompt-integrity-d227.test.ts';
-const allowlist = d227 ? {
-  path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.txt`,
-  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
-} : ANCHOR_ALLOWLIST;
-const manifest = d227 ? {
-  path: `${WORKSPACE_POSIX}/artifacts/test-runs/d227-allowlist.sha256`,
-  sha: '6f068cd688856d9afed061f43cd52da57def883b48b7cbf8ef41729b90c5788f',
-} : ANCHOR_MANIFEST;
+const allowlist = d227 ? D227_ALLOWLIST : ANCHOR_ALLOWLIST;
+const manifest = d227 ? D227_MANIFEST : ANCHOR_MANIFEST;
 
 // 3) Test environment: no real credential / emulator / production target, no preload flags.
 const envErrors = check.checkTestEnvironment(process.env, process.execArgv);
