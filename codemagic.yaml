@@ -28,11 +28,57 @@ workflows:
           printf '%s' "$FIREBASE_IOS_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
           plutil -lint ios/Runner/GoogleService-Info.plist
           FIREBASE_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' ios/Runner/GoogleService-Info.plist)
+          FIREBASE_PROJECT_ID=$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' ios/Runner/GoogleService-Info.plist)
+          FIREBASE_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :GOOGLE_APP_ID' ios/Runner/GoogleService-Info.plist)
           if [ "$FIREBASE_BUNDLE_ID" != "app.oracly" ]; then
             echo "Firebase iOS config bundle mismatch: $FIREBASE_BUNDLE_ID"
             exit 1
           fi
-          echo "Firebase iOS config restored for app.oracly"
+          if [ "$FIREBASE_PROJECT_ID" != "oracly-7f613" ]; then
+            echo "Firebase iOS project mismatch: $FIREBASE_PROJECT_ID"
+            exit 1
+          fi
+          if [ "$FIREBASE_APP_ID" != "1:1075374196330:ios:5b526f23f001847eef2c13" ]; then
+            echo "Firebase iOS app id mismatch"
+            exit 1
+          fi
+          echo "Firebase iOS config restored and verified for app.oracly"
+
+      - name: Validate iOS plists and entitlements
+        script: |
+          plutil -lint ios/Runner/Info.plist
+          plutil -lint ios/Runner/Runner.entitlements
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          gs = plistlib.loads(Path("ios/Runner/GoogleService-Info.plist").read_bytes())
+          info = plistlib.loads(Path("ios/Runner/Info.plist").read_bytes())
+          ent = plistlib.loads(Path("ios/Runner/Runner.entitlements").read_bytes())
+
+          rev = gs.get("REVERSED_CLIENT_ID", "")
+          if not isinstance(rev, str) or not rev.startswith("com.googleusercontent.apps."):
+              raise SystemExit("GoogleService-Info.plist missing valid REVERSED_CLIENT_ID")
+
+          schemes = [
+              s
+              for t in info.get("CFBundleURLTypes", [])
+              for s in t.get("CFBundleURLSchemes", [])
+          ]
+          if "oracly" not in schemes:
+              raise SystemExit("Info.plist missing oracly URL scheme")
+          if rev not in schemes:
+              raise SystemExit("Info.plist missing REVERSED_CLIENT_ID URL scheme")
+
+          if ent.get("com.apple.developer.applesignin") != ["Default"]:
+              raise SystemExit("Runner.entitlements missing Sign in with Apple Default")
+          if ent.get("com.apple.developer.devicecheck.appattest-environment") != "production":
+              raise SystemExit("Runner.entitlements missing App Attest production")
+          if "aps-environment" not in ent:
+              raise SystemExit("Runner.entitlements missing aps-environment")
+
+          print("iOS plists and entitlements validated (no secrets printed)")
+          PY
 
       - name: Align FlutterFire iOS SDK versions
         script: |
@@ -74,13 +120,54 @@ workflows:
           PY
 
       - name: Set up iOS code signing
-        script: xcode-project use-profiles --project ios/Runner.xcodeproj --verbose
+        script: |
+          set -eo pipefail
+          xcode-project use-profiles --project ios/Runner.xcodeproj --verbose
+          python3 - <<'PY'
+          import glob
+          import os
+          import plistlib
+          import subprocess
+          from pathlib import Path
+
+          export_plist = Path("/Users/builder/export_options.plist")
+          if export_plist.is_file():
+              export_opts = plistlib.loads(export_plist.read_bytes())
+              if export_opts.get("testFlightInternalTestingOnly"):
+                  raise SystemExit("STOP: production export_options.plist must not set testFlightInternalTestingOnly")
+
+          profile_dirs = [
+              os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles"),
+              "/Users/builder/Library/MobileDevice/Provisioning Profiles",
+          ]
+          profiles = []
+          for d in profile_dirs:
+              profiles.extend(glob.glob(os.path.join(d, "*.mobileprovision")))
+          if not profiles:
+              raise SystemExit("STOP: no provisioning profiles found after use-profiles")
+
+          matched = False
+          for path in sorted(set(profiles)):
+              raw = subprocess.check_output(["security", "cms", "-D", "-i", path])
+              data = plistlib.loads(raw)
+              ent = data.get("Entitlements", {})
+              app_id = ent.get("application-identifier", "")
+              if isinstance(app_id, str) and app_id.endswith(".app.oracly"):
+                  if ent.get("com.apple.developer.applesignin") != ["Default"]:
+                      raise SystemExit(
+                          "STOP: app.oracly provisioning profile missing com.apple.developer.applesignin=['Default']"
+                      )
+                  matched = True
+          if not matched:
+              raise SystemExit("STOP: no provisioning profile matched *.app.oracly")
+          print("Provisioning profile preflight OK: app.oracly has Sign in with Apple Default (no internal-only export restriction)")
+          PY
 
       - name: Create production dart-defines
         script: |
-          # Connect: ORACLY 1.0.2 release candidate (build 14). Auto App Store submit disabled.
+          # Connect: ORACLY 1.0.2 release candidate (build 16). Auto App Store submit disabled.
           ORACLY_IOS_BUILD_NAME=1.0.2
-          ORACLY_IOS_BUILD_NUMBER=14
+          ORACLY_IOS_BUILD_NUMBER=16
           mkdir -p tool
           cat > tool/dart_defines.production.json <<EOF
           {
@@ -98,15 +185,18 @@ workflows:
             "ORACLY_DATA_DELETION_URL": "https://oracly-7f613.web.app/data-deletion/",
             "ORACLY_APP_VERSION": "${ORACLY_IOS_BUILD_NAME}",
             "ORACLY_BUILD_NUMBER": "${ORACLY_IOS_BUILD_NUMBER}",
+            "ORACLY_ENERGY_PRODUCTION_ENABLED": "true",
             "ORACLY_FORTUNE_PACK_CHECKOUT_READY": "true",
             "ORACLY_ADS_RELEASE_APPROVED": "true",
-            "ORACLY_ADS_V1_ENABLED": "true"
+            "ORACLY_ADS_V1_ENABLED": "true",
+            "ORACLY_ENERGY_REWARDED_UNIT": "ca-app-pub-8094570449180229/4612783877"
           }
           EOF
           # iOS only. Apple confirmed monthly, yearly, and the three fortune
-          # consumables. The iOS rewarded unit is 5085964155. Android defines
-          # and Android ad units stay out of this workflow.
-          echo "Created tool/dart_defines.production.json"
+          # consumables. The iOS energy rewarded unit is 4612783877 and the
+          # ritual rewarded unit is 5085964155. Android defines and Android ad
+          # units stay out of this workflow.
+          echo "Created tool/dart_defines.production.json (build ${ORACLY_IOS_BUILD_NUMBER})"
 
       - name: Validate production dart-defines
         script: |
@@ -130,12 +220,21 @@ workflows:
           if app_env != "production":
               raise SystemExit(f"APP_ENV must be production, got {app_env!r}")
           for key in (
+              "ORACLY_ENERGY_PRODUCTION_ENABLED",
               "ORACLY_FORTUNE_PACK_CHECKOUT_READY",
               "ORACLY_ADS_RELEASE_APPROVED",
               "ORACLY_ADS_V1_ENABLED",
           ):
               if data.get(key) != "true":
                   raise SystemExit(f"{key} must be true on the iOS release candidate")
+          if data.get("ORACLY_ENERGY_REWARDED_UNIT") != "ca-app-pub-8094570449180229/4612783877":
+              raise SystemExit(
+                  "ORACLY_ENERGY_REWARDED_UNIT must match iOS production Rewarded Energy unit"
+              )
+          if data.get("ORACLY_BUILD_NUMBER") != "16":
+              raise SystemExit(
+                  f"ORACLY_BUILD_NUMBER must be '16', got {data.get('ORACLY_BUILD_NUMBER')!r}"
+              )
           if not isinstance(api_base, str) or not isinstance(ai, str) or not isinstance(billing, str):
               raise SystemExit("API/AI/billing URLs must be strings")
 
@@ -232,16 +331,30 @@ workflows:
 
       - name: Build iOS IPA
         script: |
+          set -eo pipefail
           flutter build ipa --release \
             --dart-define-from-file=tool/dart_defines.production.json \
             --build-name=1.0.2 \
-            --build-number=14 \
+            --build-number=16 \
             --export-options-plist=/Users/builder/export_options.plist
+          shopt -s nullglob
+          ipas=(build/ios/ipa/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ] || [ ! -f "${ipas[0]}" ]; then
+            echo "STOP: expected exactly 1 IPA under build/ios/ipa, found ${#ipas[@]}"
+            exit 1
+          fi
           rm -rf /tmp/oracly-ipa
           mkdir -p /tmp/oracly-ipa
-          unzip -q build/ios/ipa/*.ipa -d /tmp/oracly-ipa
+          unzip -q "${ipas[0]}" -d /tmp/oracly-ipa
           codesign -d --entitlements :- /tmp/oracly-ipa/Payload/Runner.app > /tmp/oracly-ent.plist
           python3 tool/ios/signed_entitlements.py /tmp/oracly-ent.plist
+          python3 - <<'PY'
+          import plistlib
+          ent = plistlib.loads(open("/tmp/oracly-ent.plist", "rb").read())
+          if ent.get("com.apple.developer.applesignin") != ["Default"]:
+              raise SystemExit("STOP: signed IPA missing com.apple.developer.applesignin=Default")
+          print("Signed IPA Sign in with Apple entitlement OK")
+          PY
 
     artifacts:
       - build/ios/ipa/*.ipa
