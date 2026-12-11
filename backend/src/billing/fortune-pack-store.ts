@@ -105,6 +105,25 @@ export function evaluatePlayConsumable(
   };
 }
 
+export type FortuneAppleEnvironment = 'Production' | 'Sandbox';
+
+/** IOS-REL-05A — App Store environment refused for this ledger (no credit, no revoke). */
+export const FORTUNE_APPLE_ENVIRONMENT_NOT_ALLOWED = 'environment_not_allowed';
+/** IOS-REL-05A — APPLE_IAP_ENVIRONMENT disagrees with the service isolation: closed before any call. */
+export const FORTUNE_APPLE_ENVIRONMENT_MISCONFIGURED = 'apple_environment_misconfigured';
+
+/**
+ * IOS-REL-05A — the ONLY App Store environment this process's fortune-pack
+ * ledger accepts. The existing isolated Sandbox services (iOS review
+ * service, reading-billing QA) → Sandbox; every other process → Production,
+ * so a Sandbox / TestFlight transaction never writes a production credit.
+ */
+export function fortuneAppleAllowedEnvironment(
+  config: Pick<AppConfig, 'iosReviewService' | 'readingBillingQa'>,
+): FortuneAppleEnvironment {
+  return config.iosReviewService === true || config.readingBillingQa === true ? 'Sandbox' : 'Production';
+}
+
 export function evaluateAppleConsumable(
   payload: {
     bundleId?: string | null;
@@ -114,9 +133,26 @@ export function evaluateAppleConsumable(
     revocationDate?: number | null;
     appAccountToken?: string | null;
     inAppOwnershipType?: string | null;
+    environment?: string | null;
   },
-  expected: { bundleId: string; productId: string },
+  expected: {
+    bundleId: string;
+    productId: string;
+    /** Environment this ledger accepts (fortuneAppleAllowedEnvironment). */
+    allowedEnvironment: FortuneAppleEnvironment;
+    /** Environment whose verifier accepted the signed transaction. */
+    verifiedEnvironment: FortuneAppleEnvironment;
+  },
 ): FortuneVerification {
+  // IOS-REL-05A — FIRST check, before the revocation → inactive branch, so a
+  // wrong-environment transaction can never reach grant or settleInactive.
+  if (
+    expected.verifiedEnvironment !== expected.allowedEnvironment ||
+    typeof payload.environment !== 'string' ||
+    payload.environment !== expected.allowedEnvironment
+  ) {
+    return { kind: 'rejected', reason: FORTUNE_APPLE_ENVIRONMENT_NOT_ALLOWED };
+  }
   if (!expected.bundleId.trim()) return { kind: 'rejected', reason: 'bundle_mismatch' };
   if (payload.bundleId && payload.bundleId !== expected.bundleId) {
     return { kind: 'rejected', reason: 'bundle_mismatch' };
@@ -145,15 +181,28 @@ export function evaluateAppleConsumable(
   };
 }
 
+/** Tests only: replaces the App Store signed-data verification / Server API read (production omits both). */
+export type FortuneAppleSeams = {
+  verifyAppleJws?: (jws: string, environment: Environment) => Promise<JWSTransactionDecodedPayload>;
+  getAppleTransactionInfo?: (
+    transactionId: string,
+    environment: Environment,
+  ) => Promise<{ signedTransactionInfo?: string | null }>;
+};
+
 export function createFortunePackVerifier(
   config: AppConfig,
-  seams: { fetchImpl?: typeof fetch; getAccessToken?: () => Promise<string> } = {},
+  seams: { fetchImpl?: typeof fetch; getAccessToken?: () => Promise<string> } & FortuneAppleSeams = {},
 ): FortunePackVerifier {
   const fetchImpl = seams.fetchImpl ?? fetch;
+  const appleSeams: FortuneAppleSeams = {
+    verifyAppleJws: seams.verifyAppleJws,
+    getAppleTransactionInfo: seams.getAppleTransactionInfo,
+  };
   return {
     async verify(input) {
       if (input.platform === 'android') return verifyAndroid(config, input, fetchImpl, seams.getAccessToken);
-      return verifyApple(config, input);
+      return verifyApple(config, input, appleSeams);
     },
     async finish(input) {
       if (input.platform === 'ios') return 'pending';
@@ -241,56 +290,73 @@ async function consumeAndroid(
   }
 }
 
-async function verifyApple(config: AppConfig, input: FortuneVerifyInput): Promise<FortuneVerification> {
+async function verifyApple(
+  config: AppConfig,
+  input: FortuneVerifyInput,
+  seams: FortuneAppleSeams,
+): Promise<FortuneVerification> {
   if (!appleConfigured(config) || !config.appleBundleId || input.expectedBundleId !== config.appleBundleId) {
     return { kind: 'unavailable', reason: 'provider_not_configured' };
   }
+  // IOS-REL-05A — fail closed before any App Store call when the configured
+  // environment disagrees with this service's isolation.
+  const allowedEnvironment = fortuneAppleAllowedEnvironment(config);
+  if (config.applePreferEnvironment !== allowedEnvironment) {
+    return { kind: 'unavailable', reason: FORTUNE_APPLE_ENVIRONMENT_MISCONFIGURED };
+  }
   try {
-    const payload = await loadAppleTransaction(config, input);
-    if (!payload) return { kind: 'rejected', reason: 'transaction_not_found' };
-    return evaluateAppleConsumable(payload, {
+    const loaded = await loadAppleTransaction(config, input, allowedEnvironment, seams);
+    if (!loaded) return { kind: 'rejected', reason: 'transaction_not_found' };
+    return evaluateAppleConsumable(loaded.payload, {
       bundleId: config.appleBundleId,
       productId: input.productId,
+      allowedEnvironment,
+      verifiedEnvironment: loaded.verifiedEnvironment,
     });
   } catch {
     return { kind: 'unavailable', reason: 'provider_unavailable' };
   }
 }
 
+/**
+ * IOS-REL-05A — reads the transaction ONLY in the allowed environment (JWS
+ * and Server API paths alike). There is no fallback to the other
+ * environment; the verified environment is returned with the payload.
+ */
 async function loadAppleTransaction(
   config: AppConfig,
   input: FortuneVerifyInput,
-): Promise<JWSTransactionDecodedPayload | null> {
-  const primary = config.applePreferEnvironment === 'Sandbox' ? Environment.SANDBOX : Environment.PRODUCTION;
-  const order = primary === Environment.PRODUCTION
-    ? [Environment.PRODUCTION, Environment.SANDBOX]
-    : [Environment.SANDBOX, Environment.PRODUCTION];
-  const transactionId = input.transactionId?.trim() || null;
-  for (const environment of order) {
-    if (looksLikeJws(input.purchaseToken)) {
-      try {
-        return await decodeAppleJws(config, input.purchaseToken, environment);
-      } catch {
-        continue;
-      }
-    }
-    if (!transactionId) return null;
-    const client = new AppStoreServerAPIClient(
-      config.applePrivateKey!,
-      config.appleKeyId!,
-      config.appleIssuerId!,
-      config.appleBundleId!,
-      environment,
-    );
+  allowedEnvironment: FortuneAppleEnvironment,
+  seams: FortuneAppleSeams,
+): Promise<{ payload: JWSTransactionDecodedPayload; verifiedEnvironment: FortuneAppleEnvironment } | null> {
+  const environment = allowedEnvironment === 'Sandbox' ? Environment.SANDBOX : Environment.PRODUCTION;
+  const decode = (jws: string) =>
+    seams.verifyAppleJws ? seams.verifyAppleJws(jws, environment) : decodeAppleJws(config, jws, environment);
+  const verified = (payload: JWSTransactionDecodedPayload) => ({ payload, verifiedEnvironment: allowedEnvironment });
+  if (looksLikeJws(input.purchaseToken)) {
     try {
-      const response = await client.getTransactionInfo(transactionId);
-      if (!response.signedTransactionInfo) continue;
-      return await decodeAppleJws(config, response.signedTransactionInfo, environment);
+      return verified(await decode(input.purchaseToken));
     } catch {
-      continue;
+      return null;
     }
   }
-  return null;
+  const transactionId = input.transactionId?.trim() || null;
+  if (!transactionId) return null;
+  try {
+    const response = seams.getAppleTransactionInfo
+      ? await seams.getAppleTransactionInfo(transactionId, environment)
+      : await new AppStoreServerAPIClient(
+          config.applePrivateKey!,
+          config.appleKeyId!,
+          config.appleIssuerId!,
+          config.appleBundleId!,
+          environment,
+        ).getTransactionInfo(transactionId);
+    if (!response.signedTransactionInfo) return null;
+    return verified(await decode(response.signedTransactionInfo));
+  } catch {
+    return null;
+  }
 }
 
 async function decodeAppleJws(

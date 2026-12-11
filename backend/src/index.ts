@@ -16,7 +16,11 @@ import { ReviewFortuneCredits } from './review/review-fortune-credits.js';
 import { createEnergyStoreNotices, registerEnergyWalletRoutes } from './routes/energy-wallet.js';
 import { createEnergyStorePacks } from './routes/energy-wallet-wiring.js';
 import { registerQaSchedulerWorkerRoutes } from './routes/qa-scheduler-workers.js';
-import { registerReviewAccessRoutes, reviewAccessPolicy } from './routes/review-access.js';
+import {
+  IOS_REVIEW_GRANT_EXEMPT_PATHS,
+  registerReviewAccessRoutes,
+  reviewAccessPolicy,
+} from './routes/review-access.js';
 import { buildServer } from './server.js';
 import { AiProxyService } from './ai/service.js';
 import { createClosedSpendGuard, FirestoreSpendGuard } from './ai/spend-guard.js';
@@ -145,6 +149,8 @@ const app = await buildServer({
   iosReviewAccessActive: readingWiring.reviewAccess
     ? (identityKey, nowMs) => readingWiring.reviewAccess!.isActive(identityKey, nowMs)
     : undefined,
+  // IOS-REL-05B — the grant-exempt paths come from the same constant the routes above register.
+  iosReviewGrantExemptPaths: IOS_REVIEW_GRANT_EXEMPT_PATHS,
   reviewCredits,
   // PO FIX 21 — energy balance + rewarded-ad energy (no-op outside the Play QA service).
   // FIX 26 — same Play QA gate: OIDC scheduler routes for existing workers.

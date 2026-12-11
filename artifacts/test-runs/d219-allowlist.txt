@@ -173,3 +173,9 @@ tests/destructive-targets-wp4-wp5.test.ts
 #   firestore-client-factory-wp3 EKLENMEDI: string literal yasakli yol adlandiriyor):
 tests/deletion-reconcile-target-b1.test.ts
 tests/firestore-target-startup-gate.test.ts
+# IOS-REL-05A (PO gorevi, koordinator talimati; fortune pack Apple ortam kapisi P1; sahte App Store seam, sahte urun idleri, bellek ici defter;
+#   preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/fortune-pack-apple-environment-iosrel05.test.ts
+# IOS-REL-05B (PO gorevi, guvenlik D2; iOS review kapisi grant-muaf yol seti composition root'tan enjekte; sentetik
+#   muaf yol, sentetik rotalar, HS256 test anahtari, ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/ios-review-grant-exempt-gate-iosrel05b.test.ts

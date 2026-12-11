@@ -37,6 +37,44 @@ import {
 
 const CODE_MAX = 128;
 
+/**
+ * IOS-REL-05B — the ONE source of the two reviewer routes that the isolated
+ * Apple review service (`config.iosReviewService`) lets an allowlisted,
+ * authenticated reviewer reach WITHOUT an active grant (to activate / inspect
+ * it). Both route registrations below take their URL from here, and the
+ * composition root (index.ts) hands the derived set to buildServer, so the
+ * registered routes and the gate exemption cannot drift apart. The exemption
+ * only skips the "active grant" step of the gate; auth, the UID allowlist,
+ * App Check and the rate limits still run.
+ */
+export const IOS_REVIEW_GRANT_EXEMPT_ROUTE = Object.freeze({
+  activate: '/v1/review-access/activate',
+  status: '/v1/review-access/status',
+} as const);
+
+/** A Set whose content is fixed at construction: add / delete / clear throw. */
+class SealedPathSet extends Set<string> {
+  constructor(paths: readonly string[]) {
+    super();
+    for (const p of paths) super.add(p);
+    Object.freeze(this);
+  }
+  override add(_value: string): this {
+    throw new TypeError('sealed path set');
+  }
+  override delete(_value: string): boolean {
+    throw new TypeError('sealed path set');
+  }
+  override clear(): void {
+    throw new TypeError('sealed path set');
+  }
+}
+
+/** IOS-REL-05B — grant-exempt paths, derived from IOS_REVIEW_GRANT_EXEMPT_ROUTE only. */
+export const IOS_REVIEW_GRANT_EXEMPT_PATHS: ReadonlySet<string> = new SealedPathSet(
+  Object.values(IOS_REVIEW_GRANT_EXEMPT_ROUTE),
+);
+
 const activateBodySchema = {
   type: 'object',
   additionalProperties: false,
@@ -115,7 +153,7 @@ export async function registerReviewAccessRoutes(
   }
 
   app.post<{ Body: ActivateBody }>(
-    '/v1/review-access/activate',
+    IOS_REVIEW_GRANT_EXEMPT_ROUTE.activate,
     {
       schema: { body: activateBodySchema },
       preHandler: authHook ? [authHook, appCheck, rateLimit] : [appCheck, rateLimit],
@@ -235,7 +273,7 @@ export async function registerReviewAccessRoutes(
     'review_access_status',
   );
   app.get(
-    '/v1/review-access/status',
+    IOS_REVIEW_GRANT_EXEMPT_ROUTE.status,
     {
       schema: { querystring: { type: 'object', additionalProperties: false, properties: {} } },
       preHandler: authHook ? [authHook, appCheck, statusRateLimit] : [appCheck, statusRateLimit],

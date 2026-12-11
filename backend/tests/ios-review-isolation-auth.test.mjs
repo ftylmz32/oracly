@@ -46,6 +46,7 @@ import {
   registerQaSchedulerWorkerRoutes,
 } from '../dist/routes/qa-scheduler-workers.js';
 import {
+  IOS_REVIEW_GRANT_EXEMPT_PATHS,
   registerReviewAccessRoutes,
   reviewAccessPolicy,
 } from '../dist/routes/review-access.js';
@@ -258,6 +259,7 @@ test('IOS-REL-02B: dual-factor authorization (UID allowlist + active Review Acce
         sharedWindowStore: deps.sharedWindowStore,
       }),
     iosReviewAccessActive: (identityKey, ms) => reviewRepo.isActive(identityKey, ms),
+    iosReviewGrantExemptPaths: IOS_REVIEW_GRANT_EXEMPT_PATHS,
     registerEnergyWallet: async (routeApp, _routeConfig, deps) => {
       await registerEnergyWalletRoutes(routeApp, httpConfig, {
         firestore: store,
@@ -370,6 +372,7 @@ test('IOS-REL-02B: missing APPLE_REVIEW_ALLOWED_UIDS denies everyone (fail-close
         sharedWindowStore: deps.sharedWindowStore,
       }),
     iosReviewAccessActive: async () => true,
+    iosReviewGrantExemptPaths: IOS_REVIEW_GRANT_EXEMPT_PATHS,
   });
   const token = await signJwt(ALLOWED_UID, httpReviewCfg);
   assert.equal((await reviewApp.inject({
@@ -486,6 +489,7 @@ test('IOS-REL-03: production emits reviewSessionOrigin ONLY for allowlisted Appl
       },
       readingClock: clock,
       iosReviewAccessActive: (identityKey, ms) => repo.isActive(identityKey, ms),
+      iosReviewGrantExemptPaths: IOS_REVIEW_GRANT_EXEMPT_PATHS,
       registerReviewAccess: (routeApp, routeConfig, deps) =>
         registerReviewAccessRoutes(routeApp, routeConfig, {
           appCheck: deps.appCheck,

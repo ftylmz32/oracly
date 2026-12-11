@@ -99,6 +99,39 @@ import type { FastifyInstance } from 'fastify';
 
 /** D-222 B2 — startup configuration error: the review route registrar is missing. */
 export const SERVER_REVIEW_ROUTES_MISSING = 'server:review_routes_missing';
+/** IOS-REL-05B — startup configuration error: iOS review service without grant-exempt paths. */
+export const SERVER_IOS_REVIEW_EXEMPT_PATHS_MISSING = 'server:ios_review_exempt_paths_missing';
+/** IOS-REL-05B — startup configuration error: a grant-exempt path is not an exact `/v1/` path. */
+export const SERVER_IOS_REVIEW_EXEMPT_PATHS_INVALID = 'server:ios_review_exempt_paths_invalid';
+
+/**
+ * IOS-REL-05B — validates and snapshots the grant-exempt paths (fail closed, startup only).
+ * Returns a private copy, so a later change of the caller's set cannot widen the exemption.
+ * Returns null when the option is absent and no iOS review gate is installed.
+ */
+function resolveIosReviewGrantExemptPaths(
+  config: AppConfig,
+  paths: ReadonlySet<string> | undefined,
+): { ok: true; paths: ReadonlySet<string> | null } | { ok: false; code: string } {
+  if (paths !== undefined && paths !== null) {
+    if (typeof (paths as { has?: unknown }).has !== 'function' || typeof paths[Symbol.iterator] !== 'function') {
+      return { ok: false, code: SERVER_IOS_REVIEW_EXEMPT_PATHS_INVALID };
+    }
+    const snapshot = new Set<string>();
+    for (const p of paths) {
+      if (typeof p !== 'string' || !p.startsWith('/v1/') || p.includes('?') || p.includes('#')) {
+        return { ok: false, code: SERVER_IOS_REVIEW_EXEMPT_PATHS_INVALID };
+      }
+      snapshot.add(p);
+    }
+    if (config.iosReviewService && snapshot.size === 0) {
+      return { ok: false, code: SERVER_IOS_REVIEW_EXEMPT_PATHS_MISSING };
+    }
+    return { ok: true, paths: snapshot };
+  }
+  if (config.iosReviewService) return { ok: false, code: SERVER_IOS_REVIEW_EXEMPT_PATHS_MISSING };
+  return { ok: true, paths: null };
+}
 
 /**
  * D-222 B2 — registers the reviewer-access routes. The composition root (index.ts)
@@ -182,6 +215,15 @@ export type BuildOptions = {
   reviewCredits?: ReviewCreditsOption;
   /** IOS-REL-02A — fail-closed review-grant verifier for `oracly-api-ios-review` (no review import here). */
   iosReviewAccessActive?: (identityKey: string, nowMs: number) => Promise<boolean>;
+  /**
+   * IOS-REL-05B — exact request paths (no query) that the `iosReviewService` gate lets an
+   * authenticated, UID-allowlisted caller reach WITHOUT an active grant. Bound only by the
+   * composition root (the grant routes' own constant); plain set type, no review import here.
+   * Required and non-empty when `config.iosReviewService` is true, else buildServer throws
+   * `server:ios_review_exempt_paths_missing`. Every element must start with `/v1/` and hold no
+   * `?` / `#`, else buildServer throws `server:ios_review_exempt_paths_invalid`.
+   */
+  iosReviewGrantExemptPaths?: ReadonlySet<string>;
   /** Durable free-text day counter. Same Firestore as the gem ledger. */
   freeTextQuotaStore?: FirestoreLike;
   /** Coffee, palm, and dream daily allowances. Separate from free text. */
@@ -292,6 +334,21 @@ export async function buildServer(options: BuildOptions) {
     });
     throw new Error(SERVER_REVIEW_ROUTES_MISSING);
   }
+  // IOS-REL-05B — fail-closed choice: THROW at startup (same style as the check above).
+  // `config.iosReviewService` with a missing / empty exempt-path set, or any set element that
+  // is not an exact `/v1/` path (no `?`, no `#`), stops the server before any route or binding.
+  // A silent "nothing exempt" fallback is NOT used: it would hide a wiring error behind 403s.
+  const exemptResolution = resolveIosReviewGrantExemptPaths(config, options.iosReviewGrantExemptPaths);
+  if (!exemptResolution.ok) {
+    logSafe(app.log, 'error', exemptResolution.code, {
+      requestId: 'startup',
+      operation: 'server_startup',
+      severity: 'ERROR',
+      errorCode: exemptResolution.code,
+    });
+    throw new Error(exemptResolution.code);
+  }
+  const iosReviewGrantExemptPaths: ReadonlySet<string> = exemptResolution.paths ?? new Set<string>();
   // Per-instance binding (no module global): set once, before any route.
   bindAiConsentToServer(app, {
     records: options.aiConsentRecords ?? null,
@@ -377,7 +434,10 @@ export async function buildServer(options: BuildOptions) {
         return reply.code(403).send(errorEnvelope(ErrorCode.forbidden));
       }
       // Allowlisted Apple reviewer may activate or inspect their Review Access grant.
-      if (path === '/v1/review-access/activate' || path === '/v1/review-access/status') {
+      // IOS-REL-05B — exact-path match against the startup-validated snapshot bound by the
+      // composition root. Reached only AFTER auth and the UID allowlist above; it skips only
+      // the grant step below. Route-level auth / App Check / rate limits still run.
+      if (iosReviewGrantExemptPaths.has(path)) {
         return;
       }
       // All other /v1/* routes require BOTH allowlisted UID AND active Review Access grant.
