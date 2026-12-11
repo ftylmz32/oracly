@@ -20,6 +20,12 @@ export type VerifiedAppleNotice = {
   /** RP-02a — from the verified signed transaction; null when Apple sent none. */
   originalTransactionId?: string | null;
   revocationDate: number | null;
+  /**
+   * IOS-REL-06A — `expiresDate` of the verified signed transaction; present
+   * only when Apple sent a number. Read only by the JWS-only (review) Premium
+   * reflection, which has no Server API read.
+   */
+  expiresDate?: number;
   appAccountToken: string | null;
   signedDate: number;
 };
@@ -71,6 +77,9 @@ export function createAppleNotificationVerifier(
           transactionId: transaction.transactionId,
           originalTransactionId: transaction.originalTransactionId ?? null,
           revocationDate: transaction.revocationDate ?? null,
+          ...(typeof transaction.expiresDate === 'number' && Number.isFinite(transaction.expiresDate)
+            ? { expiresDate: transaction.expiresDate }
+            : {}),
           appAccountToken: transaction.appAccountToken ?? null,
           signedDate: transaction.signedDate ?? decoded.signedDate ?? 0,
         },

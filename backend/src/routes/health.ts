@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppCheckVerifier } from '../auth/app-check.js';
 import type { AppConfig } from '../config.js';
-import { createBillingProviders } from '../billing/verify.js';
+import { premiumAppleEnvironment } from '../billing/apple-store.js';
+import {
+  createBillingProviders,
+  premiumAppleAllowedEnvironment,
+  premiumAppleJwsOnly,
+} from '../billing/verify.js';
 
 export type ReadinessCapabilities = {
   alive: true;
@@ -19,8 +24,31 @@ export type ReadinessCapabilities = {
    * checkable without exposing any credential value.
    */
   billingGoogleConfigured: boolean;
+  /**
+   * IOS-REL-06A — true ONLY when Apple Premium verification runs through the
+   * App Store Server API (complete Server API configuration, key included).
+   * JWS-only signed-data verification (isolated iOS review service) is NOT
+   * Server API availability and reports false here; see `billingAppleMode`.
+   */
   billingAppleConfigured: boolean;
+  /** IOS-REL-06A — how Apple Premium is verified in this process. */
+  billingAppleMode: BillingAppleMode;
 };
+
+/**
+ * IOS-REL-06A — `server_api`: SignedDataVerifier + App Store Server API;
+ * `jws_only`: SignedDataVerifier only (no Server API call, no private key);
+ * `unconfigured`: Apple Premium verification fails closed;
+ * `misconfigured`: credentials present, but the App Store environment
+ * configuration is rejected by Premium (`premiumAppleEnvironment` not ok —
+ * APPLE_IAP_ENVIRONMENT ≠ service-isolation environment, or JWS-only outside
+ * Sandbox), so every Premium verification fails closed before any call.
+ */
+export type BillingAppleMode =
+  | 'server_api'
+  | 'jws_only'
+  | 'unconfigured'
+  | 'misconfigured';
 
 /**
  * Liveness vs readiness. Never expose secret values — only booleans.
@@ -69,6 +97,17 @@ export function readinessCapabilities(
   const imageGenerationConfigured =
     textProviderConfigured && Boolean(config.openaiImageModel.trim());
   const billingProviders = createBillingProviders(config);
+  const appleJwsOnly = premiumAppleJwsOnly(config);
+  const billingAppleMode = appleBillingMode(
+    billingProviders.apple.configured,
+    appleJwsOnly,
+    // Same decision the verifier makes before any decode / App Store call.
+    premiumAppleEnvironment({
+      preferEnvironment: config.applePreferEnvironment,
+      allowedEnvironment: premiumAppleAllowedEnvironment(config),
+      jwsOnlySandbox: appleJwsOnly,
+    }).ok,
+  );
   const readingStagingConfigured = Boolean(config.readingStagingBucket);
   const readingDurabilityConfigured = Boolean(
     config.readingTaskQueue &&
@@ -86,6 +125,24 @@ export function readinessCapabilities(
     readingStagingConfigured,
     readingDurabilityConfigured,
     billingGoogleConfigured: billingProviders.google.configured,
-    billingAppleConfigured: billingProviders.apple.configured,
+    billingAppleConfigured: billingAppleMode === 'server_api',
+    billingAppleMode,
   };
+}
+
+/**
+ * IOS-REL-06A — the verifier's `configured` means "can verify" in either
+ * mode; in JWS-only mode it holds without any Server API key, so it is split
+ * here instead of being reported as Server API availability. A configured
+ * verifier whose environment policy is rejected is `misconfigured`, never a
+ * working mode.
+ */
+export function appleBillingMode(
+  verifierConfigured: boolean,
+  jwsOnly: boolean,
+  environmentOk: boolean,
+): BillingAppleMode {
+  if (!verifierConfigured) return 'unconfigured';
+  if (!environmentOk) return 'misconfigured';
+  return jwsOnly ? 'jws_only' : 'server_api';
 }

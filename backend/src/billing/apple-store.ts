@@ -8,6 +8,7 @@ import {
   ReceiptUtility,
   SignedDataVerifier,
   Status,
+  Type,
   VerificationException,
   VerificationStatus,
   type JWSTransactionDecodedPayload,
@@ -29,8 +30,27 @@ export type AppleStoreConfig = {
   keyId: string | null;
   privateKey: string | null;
   rootCertificates: Buffer[];
-  /** Prefer Production; Sandbox fallback on transaction-not-found. */
+  /**
+   * Configured App Store environment (APPLE_IAP_ENVIRONMENT). IOS-REL-06A —
+   * Premium uses it ONLY when it equals `allowedEnvironment`; there is no
+   * fallback to the other environment. The shared
+   * `decodeSignedAppleTransaction` (energy / reading consumables, which apply
+   * their own environment policy) keeps its earlier behavior.
+   */
   preferEnvironment: 'Production' | 'Sandbox';
+  /**
+   * IOS-REL-06A — the ONLY App Store environment Premium accepts, from the
+   * service isolation (verify.ts). Absent → Production (a Sandbox Premium
+   * environment must be named explicitly).
+   */
+  allowedEnvironment?: 'Production' | 'Sandbox';
+  /**
+   * IOS-REL-06A (PO decision) — isolated iOS review service only: Premium is
+   * decided from the signed Sandbox transaction alone (SignedDataVerifier),
+   * without the App Store Server API and without a private key. The
+   * entitlement never outlives the signed `expiresDate`.
+   */
+  jwsOnlySandbox?: boolean;
   /** Test seams */
   verifyJws?: (
     jws: string,
@@ -80,16 +100,58 @@ export type AppleSubscriptionSnapshot = {
     appAccountToken?: string;
     /** D-186 P1-A — verified `inAppOwnershipType` of this row's transaction. */
     inAppOwnershipType?: string;
+    /** IOS-REL-06A — signed environment of this row's transaction (a row of another environment is discarded). */
+    environment?: string;
   }>;
 };
 
-const TXN_NOT_FOUND = new Set([4040010, 4040005]);
+/** IOS-REL-06A — the transaction's App Store environment is not the one this service's Premium accepts. */
+export const PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED = 'environment_not_allowed';
+/** IOS-REL-06A — APPLE_IAP_ENVIRONMENT disagrees with the service isolation: closed before any call. */
+export const PREMIUM_APPLE_ENVIRONMENT_MISCONFIGURED = 'apple_environment_misconfigured';
+/** IOS-REL-06A — JWS-only (review) Premium: an SK1 receipt needs the Server API, which is not used. */
+export const PREMIUM_APPLE_RECEIPT_REQUIRES_SERVER_API = 'receipt_requires_server_api';
+/** IOS-REL-06A — JWS-only (review) Premium: no fresh App Store read exists (no Server API). */
+export const PREMIUM_APPLE_SERVER_READ_UNAVAILABLE = 'server_read_unavailable';
+/**
+ * IOS-REL-06A FINAL (1) — the App Store Server API answered "transaction not
+ * found" in this service's (only) environment, e.g. an old Sandbox SK1
+ * receipt on the Production service. Status stays `error` (the earlier
+ * answer); the route never writes it onto an existing binding.
+ */
+export const PREMIUM_APPLE_TRANSACTION_NOT_IN_ENVIRONMENT = 'transaction_not_found_in_environment';
+/** IOS-REL-06A FINAL (3) — JWS-only: a signed transaction without a signed date cannot be ordered. */
+export const PREMIUM_APPLE_MISSING_SIGNED_DATE = 'missing_signed_date';
+
+export type PremiumAppleEnvironment =
+  | { ok: true; name: 'Production' | 'Sandbox'; environment: Environment; jwsOnly: boolean }
+  | { ok: false };
+
+/**
+ * IOS-REL-06A — the single App Store environment of Premium for this
+ * configuration. Configured ≠ allowed, an unknown value, or JWS-only outside
+ * Sandbox → not ok (fail closed, nothing is called).
+ */
+export function premiumAppleEnvironment(
+  config: Pick<AppleStoreConfig, 'preferEnvironment' | 'allowedEnvironment' | 'jwsOnlySandbox'>,
+): PremiumAppleEnvironment {
+  const allowed = config.allowedEnvironment ?? 'Production';
+  if (allowed !== 'Production' && allowed !== 'Sandbox') return { ok: false };
+  if (config.preferEnvironment !== allowed) return { ok: false };
+  const jwsOnly = config.jwsOnlySandbox === true;
+  if (jwsOnly && allowed !== 'Sandbox') return { ok: false };
+  return { ok: true, name: allowed, environment: toEnv(allowed), jwsOnly };
+}
 
 export function createAppleStoreVerifier(
   config: AppleStoreConfig,
 ): StoreVerifier {
   return {
     get configured() {
+      if (config.jwsOnlySandbox === true) {
+        // IOS-REL-06A — signed-data verification only: no Server API key.
+        return Boolean(config.bundleId && config.rootCertificates.length > 0);
+      }
       return Boolean(
         config.bundleId &&
           config.issuerId &&
@@ -112,11 +174,22 @@ export function createAppleStoreVerifier(
       if (!isProductAllowedForPlatform(request.productId, request.platform)) {
         return billingResult('unverified', 'platform_product_mismatch');
       }
+      // IOS-REL-06A — one environment, decided by the server configuration
+      // before any decode or App Store call.
+      const env = premiumAppleEnvironment(config);
+      if (!env.ok) {
+        return billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_MISCONFIGURED);
+      }
       try {
         if (looksLikeJws(request.purchaseToken)) {
-          return await verifySk2(config, request);
+          return env.jwsOnly
+            ? await verifySk2JwsOnly(config, request, env.environment)
+            : await verifySk2(config, request, env.environment);
         }
-        return await verifySk1Receipt(config, request);
+        if (env.jwsOnly) {
+          return billingResult('unverified', PREMIUM_APPLE_RECEIPT_REQUIRES_SERVER_API);
+        }
+        return await verifySk1Receipt(config, request, env.environment);
       } catch {
         return billingResult('error', 'provider_unavailable');
       }
@@ -134,8 +207,13 @@ export function createAppleStoreVerifier(
       }
       const originalId = originalTransactionId?.trim() ?? '';
       if (!originalId) return billingResult('unverified', 'missing_transaction_id');
+      const env = premiumAppleEnvironment(config);
+      if (!env.ok) return billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_MISCONFIGURED);
+      // IOS-REL-06A — JWS-only (review): no Server API read; not definitive,
+      // so a reflection writes nothing from this answer.
+      if (env.jwsOnly) return billingResult('unverified', PREMIUM_APPLE_SERVER_READ_UNAVAILABLE);
       try {
-        return await subscriptionStatusFor(config, originalId, productId, toEnv(config.preferEnvironment));
+        return await subscriptionStatusFor(config, originalId, productId, env.environment);
       } catch {
         return billingResult('error', 'provider_unavailable');
       }
@@ -163,6 +241,9 @@ export async function lookUpAppleOrderWith(
   const id = typeof orderId === 'string' ? orderId.trim() : '';
   if (!APPLE_ORDER_ID.test(id)) return { result: 'invalid' };
   if (config.preferEnvironment !== 'Production') return { result: 'unavailable' };
+  // IOS-REL-06A — Production Premium configuration only (never JWS-only).
+  const env = premiumAppleEnvironment(config);
+  if (!env.ok || env.name !== 'Production' || env.jwsOnly) return { result: 'unavailable' };
   const environment = Environment.PRODUCTION;
   let response: { status?: number; signedTransactions?: string[] };
   try {
@@ -183,6 +264,7 @@ export async function lookUpAppleOrderWith(
       return { result: 'unavailable' };
     }
     if (decoded.bundleId !== config.bundleId) continue;
+    if (decoded.environment != null && decoded.environment !== Environment.PRODUCTION) continue;
     const originalTransactionId = decoded.originalTransactionId?.trim() ?? '';
     const productId = decoded.productId?.trim() ?? '';
     if (!originalTransactionId || !productId) continue;
@@ -200,16 +282,152 @@ export async function lookUpAppleOrderWith(
 async function verifySk2(
   config: AppleStoreConfig,
   request: BillingVerifyRequest,
+  environment: Environment,
 ): Promise<BillingVerifyResult> {
-  const primary = toEnv(config.preferEnvironment);
-  const decoded = await decodeJwsWithFallback(config, request.purchaseToken, primary);
+  // IOS-REL-06A — the allowed environment only; no fallback.
+  const decoded = await decodePremiumJws(config, request.purchaseToken, environment);
   if (decoded.status !== 'ok') return decoded.result;
-  return evaluateDecoded(config, request, decoded.payload, decoded.environment);
+  return evaluateDecoded(config, request, decoded.payload, environment);
+}
+
+/**
+ * IOS-REL-06A (PO decision) — review service Premium from the signed Sandbox
+ * transaction alone: no App Store Server API, no private key. Every field is
+ * read from the SignedDataVerifier-verified payload; the entitlement ends at
+ * its signed `expiresDate`. The ownership proof is this verified
+ * transaction's `appAccountToken` (no "latest transaction" row exists without
+ * the Server API — PO-approved deviation, isolated review database only).
+ */
+async function verifySk2JwsOnly(
+  config: AppleStoreConfig,
+  request: BillingVerifyRequest,
+  environment: Environment,
+): Promise<BillingVerifyResult> {
+  const decoded = await decodePremiumJws(config, request.purchaseToken, environment);
+  if (decoded.status !== 'ok') return decoded.result;
+  const payload = decoded.payload;
+  // Strict: the signed environment must be present and equal (ambiguous → refused).
+  if (typeof payload.environment !== 'string' || payload.environment !== environment) {
+    return billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED);
+  }
+  if (!config.bundleId || payload.bundleId !== config.bundleId) {
+    return billingResult('unverified', 'bundle_mismatch');
+  }
+  const ownedProduct = payload.productId;
+  if (!ownedProduct || ownedProduct !== request.productId) {
+    return billingResult('unverified', 'product_mismatch');
+  }
+  if (!isKnownProduct(ownedProduct) || productKind(ownedProduct) !== 'subscription') {
+    return billingResult('unverified', 'unknown_product');
+  }
+  if (payload.type !== Type.AUTO_RENEWABLE_SUBSCRIPTION) {
+    return billingResult('unverified', 'not_subscription');
+  }
+  // IOS-REL-06A FINAL (3) — the signed date orders this answer against App
+  // Store notices (monotonic snapshot): required, else fail closed.
+  const signedDateMs = finiteMs(payload.signedDate);
+  if (signedDateMs == null) {
+    return billingResult('unverified', PREMIUM_APPLE_MISSING_SIGNED_DATE);
+  }
+  const originalId = payload.originalTransactionId?.trim() || payload.transactionId?.trim() || '';
+  const facts: AppleJwsOnlyFacts = {
+    signedDateMs,
+    transactionTimeMs: finiteMs(payload.purchaseDate) ?? signedDateMs,
+    originalTransactionId: originalId || null,
+  };
+  if (payload.revocationDate != null) {
+    return withJwsOnlyFacts(billingResult('inactive', 'revoked'), facts);
+  }
+  if (!originalId) {
+    return billingResult('unverified', 'missing_transaction_id');
+  }
+  const expires = payload.expiresDate;
+  if (typeof expires !== 'number' || !Number.isFinite(expires)) {
+    return billingResult('unverified', 'missing_expiry');
+  }
+  if (expires <= Date.now()) {
+    return withJwsOnlyFacts(billingResult('expired', 'subscription_past_expiry', expires), facts);
+  }
+  const token = typeof payload.appAccountToken === 'string' ? payload.appAccountToken.trim() : '';
+  return withJwsOnlyFacts({
+    ...billingResult('active', 'subscription_active', expires),
+    appleOriginalTransactionId: originalId,
+    ...(token && isAppleAccountToken(token) ? { appleAppAccountToken: token.toLowerCase() } : {}),
+    ...presentedOwnershipFields(payload),
+  }, facts);
+}
+
+/**
+ * IOS-REL-06A FINAL — internal facts of a JWS-only (review) verify answer,
+ * kept OFF the result object (never on the wire, never in a stored field):
+ *  - `signedDateMs`: the verified transaction's signed date — the time the
+ *    route stamps the snapshot with, so a later-delivered older App Store
+ *    notice and this answer are ordered by Apple's own times;
+ *  - `transactionTimeMs`: the transaction's purchase date (signed date when
+ *    absent) — compared with an existing revocation record (route barrier);
+ *  - `originalTransactionId`: the verified original id.
+ * Absent on every Server API answer (production behavior unchanged).
+ */
+export type AppleJwsOnlyFacts = {
+  signedDateMs: number;
+  transactionTimeMs: number;
+  originalTransactionId: string | null;
+};
+
+const jwsOnlyFacts = new WeakMap<object, AppleJwsOnlyFacts>();
+
+function withJwsOnlyFacts(result: BillingVerifyResult, facts: AppleJwsOnlyFacts): BillingVerifyResult {
+  jwsOnlyFacts.set(result, Object.freeze({ ...facts }));
+  return result;
+}
+
+/** IOS-REL-06A FINAL — facts of a JWS-only answer produced by this module; null otherwise. */
+export function appleJwsOnlyFacts(result: unknown): AppleJwsOnlyFacts | null {
+  return typeof result === 'object' && result !== null ? jwsOnlyFacts.get(result) ?? null : null;
+}
+
+function finiteMs(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * IOS-REL-06A — JWS-only (review) reflection of a VERIFIED App Store notice:
+ * the notice's signed transaction (verified by the notification verifier in
+ * the allowed environment) is the answer, because no Server API read exists
+ * there. Never used on a Server API configuration.
+ */
+export function applePremiumStateFromVerifiedNotice(
+  notice: {
+    environment: string;
+    productId: string;
+    originalTransactionId?: string | null;
+    revocationDate: number | null;
+    expiresDate?: number | null;
+  },
+  expected: { originalTransactionId: string; productId: string; allowedEnvironment: 'Production' | 'Sandbox' },
+  nowMs: number = Date.now(),
+): BillingVerifyResult {
+  if (notice.environment !== expected.allowedEnvironment) {
+    return billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED);
+  }
+  if (notice.productId !== expected.productId
+    || (notice.originalTransactionId?.trim() ?? '') !== expected.originalTransactionId) {
+    return billingResult('unverified', 'product_mismatch');
+  }
+  if (notice.revocationDate != null) return billingResult('inactive', 'revoked');
+  const expires = notice.expiresDate;
+  if (typeof expires !== 'number' || !Number.isFinite(expires)) {
+    return billingResult('unverified', 'missing_expiry');
+  }
+  return expires > nowMs
+    ? billingResult('active', 'subscription_active', expires)
+    : billingResult('expired', 'subscription_past_expiry', expires);
 }
 
 async function verifySk1Receipt(
   config: AppleStoreConfig,
   request: BillingVerifyRequest,
+  environment: Environment,
 ): Promise<BillingVerifyResult> {
   const extract =
     config.extractReceiptTransactionId ??
@@ -225,10 +443,10 @@ async function verifySk1Receipt(
   if (!transactionId) {
     return billingResult('unverified', 'receipt_no_transaction_id');
   }
-  const primary = toEnv(config.preferEnvironment);
-  const info = await loadTransactionWithFallback(config, transactionId, primary);
+  // IOS-REL-06A — the allowed environment only; no fallback.
+  const info = await loadTransactionStrict(config, transactionId, environment);
   if (info.status !== 'ok') return info.result;
-  return evaluateDecoded(config, request, info.payload, info.environment);
+  return evaluateDecoded(config, request, info.payload, environment);
 }
 
 async function evaluateDecoded(
@@ -237,6 +455,12 @@ async function evaluateDecoded(
   payload: JWSTransactionDecodedPayload,
   environment: Environment,
 ): Promise<BillingVerifyResult> {
+  // IOS-REL-06A — FIRST check: a signed environment other than the allowed
+  // one is refused before any revoke / grant branch. (The real
+  // SignedDataVerifier already refuses a missing or different environment.)
+  if (payload.environment != null && payload.environment !== environment) {
+    return billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED);
+  }
   if (payload.bundleId && payload.bundleId !== config.bundleId) {
     return billingResult('unverified', 'bundle_mismatch');
   }
@@ -311,11 +535,13 @@ async function subscriptionStatusFor(
   productId: string,
   environment: Environment,
 ): Promise<BillingVerifyResult> {
-  const statuses = await loadStatusesWithFallback(config, originalId, environment);
+  // IOS-REL-06A — status rows of the allowed environment only; no fallback.
+  const statuses = await loadStatusesStrict(config, originalId, environment);
   if (statuses.status !== 'ok') return statuses.result;
 
+  // IOS-REL-06A — only rows of the allowed environment count.
   const selected = selectVerifiedAppleStatus(
-    statuses.snapshot.statuses,
+    statuses.snapshot.statuses.filter((row) => row.environment == null || row.environment === environment),
     productId,
   );
   if (selected.kind === 'none') {
@@ -438,6 +664,11 @@ function chronologyMs(row: VerifiedAppleStatus): number | null {
   return null;
 }
 
+/**
+ * Used ONLY by `decodeSignedAppleTransaction` (energy / reading consumables,
+ * which refuse a wrong environment downstream). IOS-REL-06A — Premium never
+ * reaches this fallback (see `decodePremiumJws`).
+ */
 async function decodeJwsWithFallback(
   config: AppleStoreConfig,
   jws: string,
@@ -488,68 +719,87 @@ async function decodeJws(
   return verifier.verifyAndDecodeTransaction(jws);
 }
 
-async function loadStatusesWithFallback(
+/**
+ * IOS-REL-06A — Premium JWS decode in exactly one environment. A proven
+ * environment mismatch is `environment_not_allowed`; the other environment
+ * is never tried. Other failures keep their existing mapping.
+ */
+async function decodePremiumJws(
+  config: AppleStoreConfig,
+  jws: string,
+  environment: Environment,
+): Promise<
+  | { status: 'ok'; payload: JWSTransactionDecodedPayload }
+  | { status: 'fail'; result: BillingVerifyResult }
+> {
+  try {
+    return { status: 'ok', payload: await decodeJws(config, jws, environment) };
+  } catch (error) {
+    const mapped = mapVerifyError(error);
+    return {
+      status: 'fail',
+      result: mapped.reason === 'environment_mismatch'
+        ? billingResult('unverified', PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED)
+        : mapped,
+    };
+  }
+}
+
+/** IOS-REL-06A — status rows in exactly one environment (no fallback). */
+async function loadStatusesStrict(
   config: AppleStoreConfig,
   originalTransactionId: string,
-  primary: Environment,
+  environment: Environment,
 ): Promise<
   | { status: 'ok'; snapshot: AppleSubscriptionSnapshot }
   | { status: 'fail'; result: BillingVerifyResult }
 > {
-  const order =
-    primary === Environment.PRODUCTION
-      ? [Environment.PRODUCTION, Environment.SANDBOX]
-      : [Environment.SANDBOX, Environment.PRODUCTION];
-  let last: BillingVerifyResult = billingResult('error', 'provider_unavailable');
-  for (const environment of order) {
-    try {
-      const snapshot = await getStatuses(config, originalTransactionId, environment);
-      return { status: 'ok', snapshot };
-    } catch (error) {
-      if (isTxnNotFound(error) && environment === order[0]) {
-        last = billingResult('unverified', 'transaction_not_found');
-        continue;
-      }
-      last = billingResult('error', 'provider_unavailable');
-      if (isTxnNotFound(error)) continue;
-      return { status: 'fail', result: last };
-    }
+  try {
+    return { status: 'ok', snapshot: await getStatuses(config, originalTransactionId, environment) };
+  } catch {
+    // Not found (or any failure) in the allowed environment: the same answer
+    // the earlier two-environment loop gave when neither had the transaction.
+    // Never definitive: no reflection writes from it.
+    return { status: 'fail', result: billingResult('error', 'provider_unavailable') };
   }
-  return { status: 'fail', result: last };
 }
 
-async function loadTransactionWithFallback(
+/** IOS-REL-06A — SK1 transaction read in exactly one environment (no fallback). */
+async function loadTransactionStrict(
   config: AppleStoreConfig,
   transactionId: string,
-  primary: Environment,
+  environment: Environment,
 ): Promise<
-  | { status: 'ok'; payload: JWSTransactionDecodedPayload; environment: Environment }
+  | { status: 'ok'; payload: JWSTransactionDecodedPayload }
   | { status: 'fail'; result: BillingVerifyResult }
 > {
-  const order =
-    primary === Environment.PRODUCTION
-      ? [Environment.PRODUCTION, Environment.SANDBOX]
-      : [Environment.SANDBOX, Environment.PRODUCTION];
-  let last: BillingVerifyResult = billingResult('unverified', 'transaction_not_found');
-  for (const environment of order) {
-    try {
-      const payload = await getTxn(config, transactionId, environment);
-      if (!payload) {
-        last = billingResult('unverified', 'transaction_not_found');
-        continue;
-      }
-      return { status: 'ok', payload, environment };
-    } catch (error) {
-      if (isTxnNotFound(error) && environment === order[0]) {
-        last = billingResult('unverified', 'transaction_not_found');
-        continue;
-      }
-      last = billingResult('error', 'provider_unavailable');
-      if (isTxnNotFound(error)) continue;
-      return { status: 'fail', result: last };
-    }
+  try {
+    const payload = await getTxn(config, transactionId, environment);
+    if (!payload) return { status: 'fail', result: billingResult('unverified', 'transaction_not_found') };
+    return { status: 'ok', payload };
+  } catch (error) {
+    // IOS-REL-06A FINAL (1) — "not found in this environment" (Apple's
+    // TransactionIdNotFound) gets its own reason so the route never writes it
+    // onto an existing binding; status `error` as before. Any other failure
+    // (5xx, network, timeout) keeps `provider_unavailable` unchanged.
+    return {
+      status: 'fail',
+      result: isTxnNotFound(error)
+        ? billingResult('error', PREMIUM_APPLE_TRANSACTION_NOT_IN_ENVIRONMENT)
+        : billingResult('error', 'provider_unavailable'),
+    };
   }
-  return { status: 'fail', result: last };
+}
+
+const TXN_NOT_FOUND = new Set([4040010, 4040005]);
+
+/** Apple TransactionIdNotFound / OriginalTransactionIdNotFound (structured code first). */
+function isTxnNotFound(error: unknown): boolean {
+  const apiError = error as { httpStatusCode?: number; apiError?: number; errorCode?: number } | null;
+  const code = apiError?.apiError ?? apiError?.errorCode;
+  if (code != null && TXN_NOT_FOUND.has(Number(code))) return true;
+  const message = String((error as { message?: string })?.message ?? error);
+  return /TransactionIdNotFound|not found/i.test(message);
 }
 
 async function getStatuses(
@@ -576,6 +826,9 @@ async function getStatuses(
         const productId = decoded.productId?.trim();
         if (!productId) continue;
         if (decoded.bundleId && decoded.bundleId !== config.bundleId) continue;
+        // IOS-REL-06A — a row signed for another environment is discarded.
+        if (decoded.environment != null && decoded.environment !== environment) continue;
+        const rowEnvironment = typeof decoded.environment === 'string' ? decoded.environment : undefined;
         statuses.push({
           status: last.status ?? Status.EXPIRED,
           productId,
@@ -585,6 +838,7 @@ async function getStatuses(
           signedDate: decoded.signedDate,
           ...(typeof decoded.appAccountToken === 'string' ? { appAccountToken: decoded.appAccountToken } : {}),
           ...(typeof decoded.inAppOwnershipType === 'string' ? { inAppOwnershipType: decoded.inAppOwnershipType } : {}),
+          ...(rowEnvironment ? { environment: rowEnvironment } : {}),
         });
       } catch {
         // Discard unverified nested JWS — never keep numeric status alone.
@@ -721,12 +975,4 @@ export async function decodeSignedAppleTransaction(
     payload: decoded.payload,
     environment: decoded.environment === Environment.SANDBOX ? 'Sandbox' : 'Production',
   };
-}
-
-function isTxnNotFound(error: unknown): boolean {
-  const apiError = error as { httpStatusCode?: number; apiError?: number; errorCode?: number };
-  const code = apiError.apiError ?? apiError.errorCode;
-  if (code != null && TXN_NOT_FOUND.has(Number(code))) return true;
-  const message = String((error as { message?: string })?.message ?? error);
-  return /TransactionIdNotFound|not found/i.test(message);
 }

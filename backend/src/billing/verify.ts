@@ -3,6 +3,7 @@
 import type { AppConfig } from '../config.js';
 import { createAppleStoreVerifier } from './apple-store.js';
 import { isKnownProduct, isProductAllowedForPlatform } from './catalog.js';
+import { fortuneAppleAllowedEnvironment } from './fortune-pack-store.js';
 import { createGooglePlayVerifier } from './google-play.js';
 import {
   billingResult,
@@ -11,6 +12,28 @@ import {
   type BillingVerifyResult,
   type StoreVerifier,
 } from './types.js';
+
+/**
+ * IOS-REL-06A — the ONLY App Store environment Premium accepts in this
+ * process, from the service isolation (same rule as the IOS-REL-05A fortune
+ * pack ledger): isolated Sandbox services (iOS review service, reading-billing
+ * QA) → Sandbox; every other process → Production. A Sandbox / TestFlight
+ * transaction therefore never creates a production Premium entitlement.
+ */
+export function premiumAppleAllowedEnvironment(
+  config: Pick<AppConfig, 'iosReviewService' | 'readingBillingQa'>,
+): 'Production' | 'Sandbox' {
+  return fortuneAppleAllowedEnvironment(config);
+}
+
+/**
+ * IOS-REL-06A (PO decision) — the iOS review service decides Premium from the
+ * signed Sandbox transaction only (no App Store Server API, no private key;
+ * the config.ts isolation gate keeps refusing an Apple private key there).
+ */
+export function premiumAppleJwsOnly(config: Pick<AppConfig, 'iosReviewService'>): boolean {
+  return config.iosReviewService === true;
+}
 
 export function createBillingProviders(
   config: AppConfig,
@@ -34,6 +57,8 @@ export function createBillingProviders(
         privateKey: config.applePrivateKey,
         rootCertificates: config.appleRootCertificates,
         preferEnvironment: config.applePreferEnvironment,
+        allowedEnvironment: premiumAppleAllowedEnvironment(config),
+        jwsOnlySandbox: premiumAppleJwsOnly(config),
       }),
   };
 }

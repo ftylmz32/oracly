@@ -402,7 +402,9 @@ describe('billing verify apple', () => {
       keyId: 'key',
       privateKey: 'pem',
       rootCertificates: [Buffer.from('cert')],
+      // IOS-REL-06A — a Sandbox Premium environment must be allowed explicitly.
       preferEnvironment: 'Sandbox',
+      allowedEnvironment: 'Sandbox',
       extractReceiptTransactionId: () => 'txn-from-receipt',
       getTransactionInfo: async () => ({
         bundleId: 'app.oracly',
@@ -452,7 +454,7 @@ describe('billing verify apple', () => {
     expect(result.reason).toBe('receipt_no_transaction_id');
   });
 
-  it('apple unit: sandbox fallback after production not found', async () => {
+  it('apple unit: IOS-REL-06A no sandbox fallback after production not found', async () => {
     const { createAppleStoreVerifier } = await import(
       '../src/billing/apple-store.js'
     );
@@ -495,8 +497,9 @@ describe('billing verify apple', () => {
       productId: MONTHLY,
       purchaseToken: 'MIISreceipt',
     });
-    expect(seen).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
-    expect(result.status).toBe('active');
+    expect(seen).toEqual([Environment.PRODUCTION]);
+    expect(result.status).not.toBe('active');
+    expect(result).toEqual({ status: 'error', reason: 'transaction_not_found_in_environment' });
   });
 });
 

@@ -335,11 +335,16 @@ test('IOS-REL-02B: dual-factor authorization (UID allowlist + active Review Acce
   })).statusCode, 200);
 
   // 8. Apple ASSN V2 notification route preserved (reaches its own handler, never blocked by 403 UID gate)
+  // IOS-REL-06A — the real route is /v1/billing/fortune-packs/notifications/apple (plural "packs").
+  // An empty body must be answered by the route's own handler (401 rejected/invalid_notification),
+  // not by the review gate (403 forbidden / 401 unauthorized error envelope) and not by a 404.
   const appleNoticeRes = await app.inject({
-    method: 'POST', url: '/v1/billing/fortune-pack/notifications/apple',
+    method: 'POST', url: '/v1/billing/fortune-packs/notifications/apple',
     payload: {},
   });
   assert.notEqual(appleNoticeRes.statusCode, 403, 'Apple notification route must use its own JWS auth, not reviewer UID gate');
+  assert.equal(appleNoticeRes.statusCode, 401, `expected the notification handler's own rejection, got ${appleNoticeRes.statusCode}`);
+  assert.deepEqual(appleNoticeRes.json(), { status: 'rejected', reason: 'invalid_notification' });
 
   await app.close();
 });

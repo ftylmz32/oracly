@@ -79,16 +79,21 @@ const MONTHLY = 'app.oracly.premium.monthly';
 const BUNDLE = 'app.oracly';
 const DAY = 86_400_000;
 
-function appleConfig(): AppConfig {
+/**
+ * IOS-REL-06A — (b) runs as a Production service (Production notice,
+ * Production status read): a Sandbox notice is no longer a Premium notice on
+ * a non-isolated service. (a) keeps the Sandbox notification verifier.
+ */
+function appleConfig(environment: 'Production' | 'Sandbox' = 'Sandbox'): AppConfig {
   return {
     ...testConfig(),
     appleBundleId: BUNDLE,
-    appleAppAppleId: null,
+    appleAppAppleId: environment === 'Production' ? 1 : null,
     appleIssuerId: 'issuer',
     appleKeyId: 'key',
     applePrivateKey: 'pem',
     appleRootCertificates: [Buffer.from('cert')],
-    applePreferEnvironment: 'Sandbox',
+    applePreferEnvironment: environment,
     entitlementDurableRequired: true,
     // D-196: the approved emulator project; the client exists only for the
     // target the WP2 gate accepted (see gatedRoutes below).
@@ -154,12 +159,17 @@ function queryable(store: MemoryDocumentStore): FirestoreLike {
   } as unknown as FirestoreLike;
 }
 
-function scriptNotice(payload: string, type: string, tx: Record<string, unknown>) {
+function scriptNotice(
+  payload: string,
+  type: string,
+  tx: Record<string, unknown>,
+  environment: 'Production' | 'Sandbox' = 'Sandbox',
+) {
   scripted.notifications.set(payload, {
     notificationUUID: `uuid-${payload}`,
     notificationType: type,
     signedDate: Date.now(),
-    data: { signedTransactionInfo: `${payload}-tx`, environment: 'Sandbox' },
+    data: { signedTransactionInfo: `${payload}-tx`, environment },
   });
   scripted.transactions.set(`${payload}-tx`, tx);
 }
@@ -224,7 +234,7 @@ describe('RP-02a (b) default route wiring (no reflectApplePremium option)', () =
   async function wiredApp(gate = true) {
     const { registerFortunePackNotificationRoutes } = await gatedRoutes(gate);
     const app = Fastify();
-    await registerFortunePackNotificationRoutes(app, appleConfig(), {
+    await registerFortunePackNotificationRoutes(app, appleConfig('Production'), {
       ledger: null,
       sharedWindowStore: new MemorySharedWindowStore(),
     });
@@ -245,8 +255,8 @@ describe('RP-02a (b) default route wiring (no reflectApplePremium option)', () =
     })).toBe('claimed');
     scriptNotice('wired', 'REFUND', {
       bundleId: BUNDLE, productId: MONTHLY, transactionId: 'tx-w', originalTransactionId: 'orig-wired',
-      environment: 'Sandbox', revocationDate: Date.now(), signedDate: Date.now(),
-    });
+      environment: 'Production', revocationDate: Date.now(), signedDate: Date.now(),
+    }, 'Production');
     scripted.statuses.set('orig-wired', {
       data: [{ lastTransactions: [{ status: Status.REVOKED, signedTransactionInfo: 'status-jws' }] }],
     });
@@ -278,8 +288,8 @@ describe('RP-02a (b) default route wiring (no reflectApplePremium option)', () =
     })).toBe('claimed');
     scriptNotice('nogate', 'REFUND', {
       bundleId: BUNDLE, productId: MONTHLY, transactionId: 'tx-ng', originalTransactionId: 'orig-nogate',
-      environment: 'Sandbox', revocationDate: Date.now(), signedDate: Date.now(),
-    });
+      environment: 'Production', revocationDate: Date.now(), signedDate: Date.now(),
+    }, 'Production');
     const app = await wiredApp(false);
     const response = await app.inject().post('/v1/billing/fortune-packs/notifications/apple')
       .payload({ signedPayload: 'nogate' }).end();

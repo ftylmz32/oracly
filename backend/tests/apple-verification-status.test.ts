@@ -74,46 +74,60 @@ const real = (status: VerificationStatus, cause?: Error) =>
   ({ throws: new VerificationException(status, cause) });
 
 describe('Apple VerificationException structured status mapping', () => {
-  it('H: real VerificationException has an empty message, status still maps', async () => {
+  // IOS-REL-06A — Premium has ONE environment (no fallback): a real
+  // INVALID_ENVIRONMENT is `environment_not_allowed` and nothing else is tried.
+  it('H: real VerificationException has an empty message, status still maps (no Sandbox fallback)', async () => {
     const error = new VerificationException(VerificationStatus.INVALID_ENVIRONMENT);
     expect(error.message).toBe('');
-    const { verify, decodeEnvs } = harness({
+    const { verify, decodeEnvs, statusEnvs } = harness({
       [Environment.PRODUCTION]: { throws: error },
       [Environment.SANDBOX]: sandboxPayload(),
     });
-    expect(await verify()).toMatchObject({ status: 'active', reason: 'subscription_active' });
-    expect(decodeEnvs).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(decodeEnvs).toEqual([Environment.PRODUCTION]);
+    expect(statusEnvs).toEqual([]);
   });
 
-  it('A + TestFlight: Production-first verifies a Sandbox JWS, statuses load in Sandbox', async () => {
+  it('A + TestFlight: a Sandbox JWS on a Production service is refused, Sandbox never read', async () => {
     const { verify, decodeEnvs, statusEnvs } = harness({
       [Environment.PRODUCTION]: real(VerificationStatus.INVALID_ENVIRONMENT),
       [Environment.SANDBOX]: sandboxPayload(YEARLY),
     });
-    expect(await verify(YEARLY)).toMatchObject({ status: 'active', reason: 'subscription_active' });
-    expect(decodeEnvs).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
-    expect(statusEnvs[0]).toBe(Environment.SANDBOX);
+    expect(await verify(YEARLY)).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(decodeEnvs).toEqual([Environment.PRODUCTION]);
+    expect(statusEnvs).toEqual([]);
   });
 
-  it('Sandbox-first falls back to Production only on real INVALID_ENVIRONMENT', async () => {
-    const { verify, decodeEnvs } = harness(
+  it('Sandbox-allowed service never falls back to Production on INVALID_ENVIRONMENT', async () => {
+    const { verify, decodeEnvs, statusEnvs } = harness(
       {
         [Environment.SANDBOX]: real(VerificationStatus.INVALID_ENVIRONMENT),
         [Environment.PRODUCTION]: { ...sandboxPayload(), environment: Environment.PRODUCTION },
       },
-      { preferEnvironment: 'Sandbox' },
+      { preferEnvironment: 'Sandbox', allowedEnvironment: 'Sandbox' },
     );
-    expect(await verify()).toMatchObject({ status: 'active' });
-    expect(decodeEnvs).toEqual([Environment.SANDBOX, Environment.PRODUCTION]);
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(decodeEnvs).toEqual([Environment.SANDBOX]);
+    expect(statusEnvs).toEqual([]);
   });
 
-  it('mismatch in both environments stays unverified', async () => {
+  it('Sandbox configured without a Sandbox-allowed service → misconfigured, nothing decoded', async () => {
+    const { verify, decodeEnvs, statusEnvs } = harness(
+      { [Environment.SANDBOX]: sandboxPayload() },
+      { preferEnvironment: 'Sandbox' },
+    );
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'apple_environment_misconfigured' });
+    expect(decodeEnvs).toEqual([]);
+    expect(statusEnvs).toEqual([]);
+  });
+
+  it('mismatch stays unverified after ONE decode', async () => {
     const { verify, decodeEnvs } = harness({
       [Environment.PRODUCTION]: real(VerificationStatus.INVALID_ENVIRONMENT),
       [Environment.SANDBOX]: real(VerificationStatus.INVALID_ENVIRONMENT),
     });
-    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_mismatch' });
-    expect(decodeEnvs).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(decodeEnvs).toEqual([Environment.PRODUCTION]);
   });
 
   it.each([
@@ -148,23 +162,23 @@ describe('Apple VerificationException structured status mapping', () => {
     expect(decodeEnvs).toEqual([Environment.PRODUCTION]);
   });
 
-  it('recognized numeric status on a duck-typed Error is honoured', async () => {
+  it('recognized numeric status on a duck-typed Error is honoured (no fallback)', async () => {
     const duck = Object.assign(new Error(''), { status: VerificationStatus.INVALID_ENVIRONMENT });
     const { verify, decodeEnvs } = harness({
       [Environment.PRODUCTION]: { throws: duck },
       [Environment.SANDBOX]: sandboxPayload(),
     });
-    expect(await verify()).toMatchObject({ status: 'active' });
-    expect(decodeEnvs).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(decodeEnvs).toEqual([Environment.PRODUCTION]);
   });
 
-  it('G: legacy message errors keep the backwards-compatible fallback', async () => {
+  it('G: legacy message errors map the same way, without a fallback', async () => {
     const env = harness({
       [Environment.PRODUCTION]: { throws: new Error('INVALID_ENVIRONMENT') },
       [Environment.SANDBOX]: sandboxPayload(),
     });
-    expect(await env.verify()).toMatchObject({ status: 'active' });
-    expect(env.decodeEnvs).toEqual([Environment.PRODUCTION, Environment.SANDBOX]);
+    expect(await env.verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    expect(env.decodeEnvs).toEqual([Environment.PRODUCTION]);
 
     const sig = harness({
       [Environment.PRODUCTION]: { throws: new Error('VERIFICATION_FAILURE') },
@@ -187,12 +201,16 @@ describe('Apple verification security regressions', () => {
     expect(decodeEnvs).toEqual([]);
   });
 
-  it('wrong or unknown product never grants after an environment fallback', async () => {
+  it('wrong or unknown product never grants (the Sandbox JWS is refused before any product check)', async () => {
     const wrong = harness({
       [Environment.PRODUCTION]: real(VerificationStatus.INVALID_ENVIRONMENT),
       [Environment.SANDBOX]: sandboxPayload(YEARLY),
     });
-    expect(await wrong.verify(MONTHLY)).toEqual({ status: 'unverified', reason: 'product_mismatch' });
+    expect(await wrong.verify(MONTHLY)).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    const wrongProd = harness({
+      [Environment.PRODUCTION]: { ...sandboxPayload(YEARLY), environment: Environment.PRODUCTION },
+    });
+    expect(await wrongProd.verify(MONTHLY)).toEqual({ status: 'unverified', reason: 'product_mismatch' });
     const unknown = harness({ [Environment.PRODUCTION]: sandboxPayload() });
     expect(await unknown.verify('app.oracly.premium.weekly')).toEqual({
       status: 'unverified',
@@ -200,12 +218,16 @@ describe('Apple verification security regressions', () => {
     });
   });
 
-  it('bundle mismatch in the fallback payload never grants', async () => {
+  it('bundle mismatch never grants (other-environment payload refused first)', async () => {
     const { verify } = harness({
       [Environment.PRODUCTION]: real(VerificationStatus.INVALID_ENVIRONMENT),
       [Environment.SANDBOX]: { ...sandboxPayload(), bundleId: 'com.other.app' },
     });
-    expect(await verify()).toEqual({ status: 'unverified', reason: 'bundle_mismatch' });
+    expect(await verify()).toEqual({ status: 'unverified', reason: 'environment_not_allowed' });
+    const prod = harness({
+      [Environment.PRODUCTION]: { ...sandboxPayload(), environment: Environment.PRODUCTION, bundleId: 'com.other.app' },
+    });
+    expect(await prod.verify()).toEqual({ status: 'unverified', reason: 'bundle_mismatch' });
   });
 
   it('verifier and billing route never log exception contents, JWS, key or issuer', async () => {

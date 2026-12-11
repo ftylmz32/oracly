@@ -43,7 +43,19 @@ export type FortuneNotificationDeps = {
    * Never claims, never grants. Independent of the fortune-pack flag.
    * A missing hook keeps the pre-RP-02a replies.
    */
-  reflectApplePremium?: (originalTransactionId: string, productId: string) => Promise<PremiumReflectOutcome>;
+  reflectApplePremium?: (
+    originalTransactionId: string,
+    productId: string,
+    /** IOS-REL-06A — the verified notice (read only by the JWS-only review reflection). */
+    notice?: VerifiedAppleNotice,
+  ) => Promise<PremiumReflectOutcome>;
+  /**
+   * IOS-REL-06A — the ONLY App Store environment of Premium in this process
+   * (service isolation). When set, a Premium notice of any other environment
+   * is ignored before anything is read or written. Fortune / energy notices
+   * do not read it.
+   */
+  applePremiumEnvironment?: 'Production' | 'Sandbox' | null;
   /**
    * PO FIX 22 — energy pack notices (composition root; Play QA only).
    * Independent of the fortune-pack flag. Null → not an energy purchase: the
@@ -375,11 +387,14 @@ async function applePremiumNotice(
   if (!deps.appleEnvironment || notice.environment !== deps.appleEnvironment) {
     return ignored('environment_mismatch');
   }
+  if (deps.applePremiumEnvironment !== undefined && notice.environment !== deps.applePremiumEnvironment) {
+    return ignored('environment_mismatch');
+  }
   const originalTransactionId = notice.originalTransactionId?.trim() ?? '';
   if (!originalTransactionId) return ignored('premium_missing_original_transaction');
   let outcome: PremiumReflectOutcome;
   try {
-    outcome = await deps.reflectApplePremium(originalTransactionId, notice.productId);
+    outcome = await deps.reflectApplePremium(originalTransactionId, notice.productId, notice);
   } catch {
     outcome = { result: 'retry', reason: 'reflect_failed' };
   }

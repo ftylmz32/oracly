@@ -179,3 +179,11 @@ tests/fortune-pack-apple-environment-iosrel05.test.ts
 # IOS-REL-05B (PO gorevi, guvenlik D2; iOS review kapisi grant-muaf yol seti composition root'tan enjekte; sentetik
 #   muaf yol, sentetik rotalar, HS256 test anahtari, ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
 tests/ios-review-grant-exempt-gate-iosrel05b.test.ts
+# IOS-REL-06A (PO onayi; Premium Apple ortam izolasyonu + iOS review kapisi Apple bildirim yolu muafiyeti; sahte App Store
+#   seam, katalogdan urun idleri, bellek ici depo, sentetik rotalar, HS256 test anahtari, ag yok; preflight, ag kilidi ve
+#   FORBIDDEN kurallari degismedi):
+tests/premium-apple-environment-iosrel06a.test.ts
+tests/ios-review-apple-notice-path-iosrel06a.test.ts
+# IOS-REL-06A FINAL (PO onayi; /ready Apple modu ayrimi server_api / jws_only; app.inject, sentetik yer tutucu degerler,
+#   ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/health.test.ts

@@ -136,6 +136,8 @@ function harness(options: { environment?: 'Production' | 'Sandbox' } = {}) {
     privateKey: 'pem',
     rootCertificates: [Buffer.from('cert')],
     preferEnvironment: options.environment ?? 'Production',
+    // IOS-REL-06A — the Sandbox harness is a Sandbox-ALLOWED service (not a misconfiguration).
+    allowedEnvironment: options.environment ?? 'Production',
     verifyJws: async (token) => {
       const payload = jws.get(token);
       if (!payload) throw new Error('VERIFICATION_FAILURE');

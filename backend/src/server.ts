@@ -414,8 +414,9 @@ export async function buildServer(options: BuildOptions) {
         path === '/health'
         || path.startsWith('/internal/')
         || path.startsWith('/v1/internal/')
-        || path === '/v1/billing/apple-notifications'
-        || path.startsWith('/v1/billing/fortune-pack/notifications')
+        // IOS-REL-06A — App Store Server Notifications V2 (route: routes/fortune-pack-notifications.ts).
+        // Exact match only; the route authenticates by Apple JWS, not Firebase. Google RTDN is not exempt.
+        || path === '/v1/billing/fortune-packs/notifications/apple'
       ) {
         return;
       }

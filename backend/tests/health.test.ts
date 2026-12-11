@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readinessCapabilities } from '../src/routes/health.js';
 import { testApp, testConfig } from './helpers.js';
 
 describe('health', () => {
@@ -84,5 +85,100 @@ describe('health', () => {
     expect(res2.json().capabilities.billingAppleConfigured).toBe(false);
     expect(JSON.stringify(res2.json())).not.toContain('service_account');
     await googleConfigured.close();
+  });
+
+  // IOS-REL-06A — JWS-only signed-data verification (isolated iOS review
+  // service) must not be reported as App Store Server API availability.
+  it('IOS-REL-06A: separates App Store Server API from JWS-only Apple verification', () => {
+    const base = testConfig();
+    const placeholderKey = 'iosrel06a-placeholder-not-a-key';
+    const placeholderKeyId = 'IOSREL06AKID';
+    const serverApi = {
+      appleBundleId: 'app.oracly.test',
+      appleIssuerId: 'iosrel06a-issuer',
+      appleKeyId: placeholderKeyId,
+      applePrivateKey: placeholderKey,
+      appleRootCertificates: [Buffer.from('iosrel06a-root')],
+      applePreferEnvironment: 'Production' as const,
+      iosReviewService: false,
+      readingBillingQa: false,
+    };
+
+    const unconfigured = readinessCapabilities(base);
+    expect(unconfigured.billingAppleConfigured).toBe(false);
+    expect(unconfigured.billingAppleMode).toBe('unconfigured');
+
+    const full = readinessCapabilities({ ...base, ...serverApi });
+    expect(full.billingAppleConfigured).toBe(true);
+    expect(full.billingAppleMode).toBe('server_api');
+
+    const noKey = readinessCapabilities({ ...base, ...serverApi, applePrivateKey: null });
+    expect(noKey.billingAppleConfigured).toBe(false);
+    expect(noKey.billingAppleMode).toBe('unconfigured');
+
+    const jwsOnly = readinessCapabilities({
+      ...base,
+      iosReviewService: true,
+      applePreferEnvironment: 'Sandbox',
+      appleBundleId: 'app.oracly.test',
+      appleIssuerId: null,
+      appleKeyId: null,
+      applePrivateKey: null,
+      appleRootCertificates: [Buffer.from('iosrel06a-root')],
+    });
+    expect(jwsOnly.billingAppleConfigured).toBe(false);
+    expect(jwsOnly.billingAppleMode).toBe('jws_only');
+
+    // Even with a full Server API configuration, the review service never
+    // calls the Server API: still JWS-only, still not Server API available.
+    const jwsOnlyWithKey = readinessCapabilities({
+      ...base,
+      ...serverApi,
+      iosReviewService: true,
+      applePreferEnvironment: 'Sandbox',
+    });
+    expect(jwsOnlyWithKey.billingAppleConfigured).toBe(false);
+    expect(jwsOnlyWithKey.billingAppleMode).toBe('jws_only');
+
+    const jwsOnlyNoCerts = readinessCapabilities({
+      ...base,
+      iosReviewService: true,
+      applePreferEnvironment: 'Sandbox',
+      appleBundleId: 'app.oracly.test',
+      appleRootCertificates: [],
+    });
+    expect(jwsOnlyNoCerts.billingAppleConfigured).toBe(false);
+    expect(jwsOnlyNoCerts.billingAppleMode).toBe('unconfigured');
+
+    // Environment policy rejected (same rule as premiumAppleEnvironment):
+    // never shown as a working mode.
+    const productionPrefersSandbox = readinessCapabilities({
+      ...base,
+      ...serverApi,
+      applePreferEnvironment: 'Sandbox',
+    });
+    expect(productionPrefersSandbox.billingAppleConfigured).toBe(false);
+    expect(productionPrefersSandbox.billingAppleMode).toBe('misconfigured');
+
+    const reviewPrefersProduction = readinessCapabilities({
+      ...base,
+      iosReviewService: true,
+      applePreferEnvironment: 'Production',
+      appleBundleId: 'app.oracly.test',
+      appleIssuerId: null,
+      appleKeyId: null,
+      applePrivateKey: null,
+      appleRootCertificates: [Buffer.from('iosrel06a-root')],
+    });
+    expect(reviewPrefersProduction.billingAppleConfigured).toBe(false);
+    expect(reviewPrefersProduction.billingAppleMode).toBe('misconfigured');
+
+    // Only booleans / the mode enum — never a credential value.
+    for (const caps of [full, jwsOnlyWithKey]) {
+      const json = JSON.stringify(caps);
+      expect(json).not.toContain(placeholderKey);
+      expect(json).not.toContain(placeholderKeyId);
+      expect(json).not.toContain('iosrel06a-issuer');
+    }
   });
 });

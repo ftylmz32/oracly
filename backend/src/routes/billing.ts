@@ -17,6 +17,15 @@ import {
   type EntitlementStatusMeta,
 } from '../billing/entitlement-repository.js';
 import { productKind } from '../billing/catalog.js';
+import {
+  appleJwsOnlyFacts,
+  PREMIUM_APPLE_ENVIRONMENT_MISCONFIGURED,
+  PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED,
+  PREMIUM_APPLE_RECEIPT_REQUIRES_SERVER_API,
+  PREMIUM_APPLE_TRANSACTION_NOT_IN_ENVIRONMENT,
+  type AppleJwsOnlyFacts,
+} from '../billing/apple-store.js';
+import { APPLE_BINDING_LOOKUP_LIMIT } from '../billing/entitlement-repository.js';
 import type { PlayAckWrite } from '../billing/entitlement-repository.js';
 import { createPremiumAckOutbox, premiumPlayAckWrite, readPurchaseTimeMs, settlePremiumPlayAckDetailed } from '../billing/premium-play-ack.js';
 import { createPremiumAckTaskScheduler } from '../billing/premium-ack-wake.js';
@@ -37,6 +46,66 @@ import { ErrorCode, errorEnvelope } from '../errors.js';
 import { createRequestId, logSafe } from '../logging.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createSharedWindowStore, type SharedWindowStore } from '../rate-limit/shared-window-store.js';
+
+/**
+ * IOS-REL-06A — iOS verify answers that refuse the App Store ENVIRONMENT or
+ * configuration (not the purchase): never reflected onto an existing binding.
+ */
+const IOS_ENVIRONMENT_REFUSALS: ReadonlySet<string> = new Set([
+  PREMIUM_APPLE_ENVIRONMENT_NOT_ALLOWED,
+  PREMIUM_APPLE_ENVIRONMENT_MISCONFIGURED,
+  PREMIUM_APPLE_RECEIPT_REQUIRES_SERVER_API,
+  // IOS-REL-06A FINAL (1) — e.g. an old Sandbox SK1 receipt on Production:
+  // "not found in this environment" says nothing about the stored entitlement.
+  PREMIUM_APPLE_TRANSACTION_NOT_IN_ENVIRONMENT,
+]);
+
+/** IOS-REL-06A FINAL (2) — fixed reasons of the JWS-only revocation barrier. */
+export const IOS_JWS_REVOKED_REASON = 'revoked';
+export const IOS_REVOCATION_CHECK_UNAVAILABLE = 'revocation_check_unavailable';
+
+/**
+ * IOS-REL-06A FINAL (2) — JWS-only (review) only. Existing records only (no
+ * new collection or field): the iOS bindings of this verified original
+ * transaction id (`findAppleBindings`, the RP-02a lookup) and their stored
+ * `status` / `verifiedAtMs`. An OWNED binding (identityKey set — the bindings
+ * the refund / revoke reflection maintains) whose status is `inactive` (on an
+ * iOS subscription binding written only for a revoke: a refund / revoke
+ * notice or a revoked signed transaction) stamped at or after this
+ * transaction's purchase time is a revocation of this transaction or a later
+ * one: the presented JWS cannot re-activate Premium.
+ * Kept legitimate:
+ *  - REFUND_REVERSED: the reflection rewrites those bindings `active` with a
+ *    newer stamp → no `inactive` record remains → no barrier;
+ *  - a genuinely new purchase after the refund (same original id): its
+ *    purchase time is AFTER the revocation stamp → no barrier.
+ * Lookup failure / overflow → fail closed (no claim, no write).
+ */
+async function jwsOnlyRevocationBarrier(
+  repository: EntitlementBindingRepository,
+  facts: AppleJwsOnlyFacts,
+): Promise<BillingVerifyResult | null> {
+  const originalId = facts.originalTransactionId?.trim() ?? '';
+  if (!originalId || !repository.findAppleBindings) {
+    return billingResult('error', IOS_REVOCATION_CHECK_UNAVAILABLE);
+  }
+  let found: Awaited<ReturnType<NonNullable<EntitlementBindingRepository['findAppleBindings']>>>;
+  try {
+    found = await repository.findAppleBindings(originalId);
+  } catch {
+    return billingResult('error', IOS_REVOCATION_CHECK_UNAVAILABLE);
+  }
+  if (found.length > APPLE_BINDING_LOOKUP_LIMIT) {
+    return billingResult('error', IOS_REVOCATION_CHECK_UNAVAILABLE);
+  }
+  const revoked = found.some(({ snapshot }) =>
+    snapshot.identityKey
+    && snapshot.platform === 'ios'
+    && snapshot.status === 'inactive'
+    // No stamp → cannot be ordered → treated as covering this transaction.
+    && (typeof snapshot.verifiedAtMs !== 'number' || snapshot.verifiedAtMs >= facts.transactionTimeMs));
+  return revoked ? billingResult('inactive', IOS_JWS_REVOKED_REASON) : null;
+}
 
 const PRODUCT_ID_MAX = 128;
 const TRANSACTION_ID_MAX = 128;
@@ -237,6 +306,9 @@ export async function registerBillingRoutes(
         // read that started earlier never overwrites a newer reflection.
         const verifiedAtMs = Date.now();
         let result = await verifyPurchase(verifyRequest, providers);
+        // IOS-REL-06A FINAL — facts of a JWS-only (review) Apple answer; null
+        // for every Server API answer and for Android (behavior unchanged).
+        const jwsOnly = body.platform === 'ios' ? appleJwsOnlyFacts(result) : null;
         const playTag = result.playAccountTag?.trim().toLowerCase() ?? '';
         const expectedTag = androidAccountTag(request.authSubject ?? '');
         if (playTag && expectedTag && playTag !== expectedTag) {
@@ -250,7 +322,11 @@ export async function registerBillingRoutes(
           ? {
               status: result.status,
               expiryAtMs: result.expiryAtMs ?? null,
-              verifiedAtMs,
+              // IOS-REL-06A FINAL (3) — JWS-only: Apple's signed date orders
+              // this snapshot against App Store notices (stamped with their
+              // signed date), so a late older notice and an old JWS never
+              // overwrite a newer state. Every other answer: unchanged.
+              verifiedAtMs: jwsOnly?.signedDateMs ?? verifiedAtMs,
               kind,
             }
           : undefined;
@@ -276,7 +352,22 @@ export async function registerBillingRoutes(
             ) => Promise<Awaited<ReturnType<EntitlementBindingRepository['claim']>>>;
           };
           let outcome: Awaited<ReturnType<EntitlementBindingRepository['claim']>> | null;
-          if (body.platform === 'ios') {
+          // IOS-REL-06A FINAL (2) — JWS-only (review): an existing revocation
+          // record of this subscription blocks an old / replayed JWS before any
+          // claim or write. Null → no barrier (Server API answers, Android).
+          const barrier = body.platform === 'ios' && jwsOnly
+            ? await jwsOnlyRevocationBarrier(repository, jwsOnly)
+            : null;
+          if (barrier) {
+            outcome = null;
+            result = barrier;
+            logSafe(request.log, 'warn', 'billing_ios_revocation_barrier', {
+              requestId: request.requestId || String(request.id),
+              operation: 'billing_ios_revocation_barrier',
+              severity: 'WARNING' as const,
+              errorCode: barrier.reason,
+            });
+          } else if (body.platform === 'ios') {
             // D-186 — single verified owner per iOS subscription.
             const ios = await claimIosPremium({
               repository,
@@ -363,6 +454,10 @@ export async function registerBillingRoutes(
         } else if (
           identityKey && owner === identityKey && entitlement
           && (body.platform !== 'android' || reflectDisposition(result) === 'write')
+          // IOS-REL-06A — an App Store environment / configuration refusal
+          // says nothing about the stored entitlement: write nothing, so an
+          // existing Premium is never revoked by it (no destructive change).
+          && !(body.platform === 'ios' && IOS_ENVIRONMENT_REFUSALS.has(result.reason ?? ''))
         ) {
           // SMD1-E1 — a non-active outcome (expired/revoked/inactive/etc.)
           // for a binding this identity already owns must be reflected,

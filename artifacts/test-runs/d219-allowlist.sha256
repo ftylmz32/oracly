@@ -1,6 +1,6 @@
 # D-219 SHA-256 manifest (sha256sum format). Pinned by a FIXED anchor in backend/vitest.config.ts.
 # Coordinator must re-verify independently with sha256sum on the same literal paths before acceptance.
-f37acd132978d8e37b1d6c3de40f66100601c723ac11c3cf6872341d8c54e271  C:/ORACLY/WORKSPACE/artifacts/test-runs/d219-allowlist.txt
+4df11f44c13abfff11265044c9c16bda2148cbc7331d37bec83fdd59d3dd14a3  C:/ORACLY/WORKSPACE/artifacts/test-runs/d219-allowlist.txt
 81b7086133ff5c48cb405e1c573d4ba6b7f56044bfe43dd861a1c8b73e5bd430  C:/ORACLY/WORKSPACE/backend/tests/test-allowlist-check.ts
 1e7a6b428d9cefbe2c9b9eb051bc048f5b619a25256633a237167e521d981449  C:/ORACLY/WORKSPACE/backend/tests/allowlist-run-reporter.ts
 4bc6ed183fa0c90dbaa66fc6e42c608a1499e33922ec3571c8e6fe6259721650  C:/ORACLY/WORKSPACE/backend/tests/network-lockdown.setup.ts
@@ -68,19 +68,19 @@ ee45d34f9fb5e77b0e0a4f50f6d01717b9dbbd90073bd2e454d6d0d7983d1af8  C:/ORACLY/WORK
 f01fc582d1abb8a6b9ab71d73b003cd1c729dfbeff95609b6ba11ec9d0663f1d  C:/ORACLY/WORKSPACE/backend/tests/ai-spend-accounting-d206.test.ts
 9f6c8bc22b177af083342e767d3f57027da67a7bbfdb18e77dfb4fcd30d5b997  C:/ORACLY/WORKSPACE/backend/tests/ai-spend-guard.test.ts
 7ae0c1e79148cb5181937b696a6be230e33850c06c4c6c577cf96aa0ab4a14a1  C:/ORACLY/WORKSPACE/backend/tests/ai-spend-keys-e01b.test.ts
-91a34f627b24c9a8d58cea41e5ef36d95ea60fbfa567c8c34bf20a665c9db2bc  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-recovery-d188.test.ts
+5c83f3d2b88e3cfd2182591cfb8f51937aa89fdde8d4092f82a4f527aab29b13  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-recovery-d188.test.ts
 589ba7b137013d00999c0f68118a2999aaacf3a7304fb5d076cf9b8f1dbed087  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-review-cli-d188.test.ts
 8d5f171e444f15c7ebfb9114c3a9e59b712a1e4fb883e0029322c57bbdb88cf0  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-review-cli-d188-family.test.ts
 fb993e09bc2f5d7bb3d1be8f07ceabc22c2f4fa598a6cf3aca78053981de925b  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-review-cli-d188-prod-lock.test.ts
 ff6eeb2c56cdecaf771f237d7dbc58391a2cbaa70b9a200d250947fff6806f32  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-review-cli-d189-admit.test.ts
 e3a710174257137c1a9d6b296308da54b954291f740ed09d5f1698f82d54d64b  C:/ORACLY/WORKSPACE/backend/tests/apple-ownership-review-cli-d189-reopen.test.ts
 d68c4e76516560029327279cd3d45f2d600ff40f0507fc8ddf932fab3abef62e  C:/ORACLY/WORKSPACE/backend/tests/apple-premium-refund-reflect-rp02a.test.ts
-08e8eb2b661ec753615e8104b1afde5fc097047284c2f511fda0fe3a922a0532  C:/ORACLY/WORKSPACE/backend/tests/apple-premium-refund-reflect-rp02a-wiring.test.ts
+260481b6d2351fcb09dea8c9614954d9900076f9a77fb1b37df45935e48f47ec  C:/ORACLY/WORKSPACE/backend/tests/apple-premium-refund-reflect-rp02a-wiring.test.ts
 9179e33732724afe1b08046913a6803b68ba7cedd3bc446e4c57e2e2675f0bab  C:/ORACLY/WORKSPACE/backend/tests/apple-review-admit-d189.test.ts
 4405529963bb82c04d4db04ab061c96b11c31def61fce07f50ea79ab895b389b  C:/ORACLY/WORKSPACE/backend/tests/apple-review-ux-denial-d189.test.ts
 f945d4e50d69d44fdbcc998f26f6ddbe96f340c95332d00d461a721e7895c813  C:/ORACLY/WORKSPACE/backend/tests/apple-root-certs.test.ts
-dc4fa721ad39ade705df28f84b7363c1b6608dd87af5df370885d414870006a1  C:/ORACLY/WORKSPACE/backend/tests/apple-verification-status.test.ts
-adb00bdba87f905e58db0fcdaddcd70878dac45d6c263acdcef63835c64b9b29  C:/ORACLY/WORKSPACE/backend/tests/billing.test.ts
+dd70d23e4bdf0d4d48c42a86f40d5e1adbb731b3892877531e29a664d188b00e  C:/ORACLY/WORKSPACE/backend/tests/apple-verification-status.test.ts
+b1602858c238cafe651c1c4ad7683cfad8aeb6e2ff24eb41174a0af2b5f32079  C:/ORACLY/WORKSPACE/backend/tests/billing.test.ts
 02ff83f5e7cfdc9238888c465d0fd5a3ff4c0934395fed32e6ee0d4b1e600138  C:/ORACLY/WORKSPACE/backend/tests/chat-conversation.test.ts
 08044af299d3d479e64a768c6ca9993d92c1a57572b00181a92a5e94dca16327  C:/ORACLY/WORKSPACE/backend/tests/coffee-c211a1-fortune-alignment.test.ts
 e078ca43589c9f537912659e9ed796b83dbba071fb43becdb2235cc10112eeed  C:/ORACLY/WORKSPACE/backend/tests/coffee-c211a-fortune-boundaries.test.ts
@@ -164,3 +164,6 @@ e29726017a302ff351eaa7547cfc684ae4ba2b338df20c60fa4620865899dece  C:/ORACLY/WORK
 21ea1944633fcacc355e30ed95d720249b8643a0bfc53686ac92f2036994f130  C:/ORACLY/WORKSPACE/backend/tests/firestore-target-startup-gate.test.ts
 729e0e0ad5d45631ae218a5c49573292f3ed39c1cbad2c395485372c77a5120e  C:/ORACLY/WORKSPACE/backend/tests/fortune-pack-apple-environment-iosrel05.test.ts
 f14e98bd69d6b51e51a9146881e31b2028b7db7202866e9ba2720b15f3eef10b  C:/ORACLY/WORKSPACE/backend/tests/ios-review-grant-exempt-gate-iosrel05b.test.ts
+a604701d0ce80db8bd8fcc5ecbddd8d7b3c18abce4beecd66deb6408a15c863c  C:/ORACLY/WORKSPACE/backend/tests/premium-apple-environment-iosrel06a.test.ts
+5b58b07f651312fa090856f9f032111b2c474eda429033dbf091919808ebe73d  C:/ORACLY/WORKSPACE/backend/tests/ios-review-apple-notice-path-iosrel06a.test.ts
+21b5f6fa7191dfa385585c743b472f2a98520dfaa53ab5992925711ef5ecd97c  C:/ORACLY/WORKSPACE/backend/tests/health.test.ts
