@@ -6,6 +6,7 @@ import type { DreamData } from '../src/ai/parse-provider.js';
 import { readingStageStore } from '../src/ai/reading/stage-cache.js';
 import type { OpenAiFetch } from '../src/types.js';
 import { enGood, enNarrative, ruGood, ruNarrative, trGood, trNarrative } from './dream-phase2-fixtures.js';
+import { expectOneQualityRepair } from './dream-phase4b-support.js';
 import { authHeader, jsonResponse, testApp, testConfig } from './helpers.js';
 
 /** Dream Phase 4A.1 — a history claim must name a supplied item strictly. */
@@ -98,13 +99,15 @@ describe('Dream Phase 4A.1 — real inflections still bind', () => {
   });
 });
 
-describe('Dream Phase 4A.1 — route: collision rejected once, grounded claim served', () => {
+describe('Dream Phase 4A.1 — route: collision rejected after one quality repair, grounded claim served', () => {
   beforeEach(() => readingStageStore.clear());
 
   async function run(reply: DreamData, payload: Record<string, unknown>, key: string) {
     let calls = 0;
-    const fetch: OpenAiFetch = async () => {
+    const bodies: string[] = [];
+    const fetch: OpenAiFetch = async (_url, init) => {
       calls++;
+      bodies.push(String(init?.body ?? ''));
       return jsonResponse({ choices: [{ message: { content: JSON.stringify(reply) } }] });
     };
     const app = await testApp(testConfig(), fetch);
@@ -117,9 +120,10 @@ describe('Dream Phase 4A.1 — route: collision rejected once, grounded claim se
       });
     const first = (await post()).json();
     const firstCalls = calls;
+    const firstBodies = [...bodies];
     const again = (await post()).json();
     await app.close();
-    return { first, firstCalls, again };
+    return { first, firstCalls, firstBodies, again };
   }
 
   const enPayload = {
@@ -143,7 +147,8 @@ describe('Dream Phase 4A.1 — route: collision rejected once, grounded claim se
   ] as const)('%s', async (lang, payload, good, collision, grounded) => {
     const bad = await run({ ...good, dailyLifeReflection: collision }, payload, `or-dream-${lang}-bad`);
     expect(bad.first).toEqual({ success: false, error: { code: 'invalid_response' } });
-    expect(bad.firstCalls).toBe(1);
+    expect(bad.firstCalls).toBe(2);
+    expectOneQualityRepair(bad.firstBodies, 'history_unsupported', lang);
     expect(bad.again.success).not.toBe(true);
 
     const ok = await run({ ...good, dailyLifeReflection: grounded }, payload, `or-dream-${lang}-ok`);

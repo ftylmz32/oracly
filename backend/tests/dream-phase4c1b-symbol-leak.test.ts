@@ -10,7 +10,7 @@ import { evaluateDreamPremiumQuality } from '../src/ai/dream-premium-quality.js'
 import { evaluateDreamQuality } from '../src/ai/dream-quality.js';
 import { groundDreamSymbols, leakedSymbol } from '../src/ai/dream-symbol-grounding.js';
 import type { DreamData } from '../src/ai/parse-provider.js';
-import { serveDream } from './dream-phase4b-support.js';
+import { expectOneQualityRepair, serveDream } from './dream-phase4b-support.js';
 
 const input = (narrative: string, language: AppLanguage = 'en') => ({ narrative, symbols: [], emotions: [], language });
 const CANDLE = 'I saw a candle on the table.';
@@ -96,10 +96,11 @@ describe('4C.1b — symbol prose leak gate is isolated from sameWord', () => {
 });
 
 describe('4C.1b — route red team (synthetic provider)', () => {
-  it('invented candlestick beside a told candle → invalid_response, one call', async () => {
+  it('invented candlestick beside a told candle → invalid_response after one quality repair call', async () => {
     expect(candlestick.interpretation).toContain('The candlestick beside the candle');
-    const { json, calls } = await serveDream(candlestick, { narrative: CANDLE, language: 'en' }, '4c1b-route-stick-01');
-    expect(calls).toBe(1);
+    const { json, calls, bodies } = await serveDream(candlestick, { narrative: CANDLE, language: 'en' }, '4c1b-route-stick-01');
+    expect(calls).toBe(2);
+    expectOneQualityRepair(bodies, 'invented_symbol', 'en');
     expect(json).toEqual({ success: false, error: { code: 'invalid_response' } });
   });
 

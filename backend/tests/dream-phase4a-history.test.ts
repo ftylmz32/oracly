@@ -11,6 +11,7 @@ import { validateAiBody } from '../src/ai/validate-request.js';
 import { ProxyError } from '../src/errors.js';
 import type { OpenAiFetch } from '../src/types.js';
 import { enGood, enNarrative, ruGood, ruNarrative, trGood, trNarrative } from './dream-phase2-fixtures.js';
+import { expectOneQualityRepair } from './dream-phase4b-support.js';
 import { authHeader, jsonResponse, testApp, testConfig } from './helpers.js';
 
 const door: DreamHistoryItem = { kind: 'symbol', key: 'symbol:door', label: 'red door', level: 'recurring', priorCount: 2 };
@@ -189,23 +190,27 @@ describe('Dream Phase 4A — route gate', () => {
 
   async function run(reply: DreamData, history?: DreamHistoryItem[]) {
     let calls = 0;
-    const fetch: OpenAiFetch = async () => {
+    const bodies: string[] = [];
+    const fetch: OpenAiFetch = async (_url, init) => {
       calls++;
+      bodies.push(String(init?.body ?? ''));
       return jsonResponse({ choices: [{ message: { content: JSON.stringify(reply) } }] });
     };
     const app = await testApp(testConfig(), fetch);
     const res = await app.inject({ method: 'POST', url: '/v1/ai/complete', headers: authHeader(), payload: body({ ...base, history }) });
     await app.close();
-    return { json: res.json(), calls };
+    return { json: res.json(), calls, bodies };
   }
 
-  it('grounded history reply passes; false recurrence fails with one provider call', async () => {
+  it('grounded history reply passes; false recurrence fails after one quality repair call', async () => {
     expect((await run(en('The red door has appeared in your earlier dreams too.'), [door])).json.success).toBe(true);
     const unsupported = await run(en('The red door is a recurring image from your previous dreams.'));
     expect(unsupported.json).toEqual({ success: false, error: { code: 'invalid_response' } });
-    expect(unsupported.calls).toBe(1);
+    expect(unsupported.calls).toBe(2);
+    expectOneQualityRepair(unsupported.bodies, 'history_unsupported', 'en');
     const absolute = await run(en('The red door always returns in your dreams.'), [door]);
     expect(absolute.json.error.code).toBe('invalid_response');
-    expect(absolute.calls).toBe(1);
+    expect(absolute.calls).toBe(2);
+    expectOneQualityRepair(absolute.bodies, 'history_absolute', 'en');
   });
 });

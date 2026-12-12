@@ -24,6 +24,7 @@ import {
   trNarrative,
   trUnrelated,
 } from './dream-phase2-fixtures.js';
+import { expectOneQualityRepair } from './dream-phase4b-support.js';
 import { authHeader, jsonResponse, testApp, testConfig } from './helpers.js';
 
 const LANGS: AppLanguage[] = ['tr', 'en', 'ru'];
@@ -221,8 +222,18 @@ describe('Dream Phase 2 — app route', () => {
     payload: { operation: 'dream_analysis', payload },
   });
 
-  it('fails a low-quality Dream as invalid_response with exactly one provider call', async () => {
+  it('fails a low-quality Dream as invalid_response after exactly one quality repair call', async () => {
     const stub = counting({ ...trGood, conclusion: 'Bu bir davettir.' });
+    const app = await testApp(testConfig(), stub.fetch);
+    const res = await app.inject(post({ narrative: trNarrative, symbols: ['yilan'], emotions: [] }));
+    expect(res.json()).toEqual({ success: false, error: { code: 'invalid_response' } });
+    expect(stub.calls()).toBe(2);
+    expectOneQualityRepair(stub.bodies, 'thin_section', 'tr');
+    await app.close();
+  });
+
+  it('fails a schema-invalid Dream as invalid_response with exactly one provider call (no repair)', async () => {
+    const stub = counting('not a dream reading');
     const app = await testApp(testConfig(), stub.fetch);
     const res = await app.inject(post({ narrative: trNarrative, symbols: ['yilan'], emotions: [] }));
     expect(res.json()).toEqual({ success: false, error: { code: 'invalid_response' } });

@@ -9,7 +9,7 @@ import { evaluateDreamPremiumQuality } from '../src/ai/dream-premium-quality.js'
 import { evaluateDreamQuality } from '../src/ai/dream-quality.js';
 import { groundDreamSymbols, leakedSymbol } from '../src/ai/dream-symbol-grounding.js';
 import type { DreamData } from '../src/ai/parse-provider.js';
-import { serveDream } from './dream-phase4b-support.js';
+import { expectOneQualityRepair, serveDream } from './dream-phase4b-support.js';
 
 const input = (narrative: string, language: AppLanguage = 'en') => ({ narrative, symbols: [], emotions: [], language });
 
@@ -96,9 +96,10 @@ describe('4C.1a — symbol prose leak gate (leakedSymbol itself)', () => {
 });
 
 describe('4C.1a — route red team (synthetic provider)', () => {
-  it('invented doorway on a told door → invalid_response, one call', async () => {
-    const { json, calls } = await serveDream(doorway, { narrative: DOOR, language: 'en' }, '4c1a-route-doorway-01');
-    expect(calls).toBe(1);
+  it('invented doorway on a told door → invalid_response after one quality repair call', async () => {
+    const { json, calls, bodies } = await serveDream(doorway, { narrative: DOOR, language: 'en' }, '4c1a-route-doorway-01');
+    expect(calls).toBe(2);
+    expectOneQualityRepair(bodies, 'invented_symbol', 'en');
     expect(json).toEqual({ success: false, error: { code: 'invalid_response' } });
   });
 

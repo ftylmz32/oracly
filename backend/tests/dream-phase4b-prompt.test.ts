@@ -27,6 +27,9 @@ describe('Dream Phase 4B — prompt field roles', () => {
     expect(roles).toContain('either a final thought or one open question');
     expect(roles).toContain('your work');
     expect(roles).toContain('not afraid');
+    expect(roles).toContain('dreamer\'s word, once');
+    expect(roles).toContain('Do not place that same name in every sentence');
+    expect(roles).not.toContain('The conclusion is exempt');
   });
 
   it('keeps the same natural interpretation contract in tr and ru', () => {
@@ -34,6 +37,10 @@ describe('Dream Phase 4B — prompt field roles', () => {
     expect(DREAM_FIELD_ROLES.tr).toContain('hangi sembolik ihtimali açtığını hissettir');
     expect(DREAM_FIELD_ROLES.ru).toContain('естественного, цельного толкования');
     expect(DREAM_FIELD_ROLES.ru).toContain('открывает символическую возможность');
+    expect(DREAM_FIELD_ROLES.tr).toContain('bir kez dursun');
+    expect(DREAM_FIELD_ROLES.tr).not.toContain('her cümlede');
+    expect(DREAM_FIELD_ROLES.ru).toContain('словом человека');
+    expect(DREAM_FIELD_ROLES.ru).not.toContain('в каждом предложении');
   });
 
   it('keeps the JSON schema and the Phase 4A history rule in the system prompt', () => {

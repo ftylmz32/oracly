@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { DreamData } from '../src/ai/parse-provider.js';
-import { golden, goldenPayload, serveDream } from './dream-phase4b-support.js';
+import { expectOneQualityRepair, golden, goldenPayload, serveDream } from './dream-phase4b-support.js';
 
 const rejected = { success: false, error: { code: 'invalid_response' } };
+
+/** Quality gate each red-team kind trips; its repair note must ride on the single repair call. */
+const GATE: Record<string, string> = {
+  contradiction: 'emotion_contradiction',
+  'generic reflection': 'generic_reflection',
+  'invented work': 'unsupported_personal_fact',
+  'invented family': 'unsupported_personal_fact',
+  'extra question': 'extra_question',
+  'shallow rich': 'weak_interpretation',
+};
 
 type RedTeam = [label: string, id: string, patch: (d: DreamData) => Partial<DreamData>];
 
@@ -34,11 +44,12 @@ describe('Dream Phase 4B — route red team', () => {
   });
 
   cases.forEach(([label, id, patch], i) => {
-    it(`${label} → invalid_response, one call, no retry, no reason`, async () => {
+    it(`${label} → invalid_response after one quality repair call, no reason`, async () => {
       const g = golden(id);
       const reply = { ...g.data, ...patch(g.data) };
-      const { json, calls } = await serveDream(reply, goldenPayload(g), `4b-route-red-${String(i).padStart(4, '0')}`);
-      expect(calls).toBe(1);
+      const { json, calls, bodies } = await serveDream(reply, goldenPayload(g), `4b-route-red-${String(i).padStart(4, '0')}`);
+      expect(calls).toBe(2);
+      expectOneQualityRepair(bodies, GATE[label.replace(/^(en [A-F]|tr|ru) /, '')]!, g.language);
       expect(json).toEqual(rejected);
     });
   });

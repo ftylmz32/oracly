@@ -7,6 +7,7 @@ import { dreamMessages } from '../src/ai/prompts.js';
 import { readingStageStore } from '../src/ai/reading/stage-cache.js';
 import type { OpenAiFetch } from '../src/types.js';
 import { enGood, enNarrative, ruGood, ruNarrative, trGood, trNarrative } from './dream-phase2-fixtures.js';
+import { expectOneQualityRepair } from './dream-phase4b-support.js';
 import { authHeader, jsonResponse, testApp, testConfig } from './helpers.js';
 
 /** Dream Phase 4A.4 — a history item attests exactly its own words, nothing added around them. */
@@ -137,8 +138,10 @@ describe('Dream Phase 4A.4 — route red team', () => {
 
   async function serve(reply: DreamData, payload: Record<string, unknown>, key: string) {
     let calls = 0;
-    const fetch: OpenAiFetch = async () => {
+    const bodies: string[] = [];
+    const fetch: OpenAiFetch = async (_url, init) => {
       calls++;
+      bodies.push(String(init?.body ?? ''));
       return jsonResponse({ choices: [{ message: { content: JSON.stringify(reply) } }] });
     };
     const app = await testApp(testConfig(), fetch);
@@ -149,7 +152,7 @@ describe('Dream Phase 4A.4 — route red team', () => {
       payload: { operation: 'dream_analysis', payload },
     });
     await app.close();
-    return { json: res.json(), calls };
+    return { json: res.json(), calls, bodies };
   }
 
   const payloads = {
@@ -160,11 +163,12 @@ describe('Dream Phase 4A.4 — route red team', () => {
   it.each([
     ['en', enGood, 'The red door has appeared in earlier dreams.', 'The door has appeared in earlier dreams.'],
     ['tr', trGood, 'Kırmızı kapı önceki rüyalarında da vardı.', 'Kapı önceki rüyalarında da vardı.'],
-  ] as const)('%s: retroactive attribute rejected once; exact history served', async (lang, good, retro, exact) => {
+  ] as const)('%s: retroactive attribute rejected after one quality repair; exact history served', async (lang, good, retro, exact) => {
     const payload = { ...payloads[lang], symbols: [], emotions: [], language: lang };
     const bad = await serve({ ...good, dailyLifeReflection: retro }, payload, `or-dream-4a4-${lang}-bad`);
     expect(bad.json).toEqual({ success: false, error: { code: 'invalid_response' } });
-    expect(bad.calls).toBe(1);
+    expect(bad.calls).toBe(2);
+    expectOneQualityRepair(bad.bodies, 'history_unsupported', lang);
 
     const ok = await serve({ ...good, dailyLifeReflection: exact }, payload, `or-dream-4a4-${lang}-ok`);
     expect(ok.json.success).toBe(true);
