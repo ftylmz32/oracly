@@ -187,3 +187,11 @@ tests/ios-review-apple-notice-path-iosrel06a.test.ts
 # IOS-REL-06A FINAL (PO onayi; /ready Apple modu ayrimi server_api / jws_only; app.inject, sentetik yer tutucu degerler,
 #   ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
 tests/health.test.ts
+# ENERGY-TEST-02 (PO onayi, secenek A; production enerji cuzdani calisma ani baglantisi K_SERVICE=production servisi,
+#   Play kimlik bilgisi yok -> 503 internal_error; buildServer yok, MemoryDocumentStore, kayit tutan fetch saplamasi,
+#   GoogleAuth sayac mock'u, HS256 test anahtari, ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/energy-production-wallet-wiring-energytest02.test.ts
+# ENERGY-AD-LIMIT-04 (PO onayi 2026-12-12; odullu reklam gunluk hak 1 -> 4, reklam basina 5 enerji; FIX 21 duzenegi,
+#   gercek baslangic kapisi, MemoryDocumentStore, yerel EC anahtarli SSV, yalniz Date sahte, sentetik birim/sir/tavan,
+#   ag yok; preflight, ag kilidi ve FORBIDDEN kurallari degismedi):
+tests/energy-ad-daily-limit-04.test.ts

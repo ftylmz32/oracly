@@ -38,8 +38,8 @@ void main() {
     expect(find.textContaining('Eksik'), findsNothing);
     expect(find.text('Biraz daha enerjiye ihtiyacın var'), findsNothing);
     expect(find.bySemanticsLabel('Enerji bakiyesi henüz görünmüyor'), findsOneWidget);
-    expect(find.text('Günde 1 gönüllü reklam izle,'), findsOneWidget);
-    expect(find.text('+5 enerji kazan.'), findsOneWidget);
+    expect(find.text('Günde en fazla 4 gönüllü reklam izle,'), findsOneWidget);
+    expect(find.text('her reklamda +5 enerji kazan.'), findsOneWidget);
     expect(find.text('Yakında açılacak'), findsNWidgets(2));
     expect(_pressableIn('Kahve Molasıyla\nEnerji Kazan'), findsNothing);
     expect(_pressableIn('Bir Paketle\nFalına Devam Et'), findsNothing);

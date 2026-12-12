@@ -307,11 +307,22 @@ describe('PO FIX 22 — Play QA energy store packs', () => {
     expect(await balance(p, 'fix22-a')).toBe(0);
   });
 
-  it('closed: production service, production catalog, and QA without Play credentials', async () => {
+  it('fail closed: production config without the live runtime service (503 no_configuration, empty catalog), and QA without Play credentials', async () => {
+    // Production config: the energy routes are registered because config.energyAds is set (energy-wallet.ts:81;
+    // config.ts productionServiceContext fills it when loadConfig sees the production K_SERVICE). startProcess
+    // unstubs the env before registration, so the runtime K_SERVICE re-check (walletLedgerTarget / prodAllowed)
+    // does not match: no ledger, no pack service, no catalog.
     const prod = await startProcess(PRODUCTION_SERVICE, {});
-    expect((await buy(prod, 'fix22-a', android(SMALL, 'tok-p'))).statusCode).toBe(404);
+    const prodBuy = await buy(prod, 'fix22-a', android(SMALL, 'tok-p'));
+    expect(prodBuy.statusCode, prodBuy.body).toBe(503);
+    expect(prodBuy.json()).toEqual({ success: false, error: { code: 'no_configuration' } });
+    const prodBalance = await prod.app.inject({ method: 'GET', url: '/v1/energy/balance', headers: await headers('fix22-a') });
+    expect(prodBalance.statusCode, prodBalance.body).toBe(503);
+    expect(prodBalance.json()).toEqual({ success: false, error: { code: 'no_configuration' } });
+    for (const prefix of ['energyLots/', 'energyBalances/', 'energyPackDeliveries/']) expect(docs(prod, prefix), prefix).toEqual([]);
     const catalog = await import('../src/energy/energy-catalog.js');
     expect(catalog.productionEnergyCatalog()).toBe(catalog.EMPTY_ENERGY_CATALOG);
+    expect([SMALL, MEDIUM, LARGE].map((id) => catalog.productionEnergyCatalog().resolve('play_purchase', id))).toEqual([null, null, null]);
     const { createEnergyStoreNotices } = await import('../src/routes/energy-wallet.js');
     const { loadConfig } = await import('../src/config.js');
     const handler = createEnergyStoreNotices(loadConfig({ OPENAI_API_KEY: '' } as NodeJS.ProcessEnv), {
@@ -322,7 +333,9 @@ describe('PO FIX 22 — Play QA energy store packs', () => {
     const qa = await startProcess(PLAY_QA_SERVICE, { ...STORE_ENV, GOOGLE_PLAY_USE_ADC: 'false', ORACLY_READING_BILLING_QA: 'false' });
     const tag = (await binding(qa, 'fix22-a')).androidAccountTag;
     playPurchase(qa, 'tok-q', SMALL, tag);
-    expect((await buy(qa, 'fix22-a', android(SMALL, 'tok-q'))).statusCode).toBe(503);
+    const qaBuy = await buy(qa, 'fix22-a', android(SMALL, 'tok-q'));
+    expect(qaBuy.statusCode, qaBuy.body).toBe(503);
+    expect(qaBuy.json()).toEqual({ success: false, error: { code: 'internal_error' } });
     expect(await balance(qa, 'fix22-a')).toBe(0);
     expect(qa.calls).toEqual([]);
     const cat = await import('../src/energy/energy-catalog.js');

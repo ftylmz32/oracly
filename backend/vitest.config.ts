@@ -75,11 +75,11 @@ const WORKSPACE_POSIX = dirname(ROOT).replace(/\\/g, '/');
 
 const ANCHOR_ALLOWLIST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.txt`,
-  sha: '4df11f44c13abfff11265044c9c16bda2148cbc7331d37bec83fdd59d3dd14a3',
+  sha: '15dc8ffc204cb921c7eb4c61b69ad95a8dabe609c228fd246e092ed4d28ebc4b',
 };
 const ANCHOR_MANIFEST = {
   path: `${WORKSPACE_POSIX}/artifacts/test-runs/d219-allowlist.sha256`,
-  sha: '79b00957df29a4df313b0df3294caf532817bad3afe65e638b89aa8e60c1ebc5',
+  sha: 'ff79b687d9be3c9ae8332c5f35180d71147d51f9c9cab1d3d641e542aa4be18f',
 };
 const ANCHOR_MODULES = [
   { path: `${ROOT_POSIX}/tests/test-allowlist-check.ts`, sha: '81b7086133ff5c48cb405e1c573d4ba6b7f56044bfe43dd861a1c8b73e5bd430' },

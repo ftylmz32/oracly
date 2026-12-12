@@ -14,8 +14,8 @@ const kL10nEnergy = <String, L10nTriple>{
   'energy.unknown': L10nTriple('Bakiyen, sunucu bağlantısı tamamlanınca burada görünecek.', 'Your balance will appear here once the server connection is ready.', 'Баланс появится здесь, когда подключение к серверу будет готово.'),
   'energy.section': L10nTriple('Ritüelini Tamamla', 'Complete Your Ritual', 'Заверши свой ритуал'),
   'energy.ad_title': L10nTriple('Kahve Molasıyla\nEnerji Kazan', 'Earn Energy\nWith a Coffee Break', 'Получи энергию\nза кофе-паузу'),
-  'energy.ad_body': L10nTriple('Günde {n} gönüllü reklam izle,', 'Watch {n} optional ad a day,', 'Смотри {n} рекламу в день по желанию,'),
-  'energy.ad_badge': L10nTriple('+{n} enerji kazan.', 'earn +{n} energy.', 'получи +{n} энергии.'),
+  'energy.ad_body': L10nTriple('Günde en fazla {n} gönüllü reklam izle,', 'Watch up to {n} optional ads a day,', 'Смотри по желанию до {n} реклам в день,'),
+  'energy.ad_badge': L10nTriple('her reklamda +{n} enerji kazan.', 'earn +{n} energy for each.', 'получай +{n} энергии за каждую.'),
   'energy.pack_title': L10nTriple('Bir Paketle\nFalına Devam Et', 'Continue Your Reading\nWith a Pack', 'Продолжи гадание\nс пакетом'),
   'energy.pack_body': L10nTriple('İhtiyacın kadar enerjiye sahip ol.', 'Get as much energy as you need.', 'Получи столько энергии, сколько нужно.'),
   'energy.soon': L10nTriple('Yakında açılacak', 'Opening soon', 'Скоро откроется'),
@@ -45,9 +45,9 @@ const kL10nEnergy = <String, L10nTriple>{
   ),
   'energy.state.ad_credited': L10nTriple('+{n} enerji bakiyene eklendi.', '+{n} energy added to your balance.', '+{n} энергии добавлено на баланс.'),
   'energy.state.ad_limit': L10nTriple(
-    'Bugünkü reklam hakkını kullandın. Yarın yeniden açılır.',
-    'You have used today’s ad. It opens again tomorrow.',
-    'Сегодняшняя реклама уже использована. Завтра она откроется снова.',
+    'Bugünkü reklam haklarının tamamını kullandın. Yarın yeniden açılır.',
+    'You have used all of today’s ads. They open again tomorrow.',
+    'Все рекламы на сегодня уже использованы. Завтра они откроются снова.',
   ),
   'energy.state.ad_not_done': L10nTriple(
     'Reklam tamamlanmadı. Enerji eklenmedi; günlük hakkın korundu.',
@@ -68,9 +68,9 @@ const kL10nEnergy = <String, L10nTriple>{
     'Для загрузки фото нужно 20 энергии или активное право на гадание.',
   ),
   'energy.lobby.rules': L10nTriple(
-    'İlk kahve falın ücretsiz ve reklamsız. Haftada 1 ücretsiz kahve falı Pazartesi (İstanbul saati) yenilenir. Günde 1 gönüllü reklam +5 enerji.',
-    'Your first coffee reading is free and ad-free. 1 free weekly coffee reading resets Monday (Istanbul time). 1 voluntary ad per day grants +5 energy.',
-    'Первое гадание на кофе бесплатно и без рекламы. 1 бесплатное гадание в неделю обновляется в понедельник (время Стамбула). 1 добровольная реклама в день даёт +5 энергии.',
+    'İlk kahve falın ücretsiz ve reklamsız. Haftada 1 ücretsiz kahve falı Pazartesi (İstanbul saati) yenilenir. Günde en fazla 4 gönüllü reklam, her biri +5 enerji.',
+    'Your first coffee reading is free and ad-free. 1 free weekly coffee reading resets Monday (Istanbul time). Up to 4 voluntary ads per day, +5 energy each.',
+    'Первое гадание на кофе бесплатно и без рекламы. 1 бесплатное гадание в неделю обновляется в понедельник (время Стамбула). До 4 добровольных реклам в день, +5 энергии за каждую.',
   ),
   'energy.state.unavailable': L10nTriple(
     'Şu anda açılamadı. Enerji eklenmedi; biraz sonra yeniden deneyebilirsin.',

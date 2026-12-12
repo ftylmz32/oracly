@@ -8,7 +8,9 @@ abstract final class EnergyRules {
 
   static const coffeeCost = 20;
   static const adReward = 5;
-  static const dailyAds = 1;
+  /// ENERGY-AD-LIMIT-04 (PO): up to 4 rewarded ads a day, 20 energy max.
+  /// Copy only; the server enforces the limit and rejects the 5th ad.
+  static const dailyAds = 4;
 
   /// PO-approved energy store products (FIX 15), small → large. The fortune
   /// pack products stay fortune rights.

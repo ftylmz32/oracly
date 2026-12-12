@@ -320,7 +320,7 @@ const NUMERIC_AD_UNIT_SLOT = /^\d{6,20}$/;
  * (`ca-app-pub-8094570449180229/6322159208`). Anything else passes through
  * untouched (fail closed).
  */
-export function resolveAuthorizedAdUnit(rawAdUnit: unknown, claimAdUnitId: unknown): unknown {
+function resolveAuthorizedAdUnit(rawAdUnit: unknown, claimAdUnitId: unknown): unknown {
   if (typeof rawAdUnit !== 'string' || typeof claimAdUnitId !== 'string') return rawAdUnit;
   const raw = rawAdUnit.trim();
   const claimed = claimAdUnitId.trim();

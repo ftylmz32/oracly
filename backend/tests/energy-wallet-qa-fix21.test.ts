@@ -146,18 +146,21 @@ describe('PO FIX 21 — Play QA energy wallet', () => {
     expect(lots[0]).toMatchObject({ source: 'ad_reward', amount: 5, expiresAtMs: null });
   });
 
-  it('one ad reward per account per day; the same transaction cannot fund another account', async () => {
+  it('four ad rewards per account per day (ENERGY-AD-LIMIT-04); the same transaction cannot fund another account', async () => {
     const p = await startProcess(PLAY_QA_SERVICE);
-    await callback(p, await watchAd(p, 'fix21-a'), 'fix21-tx-a');
-    const second = await p.app.inject({ method: 'POST', url: '/v1/energy/ad-attempts', headers: await headers('fix21-a'), payload: { adUnitId: UNIT } });
-    expect(second.statusCode).toBe(429);
-    expect(second.json().error.code).toBe('energy_ad_daily_limit');
+    for (let i = 1; i <= 4; i += 1) {
+      expect((await callback(p, await watchAd(p, 'fix21-a'), `fix21-tx-a${i}`)).statusCode).toBe(200);
+    }
+    expect(await balance(p, 'fix21-a')).toMatchObject({ available: 20 });
+    const fifth = await p.app.inject({ method: 'POST', url: '/v1/energy/ad-attempts', headers: await headers('fix21-a'), payload: { adUnitId: UNIT } });
+    expect(fifth.statusCode).toBe(429);
+    expect(fifth.json().error.code).toBe('energy_ad_daily_limit');
     const forB = await watchAd(p, 'fix21-b');
-    expect((await callback(p, forB, 'fix21-tx-a')).statusCode).toBe(400);
+    expect((await callback(p, forB, 'fix21-tx-a1')).statusCode).toBe(400);
     expect(await balance(p, 'fix21-b')).toMatchObject({ available: 0 });
     expect((await callback(p, forB, 'fix21-tx-b')).statusCode).toBe(200);
     expect(await balance(p, 'fix21-b')).toMatchObject({ available: 5 });
-    expect(await balance(p, 'fix21-a')).toMatchObject({ available: 5 });
+    expect(await balance(p, 'fix21-a')).toMatchObject({ available: 20 });
   });
 
   it('anonymous, missing App Check, unknown unit and the probe are refused / write nothing', async () => {
@@ -192,7 +195,7 @@ describe('PO FIX 21 — Play QA energy wallet', () => {
     const p = await startProcess(PLAY_QA_SERVICE);
     const catalog = await import('../src/energy/energy-catalog.js');
     const { APPROVED_ENERGY_AD_REWARD, APPROVED_ENERGY_AD_PER_ACCOUNT_DAY } = await import('../src/ads/energy-ad-reward.js');
-    expect([APPROVED_ENERGY_AD_REWARD, APPROVED_ENERGY_AD_PER_ACCOUNT_DAY]).toEqual([5, 1]);
+    expect([APPROVED_ENERGY_AD_REWARD, APPROVED_ENERGY_AD_PER_ACCOUNT_DAY]).toEqual([5, 4]);
     expect(catalog.productionEnergyCatalog().resolve('ad_ssv', UNIT)).toBe(5);
     expect(catalog.productionEnergyCatalog().resolve('ad_ssv', RITUAL_UNIT)).toBeNull();
     const ssv = await import('../src/energy/verifiers/ssv-energy-verifier.js');

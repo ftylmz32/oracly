@@ -1,6 +1,6 @@
 # D-219 SHA-256 manifest (sha256sum format). Pinned by a FIXED anchor in backend/vitest.config.ts.
 # Coordinator must re-verify independently with sha256sum on the same literal paths before acceptance.
-4df11f44c13abfff11265044c9c16bda2148cbc7331d37bec83fdd59d3dd14a3  C:/ORACLY/WORKSPACE/artifacts/test-runs/d219-allowlist.txt
+15dc8ffc204cb921c7eb4c61b69ad95a8dabe609c228fd246e092ed4d28ebc4b  C:/ORACLY/WORKSPACE/artifacts/test-runs/d219-allowlist.txt
 81b7086133ff5c48cb405e1c573d4ba6b7f56044bfe43dd861a1c8b73e5bd430  C:/ORACLY/WORKSPACE/backend/tests/test-allowlist-check.ts
 1e7a6b428d9cefbe2c9b9eb051bc048f5b619a25256633a237167e521d981449  C:/ORACLY/WORKSPACE/backend/tests/allowlist-run-reporter.ts
 4bc6ed183fa0c90dbaa66fc6e42c608a1499e33922ec3571c8e6fe6259721650  C:/ORACLY/WORKSPACE/backend/tests/network-lockdown.setup.ts
@@ -142,8 +142,8 @@ a3791838da5ef66f7a73a735521ab8ff266ed3249b634d99eeae4d59104cae73  C:/ORACLY/WORK
 61e0eb904bd53e3d5a26006f3d2dc025a71bf5758aa12190773bd55057172e72  C:/ORACLY/WORKSPACE/backend/tests/tarot-billing-gate.test.ts
 35af7469a1c21cc568bcae37a8b4a7e3ab7f5f43dead4371d587deefec2bc357  C:/ORACLY/WORKSPACE/backend/tests/tarot-settle-lost-response-replay.test.ts
 e2440b008a6af29d347aa989f50186a0a2f2f03d204e034d9b991e7b5bab6110  C:/ORACLY/WORKSPACE/backend/tests/coffee-spend-qa-wiring-fix20.test.ts
-a1db5a060f4c52c044bd1d512edd84ab1bbce395a03c4b1e3efb03316a176457  C:/ORACLY/WORKSPACE/backend/tests/energy-wallet-qa-fix21.test.ts
-7b08f306ccd12036b339dcdc9f7a670e7f7dfd2ece52d105230154aeff5f1cdc  C:/ORACLY/WORKSPACE/backend/tests/energy-packs-qa-fix22.test.ts
+0db6720f9827ef5dce3aebf423778f7585591eabfb34591b7aac440f875447bb  C:/ORACLY/WORKSPACE/backend/tests/energy-wallet-qa-fix21.test.ts
+eff0fdee990f86419ec3a704fa80194e073a10c6279751bdd274351f84104fce  C:/ORACLY/WORKSPACE/backend/tests/energy-packs-qa-fix22.test.ts
 e476244b00cf389738b710d802b6fd74b12ed3255b003ae9921dadd59220f4f0  C:/ORACLY/WORKSPACE/backend/tests/admob-ssv-keys-fix24.test.ts
 f6dbdf490c5999d9dd038dab2e073eb6aac165e76664cd3bc4447a6f90f7d849  C:/ORACLY/WORKSPACE/backend/src/energy/energy-pending-consume-worker.ts
 9eed99813c228c2b1a6f7d1948b111288737839df8d16abede55bcec4e11b5b3  C:/ORACLY/WORKSPACE/backend/src/ads/admob-ssv.ts
@@ -167,3 +167,5 @@ f14e98bd69d6b51e51a9146881e31b2028b7db7202866e9ba2720b15f3eef10b  C:/ORACLY/WORK
 a604701d0ce80db8bd8fcc5ecbddd8d7b3c18abce4beecd66deb6408a15c863c  C:/ORACLY/WORKSPACE/backend/tests/premium-apple-environment-iosrel06a.test.ts
 5b58b07f651312fa090856f9f032111b2c474eda429033dbf091919808ebe73d  C:/ORACLY/WORKSPACE/backend/tests/ios-review-apple-notice-path-iosrel06a.test.ts
 21b5f6fa7191dfa385585c743b472f2a98520dfaa53ab5992925711ef5ecd97c  C:/ORACLY/WORKSPACE/backend/tests/health.test.ts
+ef0e2ee72f61c72f4e3d7fd51664bc1988a2824ee1c3d6fa0a5e715d91d3827d  C:/ORACLY/WORKSPACE/backend/tests/energy-production-wallet-wiring-energytest02.test.ts
+f83a3d8fc6b41f89716531e0f43ec6ce4bba8dd1bb2c20a921a202153668a39c  C:/ORACLY/WORKSPACE/backend/tests/energy-ad-daily-limit-04.test.ts
